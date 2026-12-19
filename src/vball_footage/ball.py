@@ -18,7 +18,7 @@ from vball_footage.dead_time import Span
 INPUT_WIDTH = 512
 INPUT_HEIGHT = 288
 FRAMES_PER_STEP = 8
-HEAT_THRESHOLD = 0.5
+HEAT_THRESHOLD = 0.4  # 0.5 missed rallies where the ball is seen only briefly (tested on 7 gyms)
 FRAME_WIDTH = 1920
 FRAME_HEIGHT = 1080
 BACKGROUND_SEGMENT_SECONDS = 120.0
@@ -44,7 +44,7 @@ class RallySettings:
     min_speed: float = 150.0
     max_y: float = 450.0
     smooth_seconds: float = 1.0
-    min_density: float = 0.1
+    min_density: float = 0.15
     max_gap_seconds: float = 2.0
     min_length_seconds: float = 1.0
     pre_roll_seconds: float = 2.0

@@ -60,7 +60,9 @@
 </div>
 <div class="trimInfo"><span id="infoLeft"></span><span id="infoRight"></span></div>
 <div class="row" id="mainPanel">
+  <button id="back5" title="Back 5 s (&larr;)">&#9664;&#9664; 5 s</button>
   <button id="play">Play / pause</button>
+  <button id="forward5" title="Forward 5 s (&rarr;)">5 s &#9654;&#9654;</button>
   <button id="playFromStart" title="Play from the trim start (Home)">&#9198; Play from start</button>
   <button id="openTrim">Trim start/end</button>
   <button id="fullView">Full timeline</button>
@@ -376,6 +378,12 @@
     video.play();
   }
   document.getElementById("playFromStart").addEventListener("click", playFromStart);
+
+  function skipBy(seconds) {
+    requestSeek(Math.min(trim.end, Math.max(trim.start, video.currentTime + seconds)));
+  }
+  document.getElementById("back5").addEventListener("click", () => skipBy(-MAIN_STEP_SECONDS));
+  document.getElementById("forward5").addEventListener("click", () => skipBy(MAIN_STEP_SECONDS));
 
   async function saveAll(successMessage) {
     const response = await fetch("/api/spans", {

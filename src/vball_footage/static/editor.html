@@ -598,8 +598,8 @@
 
   const REVIEW_SECONDS = 2;
 
-  // After an edge moves, show it: a new end plays its last 2 s and stops on the end frame; a new start plays
-  // from the start. The clip stays selected, so further edits keep applying to it.
+  // After an edge moves, show it: a new end plays from 2 s before it and keeps playing past it (the
+  // "Between clips" badge marks the crossing); a new start plays from the start. The clip stays selected.
   function reviewEdge(which) {
     const span = autoSpans[selected];
     if (which === "start") {
@@ -608,7 +608,7 @@
       video.play();
       return;
     }
-    if (!adjusting) playRange = { start: span.start, end: span.end };
+    if (!adjusting) playRange = null;
     requestSeek(Math.max(span.start, span.end - REVIEW_SECONDS));
     video.play();
   }

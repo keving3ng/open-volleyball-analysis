@@ -63,6 +63,19 @@ Put rallies in `work/review/labels.csv` (`start_seconds,end_seconds,note`, origi
 `vball_footage.evaluate.score_spans` to compare. Scoring ignores 1.5 s around each labelled boundary,
 because hand timestamps are rough.
 
+To score the rally rule on several labelled videos at once, list them in a manifest (format in
+`src/vball_footage/benchmark.py`) and run:
+
+```bash
+open-volleyball-score work/benchmark.json
+```
+
+It re-cuts each video from its saved `ball_track.csv` and prints, per video, the fixes a person would
+make in the editor per clip (missed rallies, starts off by more than 1.5 s, ends that cut play short,
+merged or split rallies, false clips), plus play and dead time kept in spot-checked windows. A clip
+that has been fixed in the editor is ground truth: copy its `spans.json` and list it in the manifest.
+`--min-density` and `--max-y` try other rule settings without re-tracking.
+
 ## Licence
 
 MIT. See [LICENSE](LICENSE). Third-party code and model notices are in

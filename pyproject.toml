@@ -17,6 +17,7 @@ tracking = [
 
 [project.scripts]
 open-volleyball = "vball_footage.cli:main"
+open-volleyball-score = "vball_footage.benchmark:main"
 
 [build-system]
 requires = ["hatchling"]

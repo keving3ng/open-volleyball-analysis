@@ -14,9 +14,11 @@ from vball_footage.court import (
     COURT_FILE_NAME,
     court_maps_from,
     court_state,
+    frame_at,
     write_court_maps,
 )
 from vball_footage.court_frame import FRAME_FILE_NAME, court_frame
+from vball_footage.court_lines import FloorLine, find_floor_lines
 from vball_footage.dead_time import Span
 from vball_footage.export import (
     ExportOptions,
@@ -40,6 +42,7 @@ from vball_footage.roster import (
 STATIC_DIR = Path(__file__).parent / "static"
 CHUNK_BYTES = 1024 * 1024
 RANGE_PATTERN = re.compile(r"bytes=(\d*)-(\d*)")
+FLOOR_TOP = 0.3  # of frame height: the floor is below this in every gym seen so far
 MAX_BODY_BYTES = 1024 * 1024
 # A clip with less fast, high ball than this is shown as "check": in tests on 7 gyms it caught every
 # false clip, and also flagged real failed serves, so it marks clips for review and never removes them.
@@ -184,6 +187,8 @@ def make_handler(session: EditorSession, port: int) -> type[BaseHTTPRequestHandl
             elif self.path == "/api/roster":
                 roster = read_roster(files.spans_json.parent / ROSTER_FILE_NAME)
                 self._send_bytes(json.dumps(asdict(roster)).encode(), "application/json")
+            elif self.path.startswith("/api/court/lines"):
+                self._send_court_lines(files, parse_qs(urlsplit(self.path).query).get("t", ["0"])[0])
             elif self.path == "/api/court/frame":
                 self._send_bytes(json.dumps(_court_frame(files)).encode(), "application/json")
             elif self.path in ("/api/court", "/api/court?guess=1"):
@@ -365,6 +370,16 @@ def make_handler(session: EditorSession, port: int) -> type[BaseHTTPRequestHandl
             origin = self.headers.get("Origin")
             return origin is None or origin in allowed_origins
 
+        def _send_court_lines(self, files: EditorFiles, time_text: str) -> None:
+            try:
+                time = float(time_text)
+            except ValueError:
+                self.send_error(400, "t must be a number of seconds")
+                return
+            lines = court_lines_at(files.proxy, time)
+            payload = [{"start": list(line.start), "end": list(line.end), "support": line.support} for line in lines]
+            self._send_bytes(json.dumps({"time": time, "lines": payload}).encode(), "application/json")
+
         def _edit_library_video(self, video_id: str) -> None:
             """/edit?video=<id> opens that video, so a reload or a saved link comes back to it. A bare /edit
             moves to the open video's link; an unknown id, or a switch refused mid-render, goes home."""
@@ -460,6 +475,14 @@ def _byte_range(match: re.Match[str] | None, size: int) -> tuple[int, int]:
     start = int(start_text)
     end = int(end_text) if end_text else size - 1
     return start, min(end, size - 1)
+
+
+def court_lines_at(video: Path, time: float) -> list[FloorLine]:
+    """Painted floor lines in the frame at `time`, looking below the top part of the frame (walls, lights)."""
+    frame = frame_at(video, time)
+    if frame is None:
+        return []
+    return find_floor_lines(frame, frame.shape[0] * FLOOR_TOP)
 
 
 def _court_frame(files: EditorFiles) -> dict[str, object]:

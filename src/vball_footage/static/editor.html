@@ -138,6 +138,7 @@
   <label>net height m <input type="number" id="netHeight" min="0" step="0.01"></label>
   <button id="courtSave">Save court</button>
   <button id="courtGuess" title="Throw away the dragged points and start from a fresh guess">Start again from a guess</button>
+  <button id="courtLines" title="Find the painted lines in the frame showing now; corners snap where they cross (hold Alt to place freely)">Find lines in this frame</button>
 </div>
 <div class="timeline" id="timeline">
   <div class="dimmed" id="dimLeft"></div>
@@ -1116,6 +1117,7 @@
     { id: "nextClip", keys: ["Shift+N"], badge: "\u21e7N", label: "Next clip" },
     { id: "nextCheck", keys: ["U"], badge: "U", label: "Next clip to check" },
     { id: "courtToggle", keys: ["V"], badge: "V", label: "Show or hide the court" },
+    { id: "courtLines", keys: ["J"], badge: "J", label: "Court: find the painted lines in this frame" },
     { id: "playersToggle", keys: ["P"], badge: "P", label: "Show players and name them (then 1-9 names the selected box)" },
     { id: "nextUnnamed", keys: ["H"], badge: "H", label: "Players: jump to the next unnamed person" },
     { id: "playClip", keys: ["C"], badge: "C", label: "Play the clip" },
@@ -1205,6 +1207,8 @@
   const POST_GUESS_HEIGHT = 216;
   const HANDLE_SCREEN_RADIUS = 9;
   const STAGE_MARGIN = 12;
+  const SNAP_SCREEN_PIXELS = 16;
+  const MIN_CROSSING_SINE = 0.17;  // lines closer than about 10 degrees are treated as parallel
   const VIEW_PAD = 0.12;  // room around the video and handles, in frame widths
   const VIEW_EDGE = 0.06;  // a dragged handle this close to the stage edge grows the stage
   const STAGE_MAX_HEIGHT = 0.88;  // of the window
@@ -1318,12 +1322,13 @@
     const [netLeft, netRight] = courtMap.net;
     line(netLeft, netRight, "#4aa3ff", { "stroke-width": 6 });
     courtMap.posts.forEach((foot, index) => line(courtMap.net[index], foot, "#4aa3ff", { "stroke-width": 6 }));
-    courtMap.corners.forEach((point, index) => addCourtHandle(point, "#ffc800", CORNER_NAMES[index], (moved) => { courtMap.corners[index] = moved; }));
+    drawFloorLines();
+    courtMap.corners.forEach((point, index) => addCourtHandle(point, "#ffc800", CORNER_NAMES[index], (moved) => { courtMap.corners[index] = moved; }, undefined, true));
     courtMap.net.forEach((point, index) => addCourtHandle(point, "#4aa3ff", `top of the ${index === 0 ? "left" : "right"} net post`, (moved) => { courtMap.net[index] = moved; }));
     courtMap.posts.forEach((point, index) => addCourtHandle(point, "#ffffff", `foot of the ${index === 0 ? "left" : "right"} net post`, (moved) => { courtMap.posts[index] = moved; }, "#4aa3ff"));
   }
 
-  function addCourtHandle(point, colour, name, place, ring = "#15171a") {
+  function addCourtHandle(point, colour, name, place, ring = "#15171a", snaps = false) {
     // Same size on screen however small the video is drawn: frame pixels per screen pixel.
     const framePerScreen = FRAME_W / Math.max(1, courtLayer.getBoundingClientRect().width);
     const handle = svgElement("circle", { cx: point[0], cy: point[1], r: HANDLE_SCREEN_RADIUS * framePerScreen, fill: colour,
@@ -1340,8 +1345,10 @@
         const clientY = Math.min(stage.bottom - STAGE_MARGIN, Math.max(stage.top + STAGE_MARGIN, moveEvent.clientY));
         const matrix = courtLayer.getScreenCTM().inverse();
         const local = new DOMPoint(clientX, clientY).matrixTransform(matrix);
-        const x = Math.min(COURT_LIMITS.maxX, Math.max(COURT_LIMITS.minX, local.x));
-        const y = Math.min(COURT_LIMITS.maxY, Math.max(COURT_LIMITS.minY, local.y));
+        const free = [local.x, local.y];
+        const [snappedX, snappedY] = snaps && !moveEvent.altKey ? snapToLines(free, framePerScreen) : free;
+        const x = Math.min(COURT_LIMITS.maxX, Math.max(COURT_LIMITS.minX, snappedX));
+        const y = Math.min(COURT_LIMITS.maxY, Math.max(COURT_LIMITS.minY, snappedY));
         place([Math.round(x * 10) / 10, Math.round(y * 10) / 10]);
         courtSaved = false;
         showCourtNote();
@@ -1370,6 +1377,73 @@
   function readSizeInput(id) {
     const value = document.getElementById(id).value;
     return value === "" ? null : Number(value);
+  }
+
+  // ---- Painted floor lines: drawn as guides, and court corners snap to where two of them cross.
+  let floorLines = [];
+  let lineCrossings = [];
+
+  function lineDirection(line) {
+    const dx = line.end[0] - line.start[0], dy = line.end[1] - line.start[1];
+    const length = Math.hypot(dx, dy) || 1;
+    return [dx / length, dy / length];
+  }
+
+  function crossing(first, second) {
+    const [ax, ay] = first.start, [bx, by] = second.start;
+    const [dx1, dy1] = lineDirection(first), [dx2, dy2] = lineDirection(second);
+    const denominator = dx1 * dy2 - dy1 * dx2;
+    if (Math.abs(denominator) < MIN_CROSSING_SINE) return null;  // nearly parallel
+    const along = ((bx - ax) * dy2 - (by - ay) * dx2) / denominator;
+    return [ax + dx1 * along, ay + dy1 * along];
+  }
+
+  function findCrossings() {
+    lineCrossings = [];
+    floorLines.forEach((first, index) => floorLines.slice(index + 1).forEach((second) => {
+      const point = crossing(first, second);
+      const inside = point && point[0] >= COURT_LIMITS.minX && point[0] <= COURT_LIMITS.maxX
+        && point[1] >= COURT_LIMITS.minY && point[1] <= COURT_LIMITS.maxY;
+      if (inside) lineCrossings.push(point);
+    }));
+  }
+
+  function nearestOnLine(point, line) {
+    const [dx, dy] = lineDirection(line);
+    const along = (point[0] - line.start[0]) * dx + (point[1] - line.start[1]) * dy;
+    return [line.start[0] + dx * along, line.start[1] + dy * along];
+  }
+
+  function snapToLines(point, framePerScreen) {
+    // A crossing within reach wins; otherwise slide along the nearest line within reach; otherwise stay free.
+    const reach = SNAP_SCREEN_PIXELS * framePerScreen;
+    const distance = (other) => Math.hypot(other[0] - point[0], other[1] - point[1]);
+    const crossings = lineCrossings.filter((other) => distance(other) <= reach).sort((a, b) => distance(a) - distance(b));
+    if (crossings.length) return crossings[0];
+    const onLines = floorLines.map((line) => nearestOnLine(point, line)).filter((other) => distance(other) <= reach / 2);
+    onLines.sort((a, b) => distance(a) - distance(b));
+    return onLines.length ? onLines[0] : point;
+  }
+
+  function drawFloorLines() {
+    for (const line of floorLines) {
+      const [dx, dy] = lineDirection(line);
+      const far = 3 * FRAME_W;
+      const from = [line.start[0] - dx * far, line.start[1] - dy * far], to = [line.end[0] + dx * far, line.end[1] + dy * far];
+      courtLayer.appendChild(svgElement("line", { x1: from[0], y1: from[1], x2: to[0], y2: to[1], stroke: "#ff4fd8",
+        "stroke-width": 2, "stroke-opacity": 0.45, "stroke-dasharray": "10 10", "pointer-events": "none" }));
+      courtLayer.appendChild(svgElement("line", { x1: line.start[0], y1: line.start[1], x2: line.end[0], y2: line.end[1],
+        stroke: "#ff4fd8", "stroke-width": 3, "stroke-opacity": 0.8, "pointer-events": "none" }));
+    }
+  }
+
+  async function loadFloorLines() {
+    const response = await fetch(`/api/court/lines?t=${video.currentTime.toFixed(2)}`);
+    if (!response.ok) { showSnackbar("Couldn't look for lines in this frame"); return; }
+    floorLines = (await response.json()).lines;
+    findCrossings();
+    drawCourt();
+    showSnackbar(`${floorLines.length} painted lines found. Corners snap where they cross; hold Alt to place freely.`);
   }
 
   function editableCourt(saved) {
@@ -1417,7 +1491,10 @@
     placeCourtLayer();
     if (!courtMap) await loadCourt();
     fitCourtView();
-    if (!courtFrameShown) await showClearFrame();
+    if (!courtFrameShown) {
+      await showClearFrame();
+      video.addEventListener("seeked", loadFloorLines, { once: true });
+    }
   }
 
   async function showClearFrame() {
@@ -1440,6 +1517,7 @@
 
   document.getElementById("courtToggle").addEventListener("click", toggleCourt);
   document.getElementById("courtSave").addEventListener("click", saveCourt);
+  document.getElementById("courtLines").addEventListener("click", loadFloorLines);
   document.getElementById("courtGuess").addEventListener("click", async () => {
     // A fresh guess ignores the saved court until the person saves again.
     const state = await (await fetch("/api/court?guess=1")).json();

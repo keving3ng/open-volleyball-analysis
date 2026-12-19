@@ -89,7 +89,10 @@ Press **Court** (`V`) in the editor to draw the court and net over the video. It
 moment it can find (fewest people in view, looking first in the parts trimmed off before and after the
 match), and the first time it shows a rough guess from the net's top tape. Drag the four court corners
 (yellow) onto the court lines, and the net post tops (blue) and post feet (white) onto the posts; the net
-is fitted on its own because the posts stand outside the sidelines. Then **Save court**; corners may sit off the edge of the video, which is common
+is fitted on its own because the posts stand outside the sidelines. The painted lines found in the frame are
+drawn in pink, and a court corner dragged near where two of them cross snaps there (hold Alt to place it
+freely); **Find lines in this frame** (`J`) looks again after you move the video. The dark area around
+the video grows as you drag a point towards its edge. Then **Save court**; corners may sit off the edge of the video, which is common
 for the end line nearest the camera. Courts are often not regulation size, so positions are kept as
 shares of the court's length and width; fill in the court's size and net height only if you know them.
 The court is saved to `review/court.json`, and later steps use it to tell which side of the net, which

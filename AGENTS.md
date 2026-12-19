@@ -79,8 +79,12 @@ Rules that follow from this:
 ## Editor conventions
 
 - Every new action gets a keyboard shortcut in the `SHORTCUTS` list in `editor.html` (it drives the `?`
-  sheet). Keys already taken: K, Space, arrows, comma, full stop, 0, Home, G, Shift+P, Shift+N, U, C, Q, W,
-  E, R, A, S, I, O, L, N, X, Z, Enter, Escape, ?. Free: B, D, F, H, J, M, P, T, V, Y, 1-9.
+  sheet). Global keys taken: K, Space, arrows, comma, full stop, 0, Home, G, Shift+P, Shift+N, U, C, Q, W,
+  E, R, A, S, I, O, L, N, X, Z, Enter, Escape, ?. Reserved by planned tickets: P (Players mode), V (Court
+  overlay), T (Touch mode), Y (Outcome panel). Still free: F, H, J, M.
+- Labelling modes and panels may reuse keys while they are open (the adjust panel reuses Q, W, E, R, S).
+  Touch mode uses D, Backspace, comma, full stop, 1-9 and Shift+S/R/E/A/B/D/F; the Outcome panel uses 1, 2,
+  K, E, A, O, H; the Split into games mode uses B. Use the keys a ticket names.
 - Dialog and panel markup goes before the `<script>` tag; the key handler ignores keys while a dialog is open.
 - Routes that change state (POST, PUT) require `Content-Type: application/json` and pass the existing
   Host and Origin checks in `editor.py`. Validate every payload like `_valid_payload` does, with a test.

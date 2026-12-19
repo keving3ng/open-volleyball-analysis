@@ -60,15 +60,15 @@
 </div>
 <div class="trimInfo"><span id="infoLeft"></span><span id="infoRight"></span></div>
 <div class="row" id="mainPanel">
-  <button id="back5" title="Back 5 s (&larr;)">&#9664;&#9664; 5 s</button>
-  <button id="frameBack" title="Back one frame (,)">&#9664;| frame</button>
+  <button id="back5" title="Back 5 s">&#9664;&#9664; 5 s</button>
+  <button id="frameBack" title="Back one frame">&#9664;| frame</button>
   <button id="play">Play / pause</button>
-  <button id="frameForward" title="Forward one frame (.)">frame |&#9654;</button>
-  <button id="forward5" title="Forward 5 s (&rarr;)">5 s &#9654;&#9654;</button>
-  <button id="playFromStart" title="Play from the trim start (Home)">&#9198; Play from start</button>
+  <button id="frameForward" title="Forward one frame">frame |&#9654;</button>
+  <button id="forward5" title="Forward 5 s">5 s &#9654;&#9654;</button>
+  <button id="playFromStart" title="Play from the trim start">&#9198; Play from start</button>
   <button id="openTrim">Trim start/end</button>
   <button id="fullView">Full timeline</button>
-  <label title="While playing, speed through time outside clips (G toggles)">
+  <label title="While playing, speed through time outside clips">
     <input type="checkbox" id="ffwdToggle"> Fast-forward between clips
   </label>
   <select id="ffwdSpeed" title="Speed between clips">
@@ -90,11 +90,12 @@
     <button id="nextClip">Next &#9654;</button>
     <button id="playClip">Play clip</button>
     <span class="sep">|</span>
-    <button id="extendStart" title="Start the clip 1 s earlier (Q)">+1 s start</button>
-    <button id="extendEnd" title="End the clip 1 s later (E)">+1 s end</button>
-    <button id="openAdjust" title="Open the clip adjustment panel (A)">Adjust&hellip;</button>
-    <button id="rejectClip" title="Remove it: not gameplay (X). U undoes.">Not a clip</button>
-    <span class="hint">Keys: N / P next / previous clip, Q +1 s start, E +1 s end, A adjust, X not a clip, U undo, G fast-forward between clips, Home play from start, , and . one frame. Click a clip on the timeline to select it.</span>
+    <button id="extendStart" title="Start the clip 1 s earlier">+1 s start</button>
+    <button id="extendEnd" title="End the clip 1 s later">+1 s end</button>
+    <button id="openAdjust" title="Open the clip adjustment panel">Adjust&hellip;</button>
+    <button id="rejectClip" title="Remove it from the cut: not gameplay">Not a clip</button>
+    <button id="undoReject" title="Bring back the last clip marked not a clip">Undo not a clip</button>
+    <span class="hint">Click a clip on the timeline to select it.</span>
   </div>
 </div>
 <div class="card" id="adjustPanel" style="display:none">
@@ -114,7 +115,7 @@
     <button id="adjustReject">Not a clip</button>
     <span>Clip: <strong id="adjustText"></strong></span>
   </div>
-  <div class="hint">Drag the yellow handles on the timeline above; the video follows. Esc cancels, Enter saves.</div>
+  <div class="hint">Drag the yellow handles on the timeline above; the video follows.</div>
 </div>
 <div class="row" id="trimPanel" style="display:none">
   <button id="pickStart">Start</button>
@@ -127,7 +128,6 @@
   <button id="save">Save</button>
   <button id="back">Back</button>
   <span>Active: <strong id="activeText">start</strong></span>
-  <span class="hint">Keys: &larr; &rarr; 1 s, Shift+&larr;/&rarr; 1 frame, S set, Space play</span>
 </div>
 <div class="row legend">
   <span style="background:#2c3f36"></span> inside the trim
@@ -342,15 +342,6 @@
   document.getElementById("stepBack").addEventListener("click", () => stepBy(-SECOND));
   document.getElementById("stepForward").addEventListener("click", () => stepBy(SECOND));
 
-  document.addEventListener("keydown", (event) => {
-    if (document.getElementById("trimPanel").style.display === "none") return;
-    if (event.key === "ArrowLeft") stepBy(-(event.shiftKey ? FRAME_SECONDS : SECOND));
-    else if (event.key === "ArrowRight") stepBy(event.shiftKey ? FRAME_SECONDS : SECOND);
-    else if (event.key === "s" || event.key === "S") setActiveToPlayhead();
-    else if (event.key === " ") togglePlay();
-    else return;
-    event.preventDefault();
-  });
 
   document.getElementById("fullView").addEventListener("click", () => setView(0, duration));
   // Playback stays inside the trimmed range: start from the trim start if before it, stop at the trim end.
@@ -463,32 +454,6 @@
     tip.textContent = clock(seconds);
   });
 
-  // Main view shortcuts; the trim panel has its own.
-  document.addEventListener("keydown", (event) => {
-    if (inTrimMode || adjusting) return;
-    const key = event.key.toLowerCase();
-    if (key === "n") selectClip(selected + 1, true);
-    else if (key === "p") selectClip(Math.max(0, selected - 1), true);
-    else if (key === "q") extendSelected("start");
-    else if (key === "e") extendSelected("end");
-    else if (key === "a") openAdjust();
-    else if (key === "x") rejectSelected();
-    else if (key === "u") undoReject();
-    else if (event.key === "Home") playFromStart();
-    else if (event.key === ",") stepFrame(-1);
-    else if (event.key === ".") stepFrame(1);
-    else if (key === "g") {
-      ffwdToggle.checked = !ffwdToggle.checked;
-      ffwdToggle.dispatchEvent(new Event("change"));
-    }
-    else if (event.key === " ") togglePlay();
-    else if (event.key === "ArrowLeft") requestSeek(Math.max(trim.start, video.currentTime - MAIN_STEP_SECONDS));
-    else if (event.key === "ArrowRight") requestSeek(Math.min(trim.end, video.currentTime + MAIN_STEP_SECONDS));
-    else if (event.key === "f" || event.key === "F") {
-      if (document.fullscreenElement) document.exitFullscreen(); else player.requestFullscreen();
-    } else return;
-    event.preventDefault();
-  });
 
   // ---- Clips: select, quick +1 s edits, and the adjustment panel ----
 
@@ -574,7 +539,7 @@
     selected = Math.min(selected, autoSpans.length - 1);
     if (selected >= 0) requestSeek(autoSpans[selected].start);
     render();
-    saveAll(`Clip ${number} marked not a clip. Press U to undo.`);
+    saveAll(`Clip ${number} marked not a clip. Use Undo not a clip to bring it back.`);
   }
 
   function undoReject() {
@@ -671,6 +636,7 @@
   document.getElementById("extendEnd").addEventListener("click", () => extendSelected("end"));
   document.getElementById("openAdjust").addEventListener("click", openAdjust);
   document.getElementById("rejectClip").addEventListener("click", rejectSelected);
+  document.getElementById("undoReject").addEventListener("click", undoReject);
   document.getElementById("adjustReject").addEventListener("click", rejectSelected);
   document.getElementById("startEarlier").addEventListener("click", () => nudge("start", -SECOND));
   document.getElementById("startLater").addEventListener("click", () => nudge("start", SECOND));
@@ -682,14 +648,6 @@
   });
   document.getElementById("adjustSave").addEventListener("click", () => closeAdjust(true));
   document.getElementById("adjustCancel").addEventListener("click", () => closeAdjust(false));
-  document.addEventListener("keydown", (event) => {
-    if (!adjusting) return;
-    if (event.key === "Escape") closeAdjust(false);
-    else if (event.key === "Enter") closeAdjust(true);
-    else if (event.key === " ") togglePlay();
-    else return;
-    event.preventDefault();
-  });
 
   // ---- Fast-forward between clips ----
   const ffwdToggle = document.getElementById("ffwdToggle");

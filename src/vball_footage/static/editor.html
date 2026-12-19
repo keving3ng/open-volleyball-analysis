@@ -95,6 +95,7 @@
     <button id="shrinkStart" title="Start the clip 1 s later">&minus;1 s start</button>
     <button id="extendEnd" title="End the clip 1 s later">+1 s end</button>
     <button id="shrinkEnd" title="End the clip 1 s earlier">&minus;1 s end</button>
+    <button id="splitClip" title="Cut the clip in two at the playhead">Split at playhead</button>
     <button id="openAdjust" title="Open the clip adjustment panel">Adjust&hellip;</button>
     <button id="rejectClip" title="Remove it from the cut: not gameplay">Not a clip</button>
     <button id="undoReject" title="Bring back the last clip marked not a clip">Undo not a clip</button>
@@ -116,6 +117,7 @@
     <button id="adjustSave">Save</button>
     <button id="adjustCancel">Cancel</button>
     <button id="adjustReject">Not a clip</button>
+    <button id="adjustSplit" title="Cut the clip in two at the playhead">Split at playhead</button>
     <span>Clip: <strong id="adjustText"></strong></span>
   </div>
   <div class="hint">Drag the yellow handles on the timeline above; the video follows.</div>
@@ -486,7 +488,7 @@
   function renderClipText() {
     const text = document.getElementById("clipText");
     const hasClip = selected >= 0 && selected < autoSpans.length;
-    ["playClip", "extendStart", "shrinkStart", "extendEnd", "shrinkEnd", "openAdjust", "rejectClip", "prevClip", "nextClip"].forEach((id) => {
+    ["playClip", "splitClip", "extendStart", "shrinkStart", "extendEnd", "shrinkEnd", "openAdjust", "rejectClip", "prevClip", "nextClip"].forEach((id) => {
       document.getElementById(id).disabled = !hasClip;
     });
     if (!hasClip) {
@@ -536,6 +538,30 @@
     requestSeek(autoSpans[selected][which]);
     const sign = grow ? "+" : "\u2212";
     saveAll(`Clip ${selected + 1}: ${which} ${sign}${Math.abs(applied).toFixed(1)} s. Saved.`);
+  }
+
+  // Split the clip under the playhead (or the selected clip) into two at the playhead.
+  function splitAtPlayhead() {
+    const at = video.currentTime;
+    const index = autoSpans.findIndex((span) => at > span.start && at < span.end);
+    if (index < 0) {
+      showSnackbar("Move the playhead inside a clip to split it.");
+      return;
+    }
+    const span = autoSpans[index];
+    if (at - span.start < MIN_CLIP_SECONDS || span.end - at < MIN_CLIP_SECONDS) {
+      showSnackbar("Too close to the clip's edge to split here.");
+      return;
+    }
+    if (adjusting) {
+      adjustBackup = null; // keep edge edits made in the panel
+      closeAdjustWithoutMessage();
+    }
+    autoSpans.splice(index, 1, { start: span.start, end: at }, { start: at, end: span.end });
+    selected = index;
+    video.pause();
+    render();
+    saveAll(`Clip ${index + 1} split into clips ${index + 1} and ${index + 2}. Saved.`);
   }
 
   // "Not a clip": remove it from the cut but keep it as a labelled non-gameplay example.
@@ -647,6 +673,8 @@
   document.getElementById("shrinkEnd").addEventListener("click", () => resizeSelected("end", false));
   document.getElementById("openAdjust").addEventListener("click", openAdjust);
   document.getElementById("rejectClip").addEventListener("click", rejectSelected);
+  document.getElementById("splitClip").addEventListener("click", splitAtPlayhead);
+  document.getElementById("adjustSplit").addEventListener("click", splitAtPlayhead);
   document.getElementById("undoReject").addEventListener("click", undoReject);
   document.getElementById("adjustReject").addEventListener("click", rejectSelected);
   document.getElementById("startEarlier").addEventListener("click", () => nudge("start", -SECOND));
@@ -732,6 +760,8 @@
     { id: "extendEnd", keys: ["E"], badge: "E" },
     { id: "shrinkEnd", keys: ["R"], badge: "R" },
     { id: "openAdjust", keys: ["A"], badge: "A" },
+    { id: "splitClip", keys: ["S"], badge: "S" },
+    { id: "adjustSplit", keys: ["S"], badge: "S" },
     { id: "rejectClip", keys: ["X"], badge: "X" },
     { id: "undoReject", keys: ["Z"], badge: "Z" },
     { id: "startEarlier", keys: ["Q"], badge: "Q" },

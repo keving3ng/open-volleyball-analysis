@@ -85,7 +85,7 @@ Rules that follow from this:
 - Every new action gets a keyboard shortcut in the `SHORTCUTS` list in `editor.html` (it drives the `?`
   sheet). Global keys taken: K, Space, arrows, comma, full stop, 0, Home, G, Shift+P, Shift+N, U, C, Q, W,
   E, R, A, S, I, O, L, N, X, Z, Enter, Escape, ?. Also taken: P (Players mode, built), V (Court
-  overlay, built). Reserved by planned tickets: T (Touch mode), Y (Outcome panel). F is fullscreen and M is mute. Still free: H, J.
+  overlay, built). Reserved by planned tickets: T (Touch mode), Y (Outcome panel). F is fullscreen and M is mute. H is Players: next unnamed. Still free: J.
 - Labelling modes and panels may reuse keys while they are open (the adjust panel reuses Q, W, E, R, S).
   Players mode uses 1-9 and Shift+1-9 (matched by `event.code`). Touch mode uses D, Backspace, comma, full stop, 1-9 and Shift+S/R/E/A/B/D/F; the Outcome panel uses 1, 2,
   K, E, A, O, H; the Split into games mode uses B. Use the keys a ticket names.

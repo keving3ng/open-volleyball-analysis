@@ -10,9 +10,12 @@
   .player.courtMode { margin-bottom: 22vh; cursor: default; }
   .playersLayer { position: absolute; overflow: visible; pointer-events: none; }
   .playersLayer rect { pointer-events: all; cursor: pointer; }
+  .rosterRow { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; width: 100%; }
+  .rosterRow[hidden] { display: none; }
+  .rosterHint { color: #9aa0a6; font-size: 13px; }
+  .rosterBar #playerName { width: 260px; font-size: 16px; padding: 6px 8px; }
   .rosterBar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 8px 0; padding: 8px 12px; background: #23262b; border-radius: 6px; font-size: 14px; }
-  .rosterBar .rosterPlayer { padding: 3px 8px; border-radius: 4px; background: #33373d; }
-  .rosterBar input { width: 140px; }
+  .rosterBar .rosterPlayer { padding: 4px 10px; border-radius: 4px; background: #2b4a3c; border: 1px solid #3ecf8e; color: #e8e8e8; cursor: pointer; margin-right: 4px; }
   .courtLayer { position: absolute; overflow: visible; pointer-events: none; }
   .courtLayer .handle { pointer-events: all; cursor: grab; touch-action: none; }
   .courtBar { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin: 8px 0; padding: 8px 12px; background: #23262b; border-radius: 6px; font-size: 14px; }
@@ -108,15 +111,22 @@
   <svg id="playersLayer" class="playersLayer" viewBox="0 0 1920 1080" hidden></svg>
 </div>
 <div class="rosterBar" id="rosterBar" hidden>
-  <span id="rosterNote">Click a box, then press a player's number (Shift+number names everyone in the same shirt group) or type a new name.</span>
-  <span id="rosterList"></span>
-  <input id="newPlayerName" placeholder="New player name" maxlength="60">
-  <button id="addPlayer">Add player</button>
-  <button id="splitTrack" title="This box is two people: from the playhead on, treat it as a new track">Split box here</button>
-  <button id="unnameBox" title="Remove the name from the selected box">Unname</button>
-  <select id="mergeFrom" title="Player to merge"></select> into <select id="mergeInto" title="Player to keep"></select>
-  <button id="mergePlayers">Merge</button>
-  <button id="nextUnnamed" title="Jump to the unnamed person seen longest in the clips">Next unnamed</button>
+  <div class="rosterRow"><span id="rosterNote"></span></div>
+  <div class="rosterRow" id="selectedPanel" hidden>
+    <input id="playerName" list="playerNames" maxlength="60" autocomplete="off">
+    <datalist id="playerNames"></datalist>
+    <button id="nameButton">Name</button>
+    <span class="rosterHint">Enter names this stretch, Shift+Enter the whole shirt group, Esc cancels</span>
+  </div>
+  <div class="rosterRow"><span id="rosterList"></span></div>
+  <div class="rosterRow">
+    <button id="nextUnnamed" title="Jump to the unnamed person seen most in the rallies">Next unnamed</button>
+    <label><input type="checkbox" id="autoNext" checked> Jump to the next unnamed after naming</label>
+    <button id="splitTrack" title="This box changed to someone else: from the playhead on, treat it as a new stretch">Split box here</button>
+    <button id="unnameBox" title="Remove the name from the selected box only">Unname</button>
+    <select id="mergeFrom" title="Player to merge"></select> into <select id="mergeInto" title="Player to keep"></select>
+    <button id="mergePlayers">Merge</button>
+  </div>
 </div>
 <div class="courtBar" id="courtBar" hidden>
   <span id="courtNote">Drag the four court corners and the two tops of the net posts. Corners can go off the edge of the video.</span>
@@ -1104,6 +1114,7 @@
     { id: "nextCheck", keys: ["U"], badge: "U", label: "Next clip to check" },
     { id: "courtToggle", keys: ["V"], badge: "V", label: "Show or hide the court" },
     { id: "playersToggle", keys: ["P"], badge: "P", label: "Show players and name them (then 1-9 names the selected box)" },
+    { id: "nextUnnamed", keys: ["H"], badge: "H", label: "Players: jump to the next unnamed person" },
     { id: "playClip", keys: ["C"], badge: "C", label: "Play the clip" },
     { id: "extendStart", keys: ["Q"], badge: "Q", label: "Start 1 s earlier" },
     { id: "shrinkStart", keys: ["W"], badge: "W", label: "Start 1 s later" },
@@ -1344,16 +1355,28 @@
   video.addEventListener("loadedmetadata", () => { if (courtShown) placeCourtLayer(); });
 
 
-  // ---- Players: boxes from review/tracks.json, names in review/roster.json. A name covers a whole
-  // appearance group (or one track when it has no group); a track named directly wins over its group.
+  // ---- Players: boxes from review/tracks.json, names in review/roster.json. A name covers one track
+  // (one person followed for a stretch), or with Shift a whole shirt group. A track named directly wins
+  // over its group; a track in not_named has no name even if its group has one.
   const playersLayer = document.getElementById("playersLayer");
   const rosterBar = document.getElementById("rosterBar");
-  const BOX_SAMPLE_SECONDS = 0.5;
+  const nameInput = document.getElementById("playerName");
+  const INDEX_SECONDS = 0.25;
+  const MAX_INTERPOLATE_GAP = 0.6;
+  const HOLD_LAST_SECONDS = 0.3;
   const MAX_PLAYER_KEYS = 9;
   let playerTracks = null;
   let roster = { players: [], splits: [], not_named: [] };
   let playersShown = false;
-  let selectedBox = null;
+  let selectedTrackId = null;
+  let shownTracks = [];
+  let boxIndex = new Map();
+  let ownerByTrack = new Map();
+  let drawPending = false;
+
+  function hasGroup(track) {
+    return track.group !== null && track.group !== undefined;
+  }
 
   function splitTracks() {
     const result = playerTracks.map((track) => ({ ...track }));
@@ -1369,73 +1392,146 @@
     return result;
   }
 
-  function ownerOf(track) {
-    const direct = roster.players.find((player) => player.tracks.includes(track.id));
-    if (direct) return direct;
-    if (roster.not_named.includes(track.id)) return null;
-    if (track.group === null || track.group === undefined) return null;
-    return roster.players.find((player) => player.groups.includes(track.group)) || null;
+  function rebuildTracks() {
+    // Run when tracks load or a split changes: index every sample by time so drawing is fast.
+    shownTracks = splitTracks();
+    boxIndex = new Map();
+    for (const track of shownTracks) {
+      track.samples.forEach((sample, index) => {
+        const bucket = Math.floor(sample.t / INDEX_SECONDS);
+        if (!boxIndex.has(bucket)) boxIndex.set(bucket, []);
+        boxIndex.get(bucket).push({ track, index });
+      });
+    }
+    rebuildOwners();
+  }
+
+  function rebuildOwners() {
+    ownerByTrack = new Map();
+    for (const track of shownTracks) {
+      const direct = roster.players.find((player) => player.tracks.includes(track.id));
+      if (direct) { ownerByTrack.set(track.id, direct); continue; }
+      if (roster.not_named.includes(track.id) || !hasGroup(track)) continue;
+      const byGroup = roster.players.find((player) => player.groups.includes(track.group));
+      if (byGroup) ownerByTrack.set(track.id, byGroup);
+    }
+  }
+
+  function boxAt(track, index, now) {
+    // Slide the box between this sample and the next one so it moves with the person.
+    const sample = track.samples[index];
+    const next = track.samples[index + 1];
+    if (next && next.t > now && next.t - sample.t <= MAX_INTERPOLATE_GAP) {
+      const share = (now - sample.t) / (next.t - sample.t);
+      return sample.box.map((value, corner) => value + (next.box[corner] - value) * share);
+    }
+    if (next && next.t <= now) return null;
+    return now - sample.t <= HOLD_LAST_SECONDS ? sample.box : null;
   }
 
   function boxesNow() {
     const now = video.currentTime;
-    const boxes = [];
-    for (const track of splitTracks()) {
-      const sample = track.samples.find((item) => Math.abs(item.t - now) <= BOX_SAMPLE_SECONDS / 2 + 0.01);
-      if (sample) boxes.push({ track, box: sample.box });
+    const bucket = Math.floor(now / INDEX_SECONDS);
+    const found = new Map();
+    for (const key of [bucket - 2, bucket - 1, bucket]) {
+      for (const { track, index } of boxIndex.get(key) || []) {
+        if (track.samples[index].t > now || found.has(track.id)) continue;
+        const box = boxAt(track, index, now);
+        if (box) found.set(track.id, { track, box });
+      }
     }
-    return boxes;
+    return [...found.values()];
+  }
+
+  function selectedTrack() {
+    return shownTracks.find((track) => track.id === selectedTrackId) || null;
   }
 
   function drawPlayers() {
     playersLayer.replaceChildren();
     if (!playersShown || !playerTracks) return;
     for (const { track, box } of boxesNow()) {
-      const owner = ownerOf(track);
-      const isSelected = selectedBox && selectedBox.id === track.id;
+      const owner = ownerByTrack.get(track.id);
+      const isSelected = track.id === selectedTrackId;
       const colour = isSelected ? "#ffffff" : owner ? "#3ecf8e" : "#ffb020";
       const rect = svgElement("rect", { x: box[0], y: box[1], width: box[2] - box[0], height: box[3] - box[1],
-        fill: "rgba(0,0,0,0.01)", stroke: colour, "stroke-width": isSelected ? 7 : 4 });
-      rect.addEventListener("click", (event) => { event.stopPropagation(); selectedBox = track; drawPlayers(); });
+        fill: isSelected ? "rgba(255,255,255,0.12)" : "rgba(0,0,0,0.01)", stroke: colour, "stroke-width": isSelected ? 8 : 4 });
+      rect.addEventListener("pointerdown", (event) => { event.stopPropagation(); selectTrack(track.id); });
+      rect.addEventListener("click", (event) => event.stopPropagation());
       playersLayer.appendChild(rect);
-      const number = owner ? roster.players.indexOf(owner) + 1 : null;
+      const number = owner ? roster.players.indexOf(owner) + 1 : 0;
       const label = svgElement("text", { x: box[0] + 6, y: box[1] - 10, fill: colour, "font-size": 44, "font-weight": 700,
-        stroke: "#000", "stroke-width": 8, "paint-order": "stroke" });
+        stroke: "#000", "stroke-width": 8, "paint-order": "stroke", "pointer-events": "none" });
       label.textContent = owner ? `${number <= MAX_PLAYER_KEYS ? number + " " : ""}${owner.name}` : "?";
       playersLayer.appendChild(label);
     }
   }
 
+  function scheduleDraw() {
+    // Redraw once per screen frame while playing, so boxes keep up with the video.
+    if (drawPending) return;
+    drawPending = true;
+    requestAnimationFrame(() => {
+      drawPending = false;
+      drawPlayers();
+      if (playersShown && !video.paused) scheduleDraw();
+    });
+  }
+
+  function selectTrack(trackId) {
+    video.pause();
+    selectedTrackId = trackId;
+    const owner = ownerByTrack.get(trackId);
+    nameInput.value = "";
+    nameInput.placeholder = owner ? `${owner.name}: type to rename, Enter` : "Who is this? Type a name, Enter";
+    document.getElementById("selectedPanel").hidden = false;
+    nameInput.focus();
+    drawPlayers();
+  }
+
+  function clearSelection() {
+    selectedTrackId = null;
+    document.getElementById("selectedPanel").hidden = true;
+    nameInput.blur();
+    drawPlayers();
+  }
+
   function drawRoster() {
     const list = document.getElementById("rosterList");
     list.replaceChildren(...roster.players.map((player, index) => {
-      const chip = document.createElement("span");
+      const chip = document.createElement("button");
       chip.className = "rosterPlayer";
       chip.textContent = `${index < MAX_PLAYER_KEYS ? index + 1 + " " : ""}${player.name}`;
+      chip.title = "Name the selected box as this player (Shift+click: their whole shirt group)";
+      chip.addEventListener("click", (event) => assignSelected(player, event.shiftKey));
       return chip;
     }));
+    document.getElementById("playerNames").replaceChildren(...roster.players.map((player) => new Option(player.name)));
     for (const id of ["mergeFrom", "mergeInto"]) {
       const select = document.getElementById(id);
       select.replaceChildren(...roster.players.map((player) => new Option(player.name, player.id)));
     }
-    const named = playerTracks ? splitTracks().filter((track) => ownerOf(track)).length : 0;
+    const unnamed = shownTracks.filter((track) => !ownerByTrack.has(track.id) && inClips(track)).length;
     document.getElementById("rosterNote").textContent = playerTracks
-      ? `${roster.players.length} players, ${named} tracks named. Click a box, then press a number (Shift+number: whole shirt group) or type a new name.`
+      ? `${roster.players.length} players named. ${unnamed} people-stretches in rallies still unnamed.`
       : "No player tracks for this video yet: process it with --track first.";
   }
 
-  async function saveRoster() {
-    await fetch("/api/roster", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(roster) });
-    drawRoster();
-    drawPlayers();
+  function inClips(track) {
+    return track.samples.some((sample) => autoSpans.some((span) => span.start <= sample.t && sample.t <= span.end));
   }
 
-  function hasGroup(track) {
-    return track.group !== null && track.group !== undefined;
+  function saveRoster() {
+    // Show the change at once; the save runs in the background.
+    rebuildOwners();
+    drawRoster();
+    drawPlayers();
+    fetch("/api/roster", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(roster) })
+      .then((response) => { if (!response.ok) showSnackbar("Names not saved: the server refused them"); })
+      .catch(() => showSnackbar("Names not saved: the editor server is not running"));
   }
 
   function unnameTrack(track) {
-    // Only this track: its shirt group keeps its name, and this track is marked as not that person.
     for (const player of roster.players) player.tracks = player.tracks.filter((id) => id !== track.id);
     const groupOwner = hasGroup(track) && roster.players.some((player) => player.groups.includes(track.group));
     if (groupOwner && !roster.not_named.includes(track.id)) roster.not_named.push(track.id);
@@ -1455,30 +1551,38 @@
   }
 
   function assignSelected(player, wholeGroup) {
-    if (!selectedBox) return;
-    if (wholeGroup) nameGroup(selectedBox, player); else nameTrack(selectedBox, player);
+    const track = selectedTrack();
+    if (!track) { showSnackbar("Click a box first"); return; }
+    if (wholeGroup) nameGroup(track, player); else nameTrack(track, player);
     saveRoster();
+    if (document.getElementById("autoNext").checked) nextUnnamed(); else clearSelection();
   }
 
-  function addPlayer() {
-    const input = document.getElementById("newPlayerName");
-    const name = input.value.trim();
-    if (!name) return;
+  function playerNamed(name) {
+    const existing = roster.players.find((player) => player.name.toLowerCase() === name.toLowerCase());
+    if (existing) return existing;
     const taken = new Set(roster.players.map((player) => player.id));
     let number = roster.players.length + 1;
     while (taken.has(`p${number}`)) number += 1;
     const player = { id: `p${number}`, name, groups: [], tracks: [] };
     roster.players.push(player);
-    input.value = "";
-    if (selectedBox) assignSelected(player, false); else saveRoster();
+    return player;
+  }
+
+  function nameFromInput(wholeGroup) {
+    const name = nameInput.value.trim();
+    if (!name) return;
+    assignSelected(playerNamed(name), wholeGroup);
   }
 
   function splitSelected() {
-    if (!selectedBox) return;
-    const ids = splitTracks().map((track) => track.id);
-    roster.splits.push({ track: selectedBox.id, at: Math.round(video.currentTime * 100) / 100, new_track: Math.max(...ids) + 1 });
-    selectedBox = null;
+    const track = selectedTrack();
+    if (!track) { showSnackbar("Click a box first"); return; }
+    const ids = shownTracks.map((item) => item.id);
+    roster.splits.push({ track: track.id, at: Math.round(video.currentTime * 100) / 100, new_track: Math.max(...ids) + 1 });
+    rebuildTracks();
     saveRoster();
+    clearSelection();
   }
 
   function mergePlayers() {
@@ -1492,53 +1596,62 @@
   }
 
   function nextUnnamed() {
-    // The unnamed track with the most boxes inside clips: naming it helps most.
-    const counts = new Map();
-    const firstSeen = new Map();
-    for (const track of splitTracks()) {
-      if (ownerOf(track)) continue;
-      const key = track.id;
-      const inClips = track.samples.filter((sample) => autoSpans.some((span) => span.start <= sample.t && sample.t <= span.end));
-      if (!inClips.length) continue;
-      counts.set(key, (counts.get(key) || 0) + inClips.length);
-      if (!firstSeen.has(key)) firstSeen.set(key, { track, t: inClips[0].t });
+    // The unnamed stretch with the most boxes inside rallies: naming it helps most.
+    let best = null;
+    let bestCount = 0;
+    for (const track of shownTracks) {
+      if (ownerByTrack.has(track.id)) continue;
+      const inside = track.samples.filter((sample) => autoSpans.some((span) => span.start <= sample.t && sample.t <= span.end));
+      if (inside.length > bestCount) { best = { track, t: inside[Math.floor(inside.length / 2)].t }; bestCount = inside.length; }
     }
-    if (!counts.size) { document.getElementById("rosterNote").textContent = "Everyone in the clips is named."; return; }
-    const [bestKey] = [...counts.entries()].sort((a, b) => b[1] - a[1])[0];
-    const { track, t } = firstSeen.get(bestKey);
-    video.pause();
-    video.currentTime = t;
-    selectedBox = track;
+    if (!best) { showSnackbar("Everyone in the rallies is named"); clearSelection(); return; }
+    video.currentTime = best.t;
+    selectTrack(best.track.id);
   }
 
   async function togglePlayers() {
     playersShown = !playersShown;
     playersLayer.hidden = !playersShown;
     rosterBar.hidden = !playersShown;
-    if (!playersShown) { selectedBox = null; return; }
+    if (!playersShown) { clearSelection(); return; }
     placeLayer(playersLayer);
     if (playerTracks === null) {
       const response = await fetch("/api/tracks");
       playerTracks = response.ok ? (await response.json()).tracks : null;
       roster = await (await fetch("/api/roster")).json();
       roster.not_named = roster.not_named || [];
+      if (playerTracks) rebuildTracks();
     }
     drawRoster();
     drawPlayers();
   }
 
   document.getElementById("playersToggle").addEventListener("click", togglePlayers);
-  document.getElementById("addPlayer").addEventListener("click", addPlayer);
-  document.getElementById("newPlayerName").addEventListener("keydown", (event) => {
-    if (event.key === "Enter") { event.preventDefault(); addPlayer(); }
+  nameInput.addEventListener("keydown", (event) => {
     event.stopPropagation();
+    if (event.key === "Enter") { event.preventDefault(); nameFromInput(event.shiftKey); return; }
+    if (event.key === "Escape") { event.preventDefault(); clearSelection(); return; }
+    const digit = /^Digit([1-9])$/.exec(event.code);
+    if (digit && !nameInput.value) {
+      // With the box empty, a number still picks that player.
+      event.preventDefault();
+      const player = roster.players[Number(digit[1]) - 1];
+      if (player) assignSelected(player, event.shiftKey);
+    }
   });
+  document.getElementById("nameButton").addEventListener("click", () => nameFromInput(false));
   document.getElementById("splitTrack").addEventListener("click", splitSelected);
-  document.getElementById("unnameBox").addEventListener("click", () => { if (selectedBox) { unnameTrack(selectedBox); saveRoster(); } });
+  document.getElementById("unnameBox").addEventListener("click", () => {
+    const track = selectedTrack();
+    if (!track) { showSnackbar("Click a box first"); return; }
+    unnameTrack(track);
+    saveRoster();
+  });
   document.getElementById("mergePlayers").addEventListener("click", mergePlayers);
   document.getElementById("nextUnnamed").addEventListener("click", nextUnnamed);
-  video.addEventListener("timeupdate", drawPlayers);
-  video.addEventListener("seeked", drawPlayers);
+  video.addEventListener("play", scheduleDraw);
+  video.addEventListener("seeked", scheduleDraw);
+  video.addEventListener("timeupdate", scheduleDraw);
   window.addEventListener("resize", () => { if (playersShown) placeLayer(playersLayer); });
 
   function handlePlayerNumber(event) {

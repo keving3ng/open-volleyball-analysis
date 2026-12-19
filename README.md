@@ -96,14 +96,15 @@ zone, and in or out.
 ### Naming players
 
 Process with `--track` to find people in the rallies. Press **Players** (`P`) in the editor to see a box
-around each person at the current moment: orange with `?` when unnamed, green with a name when named.
-Click a box, then type a new name and press Enter, or press a player's number (1-9) to give the box that
-name. A box is one *track*: the same person followed for a stretch, so one name covers many moments.
-**Shift** with the number names every track in the same *shirt group* at once; shirts are often a team
-colour, so check the result and use **Unname** on any box that isn't that person (it removes the name
-from that track only). **Split box here** cuts a track in two at the playhead when it jumps to someone
-else. **Next unnamed** jumps to the unnamed person seen most in the rallies. **Merge** joins two names
-for the same person.
+around each person: orange with `?` when unnamed, green with a name when named. Press **Next unnamed**
+(`H`): it pauses on the unnamed person seen most in the rallies, highlights them and puts the cursor in the
+name box. Type their name (names you've used before autocomplete) and press Enter; it then jumps to the
+next one. You can also click any box, or press a player's number (1-9) or click their name instead of
+typing. Each name covers one *stretch*: the same person followed until they were lost from view.
+Shift+Enter (or Shift with the number) names everyone in the same shirt group at once; shirts are often a
+team colour, so check the result and use **Unname** on any box that isn't that person. **Split box here**
+cuts a stretch in two at the playhead when it jumps to someone else. **Merge** joins two names for the
+same person.
 
 Names are saved to `review/roster.json`, and box by box to `review/player_boxes.json`, which is what the
 benchmark scores a tracker against (`"players": {"tracks": ..., "labels": ...}` in the manifest).

@@ -28,7 +28,13 @@ uv sync --extra dev --extra tracking
 
 The ball cutter needs TrackNet weights. The defaults are the beach-volleyball fine-tune published at
 https://huggingface.co/deadfast/beach-volley-vision-models (`tracknet_best.pt`, about 130 MB). Download
-it into `work/models/tracknet_best.pt`, or pass `--ball-weights PATH`. Weights are loaded with PyTorch's
+and check them (SHA-256) with:
+
+```bash
+uv run open-volleyball-weights
+```
+
+They go in `work/models/tracknet_best.pt`; pass `--ball-weights PATH` to use another file. Weights are loaded with PyTorch's
 `weights_only` mode, so a checkpoint cannot run code. Without weights, use `--cutter motion`.
 
 ## Run

@@ -41,9 +41,8 @@ DEFAULT_PORT = 8765
 BALL_TRACK_FILE_NAME = "ball_track.csv"
 DEFAULT_BALL_WEIGHTS = Path("work/models/tracknet_best.pt")
 WEIGHTS_HELP = (
-    "Ball weights not found at {path}. Download tracknet_best.pt from "
-    "https://huggingface.co/deadfast/beach-volley-vision-models into work/models/, "
-    "or pass --cutter motion."
+    "Ball weights not found at {path}. Run `uv run open-volleyball-weights` to download them "
+    "(checked by SHA-256), or pass --cutter motion."
 )
 
 

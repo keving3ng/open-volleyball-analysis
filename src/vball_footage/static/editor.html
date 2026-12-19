@@ -156,6 +156,8 @@
     <button id="splitClip" title="Cut the clip in two at the playhead">Split</button>
     <button id="openAdjust" title="Open the clip adjustment panel">Adjust&hellip;</button>
     <button id="rejectClip" title="Remove it from the cut: not gameplay">Not a clip</button>
+    <button id="confirmClip" title="Mark this clip reviewed and correct, then go to the next clip to check">Looks right</button>
+    <button id="newClip" title="Add a clip starting at the playhead, for a rally the cutter missed">New clip here</button>
     </span>
   </div>
 </div>
@@ -487,13 +489,16 @@
       undoHistory.push({ ...lastSaved, label: successMessage.split(". ")[0].replace(/\.$/, "") });
       if (undoHistory.length > MAX_UNDO) undoHistory.shift();
     }
+    if (recordUndo && lastSaved) markChangedSpansReviewed(lastSaved.spans);
     lastSaved = snapshot("");
     renderUndo();
+    const reviewed = autoSpans.filter((span) => reviewedKeys.has(spanKey(span)));
     const response = await fetch("/api/spans", {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         duration: duration, trim_start: trim.start, trim_end: trim.end, spans: autoSpans, rejected: rejectedSpans,
+        reviewed: reviewed,
       }),
     });
     const message = response.ok ? successMessage : "Save failed. Your change is not saved.";
@@ -562,9 +567,46 @@
 
   // How far a clip edge may move: not past its neighbours or the trim.
   // Clips the cutter is unsure of (little fast ball). Matched by exact times, so an edited clip loses the mark.
+  // Reviewed clips (edited, added or marked "Looks right") are saved, so their marks stay cleared.
   let checkKeys = new Set();
+  let reviewedKeys = new Set();
   function spanKey(span) { return `${span.start}-${span.end}`; }
-  function needsCheck(span) { return checkKeys.has(spanKey(span)); }
+  function needsCheck(span) { return checkKeys.has(spanKey(span)) && !reviewedKeys.has(spanKey(span)); }
+
+  function markChangedSpansReviewed(previousSpans) {
+    const before = new Set(previousSpans.map(spanKey));
+    autoSpans.filter((span) => !before.has(spanKey(span))).forEach((span) => reviewedKeys.add(spanKey(span)));
+  }
+
+  function confirmSelected() {
+    if (selected < 0 || selected >= autoSpans.length) return;
+    reviewedKeys.add(spanKey(autoSpans[selected]));
+    const number = selected + 1;
+    saveAll(`Clip ${number} marked reviewed.`, false);
+    if (autoSpans.some(needsCheck)) selectNextCheck();
+    else render();
+  }
+
+  const NEW_CLIP_SECONDS = 8;
+  function addClipAtPlayhead() {
+    const start = Math.max(trim.start, video.currentTime);
+    const inside = autoSpans.findIndex((span) => start >= span.start && start < span.end);
+    if (inside >= 0) {
+      showSnackbar(`The playhead is inside clip ${inside + 1}.`);
+      return;
+    }
+    const next = autoSpans.find((span) => span.start > start);
+    const end = Math.min(start + NEW_CLIP_SECONDS, next ? next.start : trim.end, trim.end);
+    if (end - start < MIN_CLIP_SECONDS) {
+      showSnackbar("No room for a clip here.");
+      return;
+    }
+    autoSpans.push({ start: start, end: end });
+    autoSpans.sort((first, second) => first.start - second.start);
+    selected = autoSpans.findIndex((span) => span.start === start);
+    render();
+    saveAll(`New clip ${selected + 1} at ${clock(start)}. Set its end with O. Saved.`);
+  }
 
   function selectNextCheck() {
     const order = autoSpans.map((_, offset) => (selected + 1 + offset) % autoSpans.length);
@@ -618,7 +660,7 @@
   let scrolledTo = -1;
   function renderClipList() {
     const list = document.getElementById("clipList");
-    const signature = JSON.stringify(autoSpans) + [...checkKeys].join();
+    const signature = JSON.stringify(autoSpans) + autoSpans.filter(needsCheck).map(spanKey).join();
     if (signature !== listedSpans) {
       listedSpans = signature;
       list.replaceChildren(...autoSpans.map((span, index) => {
@@ -889,6 +931,8 @@
   document.getElementById("prevClip").addEventListener("click", () => selectClip(selected - 1, true));
   document.getElementById("nextClip").addEventListener("click", () => selectClip(selected + 1, true));
   document.getElementById("nextCheck").addEventListener("click", selectNextCheck);
+  document.getElementById("confirmClip").addEventListener("click", confirmSelected);
+  document.getElementById("newClip").addEventListener("click", addClipAtPlayhead);
   document.getElementById("playClip").addEventListener("click", playSelectedClip);
   document.getElementById("extendStart").addEventListener("click", () => resizeSelected("start", true));
   document.getElementById("shrinkStart").addEventListener("click", () => resizeSelected("start", false));
@@ -993,6 +1037,8 @@
     { id: "startHere", keys: ["I"], badge: "I", label: "Start the clip here" },
     { id: "endHere", keys: ["O"], badge: "O", label: "End the clip here" },
     { id: "adjustSplit", keys: ["S"], badge: "S", label: "Split at the playhead" },
+    { id: "confirmClip", keys: ["L"], badge: "L", label: "Looks right: mark reviewed, go to the next to check" },
+    { id: "newClip", keys: ["N"], badge: "N", label: "New clip starting at the playhead" },
     { id: "rejectClip", keys: ["X"], badge: "X", label: "Not a clip" },
     { id: "undo", keys: ["Z"], badge: "Z", label: "Undo" },
     { id: "startEarlier", keys: ["Q"], badge: "Q", label: "Start 1 s earlier" },
@@ -1147,6 +1193,7 @@
     autoSpans = data.spans;
     rejectedSpans = data.rejected || [];
     checkKeys = new Set((data.check || []).map(spanKey));
+    reviewedKeys = new Set((data.reviewed || []).map(spanKey));
     lastSaved = snapshot("");
     trim = {
       start: typeof data.trim_start === "number" ? data.trim_start : 0,

@@ -10,6 +10,7 @@ import sys
 from pathlib import Path
 
 from vball_footage.ball import (
+    RallySettings,
     rally_spans,
     read_ball_track,
     track_ball,
@@ -62,6 +63,9 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--port", type=int, default=DEFAULT_PORT, help="port for the trim editor")
     parser.add_argument("--cutter", choices=["ball", "motion"], default="ball",
                         help="how to find rallies: ball tracking (default) or whole-frame motion")
+    parser.add_argument("--max-y", type=float, default=RallySettings().max_y,
+                        help="the ball counts as in play only above this height in 1080p pixels (default "
+                             "%(default)s); raise it for a camera mounted low, lower it for one mounted high")
     parser.add_argument("--ball-weights", type=Path, default=DEFAULT_BALL_WEIGHTS,
                         help="TrackNet weights file for the ball cutter")
     return parser
@@ -106,25 +110,26 @@ def _motion_spans(video: Path, window: tuple[float, float]) -> list[Span]:
     return merge_overlapping(pad_spans(spans, window[1], floor_seconds=window[0]))
 
 
-def _ball_spans(video: Path, window: tuple[float, float], work_dir: Path, weights: Path) -> list[Span]:
+def _ball_spans(video: Path, window: tuple[float, float], work_dir: Path, weights: Path,
+                settings: RallySettings) -> list[Span]:
     if not weights.exists():
         raise FileNotFoundError(WEIGHTS_HELP.format(path=weights))
     track_path = _review_dir(work_dir) / BALL_TRACK_FILE_NAME
     samples = track_ball(video, window, weights, select_device())
     write_ball_track(samples, track_path)
     fps = len(samples) / (window[1] - window[0]) if window[1] > window[0] else 0.0
-    spans = rally_spans(read_ball_track(track_path), fps)
+    spans = rally_spans(read_ball_track(track_path), fps, settings)
     clamped = [Span(max(window[0], span.start), min(window[1], span.end)) for span in spans]
     return merge_overlapping(clamped)
 
 
-def _process(video: Path, work_dir: Path, cutter: str, weights: Path) -> None:
+def _process(video: Path, work_dir: Path, cutter: str, weights: Path, settings: RallySettings) -> None:
     review_dir = _review_dir(work_dir)
     review_dir.mkdir(parents=True, exist_ok=True)
     window = _trim_window(video, work_dir)
     duration = video_duration(video)
     if cutter == "ball":
-        spans = _ball_spans(video, window, work_dir, weights)
+        spans = _ball_spans(video, window, work_dir, weights, settings)
     else:
         spans = _motion_spans(video, window)
     write_spans_csv(spans, review_dir / "spans.csv")
@@ -172,7 +177,7 @@ def main(argv: list[str] | None = None) -> int:
     source = resolve_source(args.source, args.work_dir)
     print(f"intake ok: {source}", flush=True)
     analysis = _analysis_video(source, args.work_dir)
-    _process(analysis, args.work_dir, args.cutter, args.ball_weights)
+    _process(analysis, args.work_dir, args.cutter, args.ball_weights, RallySettings(max_y=args.max_y))
     if args.track:
         _run_tracking(analysis, args.work_dir)
     if args.edit:

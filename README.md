@@ -63,7 +63,10 @@ uv run open-volleyball path/to/match.mp4
 ### Fixing clips by hand
 
 Open the editor again (`--edit-only`). Start with **Next to check** (`U`), which steps through the clips
-the cutter is least sure of. Select any clip by clicking it on the timeline, or with Prev and Next.
+the cutter is least sure of; **Looks right** (`L`) marks one reviewed and moves to the next. For a rally
+the cutter missed, put the playhead at its start and press **New clip here** (`N`), then set the end
+with `O`. Clips you edit, add or mark reviewed keep their reviewed state in `spans.json`. Select any clip
+by clicking it on the timeline, or with Prev and Next.
 `+1 s start` and `+1 s end` widen it by a second and save straight away. `Adjust` opens a zoomed view
 of the clip with 5 to 10 s either side, where its edges can be dragged or nudged by a second. Then
 rebuild the video from the edited clips with **Render cut video** in the editor, or from the command line:

@@ -133,7 +133,7 @@ def make_handler(session: EditorSession, port: int) -> type[BaseHTTPRequestHandl
             duration = float(payload["duration"])
             write_trim_json(duration, float(payload["trim_start"]), float(payload["trim_end"]), files.trim_json)
             write_spans_json(_spans_from(payload, "spans"), duration, files.spans_json,
-                             rejected=_spans_from(payload, "rejected"))
+                             rejected=_spans_from(payload, "rejected"), reviewed=_spans_from(payload, "reviewed"))
             self._send_bytes(b'{"saved": true}', "application/json")
 
         def do_POST(self) -> None:  # noqa: N802 - http.server naming
@@ -229,9 +229,10 @@ def _valid_payload(payload: object) -> bool:
         return False
     spans = payload.get("spans")
     rejected = payload.get("rejected", [])
-    if not isinstance(spans, list) or not isinstance(rejected, list):
+    reviewed = payload.get("reviewed", [])
+    if not isinstance(spans, list) or not isinstance(rejected, list) or not isinstance(reviewed, list):
         return False
-    return all(_valid_span(span) for span in spans + rejected)
+    return all(_valid_span(span) for span in spans + rejected + reviewed)
 
 
 def _valid_span(span: object) -> bool:
@@ -277,17 +278,21 @@ def _read_state(files: EditorFiles) -> str:
         "trim_end": trim[1],
         "spans": spans,
         "rejected": saved.get("rejected", []),
-        "check": clips_to_check(files.ball_track, spans),
+        "reviewed": saved.get("reviewed", []),
+        "check": clips_to_check(files.ball_track, spans, saved.get("reviewed", [])),
     })
 
 
-def clips_to_check(ball_track: Path | None, spans: list[dict[str, float]]) -> list[dict[str, float]]:
-    """The saved clips with little fast ball in them; empty when there is no ball track."""
+def clips_to_check(ball_track: Path | None, spans: list[dict[str, float]],
+                   reviewed: list[dict[str, float]]) -> list[dict[str, float]]:
+    """Saved clips with little fast ball that nobody has reviewed yet; empty when there is no ball track."""
     if ball_track is None or not ball_track.exists():
         return []
-    as_spans = [Span(float(span["start"]), float(span["end"])) for span in spans]
+    done = {(float(span["start"]), float(span["end"])) for span in reviewed}
+    unreviewed = [span for span in spans if (float(span["start"]), float(span["end"])) not in done]
+    as_spans = [Span(float(span["start"]), float(span["end"])) for span in unreviewed]
     seconds = fast_ball_seconds(read_ball_track(ball_track), as_spans)
-    return [span for span, fast in zip(spans, seconds, strict=True) if fast < CHECK_FAST_BALL_SECONDS]
+    return [span for span, fast in zip(unreviewed, seconds, strict=True) if fast < CHECK_FAST_BALL_SECONDS]
 
 
 def serve(session: EditorSession, port: int) -> None:

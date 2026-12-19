@@ -38,12 +38,13 @@ def _filter_graph(spans: list[Span]) -> str:
 
 
 def write_spans_json(spans: list[Span], total_seconds: float, out_path: Path,
-                     rejected: list[Span] | None = None) -> None:
-    """Write clips, clips marked "not a clip" by hand, and the source duration as JSON for the editor."""
+                     rejected: list[Span] | None = None, reviewed: list[Span] | None = None) -> None:
+    """Write clips, clips marked "not a clip", clips a person has reviewed, and the source duration."""
     payload = {
         "duration": total_seconds,
         "spans": [{"start": span.start, "end": span.end} for span in spans],
         "rejected": [{"start": span.start, "end": span.end} for span in rejected or []],
+        "reviewed": [{"start": span.start, "end": span.end} for span in reviewed or []],
     }
     out_path.write_text(json.dumps(payload, indent=2) + "\n")
 

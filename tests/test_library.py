@@ -1,6 +1,7 @@
 import json
 from pathlib import Path
 
+from vball_footage.ball import BallSample, write_ball_track
 from vball_footage.editor import EditorFiles, EditorSession, clips_to_check
 from vball_footage.library import find_videos
 
@@ -53,5 +54,13 @@ def test_session_refuses_unknown_index_and_single_video_mode() -> None:
 
 def test_clips_to_check_is_empty_without_a_ball_track(tmp_path: Path) -> None:
     spans = [{"start": 1.0, "end": 7.0}]
-    assert clips_to_check(None, spans) == []
-    assert clips_to_check(tmp_path / "missing.csv", spans) == []
+    assert clips_to_check(None, spans, []) == []
+    assert clips_to_check(tmp_path / "missing.csv", spans, []) == []
+
+
+def test_clips_to_check_skips_reviewed_clips(tmp_path: Path) -> None:
+    track = tmp_path / "ball_track.csv"
+    write_ball_track([BallSample(i / 30, -1.0, -1.0, detected=False) for i in range(600)], track)
+    quiet_a, quiet_b = {"start": 1.0, "end": 7.0}, {"start": 10.0, "end": 16.0}
+    assert clips_to_check(track, [quiet_a, quiet_b], []) == [quiet_a, quiet_b]
+    assert clips_to_check(track, [quiet_a, quiet_b], [quiet_a]) == [quiet_b]

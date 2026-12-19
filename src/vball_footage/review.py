@@ -1,5 +1,6 @@
 """Review outputs: a CSV of play spans and a trimmed video of only those spans."""
 
+import json
 import subprocess
 from pathlib import Path
 
@@ -34,3 +35,12 @@ def _filter_graph(spans: list[Span]) -> str:
         labels.append(f"[v{index}]")
     parts.append("".join(labels) + f"concat=n={len(spans)}:v=1:a=0[v]")
     return ";".join(parts)
+
+
+def write_spans_json(spans: list[Span], total_seconds: float, out_path: Path) -> None:
+    """Write spans and the source duration as JSON for the timeline editor."""
+    payload = {
+        "duration": total_seconds,
+        "spans": [{"start": span.start, "end": span.end} for span in spans],
+    }
+    out_path.write_text(json.dumps(payload, indent=2) + "\n")

@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Open Volleyball Analysis: span editor</title>
+<style>
+  body { font-family: system-ui, sans-serif; margin: 16px; background: #15171a; color: #e8e8e8; }
+  video { width: 100%; max-height: 60vh; background: #000; }
+  .timeline { position: relative; height: 56px; margin: 12px 0; background: #3a3d42; border-radius: 4px; cursor: pointer; user-select: none; }
+  .span { position: absolute; top: 0; bottom: 0; background: #2f9e6b; border-radius: 3px; }
+  .span.selected { background: #56c98e; outline: 2px solid #fff; }
+  .handle { position: absolute; top: -4px; bottom: -4px; width: 10px; margin-left: -5px; background: #fff; border-radius: 3px; cursor: ew-resize; }
+  .playhead { position: absolute; top: -6px; bottom: -6px; width: 2px; background: #ffcc00; pointer-events: none; }
+  .row { display: flex; gap: 8px; align-items: center; margin: 8px 0; flex-wrap: wrap; }
+  button { background: #2b2e33; color: #e8e8e8; border: 1px solid #555; padding: 6px 10px; border-radius: 4px; cursor: pointer; }
+  button:hover { background: #3a3e45; }
+  input[type=number] { width: 110px; background: #222; color: #eee; border: 1px solid #555; padding: 4px; }
+  table { border-collapse: collapse; width: 100%; margin-top: 8px; }
+  td, th { padding: 4px 8px; border-bottom: 1px solid #333; text-align: left; font-variant-numeric: tabular-nums; }
+  tr.selected td { background: #24402f; }
+  #status { color: #9aa0a6; min-height: 1.2em; }
+</style>
+</head>
+<body>
+<video id="video" src="/video" controls preload="metadata"></video>
+<div class="row">
+  <button id="play">Play / pause</button>
+  <span>Time: <strong id="now">0.0</strong>s</span>
+  <span>Kept: <strong id="keptTotal">0</strong>s of <strong id="sourceTotal">0</strong>s</span>
+</div>
+<div class="timeline" id="timeline"><div class="playhead" id="playhead"></div></div>
+<div class="row">
+  <button id="setStart">Set start to now</button>
+  <button id="setEnd">Set end to now</button>
+  <button id="addSpan">Add span</button>
+  <button id="deleteSpan">Delete span</button>
+  <button id="save">Save</button>
+  <span id="status"></span>
+</div>
+<div class="row">
+  Selected start <input id="startInput" type="number" step="0.1">
+  end <input id="endInput" type="number" step="0.1">
+</div>
+<table>
+  <thead><tr><th>#</th><th>Start (s)</th><th>End (s)</th><th>Length (s)</th></tr></thead>
+  <tbody id="rows"></tbody>
+</table>
+<script>
+  const video = document.getElementById("video");
+  const timeline = document.getElementById("timeline");
+  const playhead = document.getElementById("playhead");
+  const rowsBody = document.getElementById("rows");
+  const statusLine = document.getElementById("status");
+  const startInput = document.getElementById("startInput");
+  const endInput = document.getElementById("endInput");
+
+  let duration = 0;
+  let spans = [];
+  let selected = -1;
+
+  function fmt(seconds) { return seconds.toFixed(1); }
+
+  function keptTotal() {
+    return spans.reduce((sum, span) => sum + (span.end - span.start), 0);
+  }
+
+  function setStatus(text) { statusLine.textContent = text; }
+
+  function pxFor(seconds) { return (seconds / duration) * timeline.clientWidth; }
+
+  function secondsFor(clientX) {
+    const rect = timeline.getBoundingClientRect();
+    const fraction = Math.min(1, Math.max(0, (clientX - rect.left) / rect.width));
+    return fraction * duration;
+  }
+
+  function render() {
+    timeline.querySelectorAll(".span").forEach((element) => element.remove());
+    spans.forEach((span, index) => {
+      const block = document.createElement("div");
+      block.className = "span" + (index === selected ? " selected" : "");
+      block.style.left = pxFor(span.start) + "px";
+      block.style.width = Math.max(2, pxFor(span.end) - pxFor(span.start)) + "px";
+      block.dataset.index = index;
+      block.addEventListener("pointerdown", (event) => {
+        if (event.target.classList.contains("handle")) return;
+        select(index);
+      });
+      block.appendChild(makeHandle(index, "start"));
+      block.appendChild(makeHandle(index, "end"));
+      timeline.appendChild(block);
+    });
+    rowsBody.innerHTML = "";
+    spans.forEach((span, index) => {
+      const row = document.createElement("tr");
+      row.className = index === selected ? "selected" : "";
+      row.innerHTML = `<td>${index + 1}</td><td>${fmt(span.start)}</td><td>${fmt(span.end)}</td><td>${fmt(span.end - span.start)}</td>`;
+      row.addEventListener("click", () => select(index));
+      rowsBody.appendChild(row);
+    });
+    document.getElementById("keptTotal").textContent = Math.round(keptTotal());
+    document.getElementById("sourceTotal").textContent = Math.round(duration);
+    const current = spans[selected];
+    startInput.value = current ? fmt(current.start) : "";
+    endInput.value = current ? fmt(current.end) : "";
+  }
+
+  function makeHandle(index, edge) {
+    const handle = document.createElement("div");
+    handle.className = "handle";
+    handle.style[edge === "start" ? "left" : "right"] = "0px";
+    handle.style.left = edge === "start" ? "0px" : "";
+    handle.style.right = edge === "end" ? "0px" : "";
+    handle.addEventListener("pointerdown", (event) => {
+      event.stopPropagation();
+      handle.setPointerCapture(event.pointerId);
+      select(index);
+      handle.onpointermove = (moveEvent) => dragEdge(index, edge, secondsFor(moveEvent.clientX));
+      handle.onpointerup = () => { handle.onpointermove = null; };
+    });
+    return handle;
+  }
+
+  function dragEdge(index, edge, seconds) {
+    const span = spans[index];
+    if (edge === "start") {
+      span.start = Math.min(Math.max(0, seconds), span.end - 0.1);
+    } else {
+      span.end = Math.max(Math.min(duration, seconds), span.start + 0.1);
+    }
+    render();
+  }
+
+  function select(index) {
+    selected = index;
+    render();
+    const span = spans[index];
+    if (span) video.currentTime = span.start;
+  }
+
+  timeline.addEventListener("click", (event) => {
+    if (event.target.classList.contains("handle") || event.target.classList.contains("span")) return;
+    video.currentTime = secondsFor(event.clientX);
+  });
+
+  document.getElementById("play").addEventListener("click", () => {
+    if (video.paused) video.play(); else video.pause();
+  });
+
+  document.getElementById("setStart").addEventListener("click", () => {
+    if (selected < 0) return setStatus("Select a span first.");
+    spans[selected].start = Math.min(video.currentTime, spans[selected].end - 0.1);
+    render();
+  });
+
+  document.getElementById("setEnd").addEventListener("click", () => {
+    if (selected < 0) return setStatus("Select a span first.");
+    spans[selected].end = Math.max(video.currentTime, spans[selected].start + 0.1);
+    render();
+  });
+
+  document.getElementById("addSpan").addEventListener("click", () => {
+    const start = video.currentTime;
+    spans.push({ start: start, end: Math.min(duration, start + 5) });
+    spans.sort((a, b) => a.start - b.start);
+    selected = spans.findIndex((span) => span.start === start);
+    render();
+  });
+
+  document.getElementById("deleteSpan").addEventListener("click", () => {
+    if (selected < 0) return setStatus("Select a span first.");
+    spans.splice(selected, 1);
+    selected = -1;
+    render();
+  });
+
+  function applyInputs() {
+    if (selected < 0) return;
+    const start = parseFloat(startInput.value);
+    const end = parseFloat(endInput.value);
+    if (Number.isNaN(start) || Number.isNaN(end) || end <= start) return setStatus("Start must be before end.");
+    spans[selected].start = Math.max(0, start);
+    spans[selected].end = Math.min(duration, end);
+    render();
+  }
+  startInput.addEventListener("change", applyInputs);
+  endInput.addEventListener("change", applyInputs);
+
+  document.getElementById("save").addEventListener("click", async () => {
+    spans.sort((a, b) => a.start - b.start);
+    const response = await fetch("/api/spans", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ duration: duration, spans: spans }),
+    });
+    setStatus(response.ok ? "Saved to spans_edited.json." : "Save failed.");
+  });
+
+  video.addEventListener("timeupdate", () => {
+    document.getElementById("now").textContent = fmt(video.currentTime);
+    if (duration > 0) playhead.style.left = pxFor(video.currentTime) + "px";
+  });
+
+  window.addEventListener("resize", render);
+
+  async function load() {
+    const data = await (await fetch("/api/spans")).json();
+    duration = data.duration;
+    spans = data.spans.map((span) => ({ start: span.start, end: span.end }));
+    render();
+    setStatus(`${spans.length} spans loaded.`);
+  }
+  load();
+</script>
+</body>
+</html>

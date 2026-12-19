@@ -216,6 +216,7 @@
   function showPanel(trimMode) {
     document.getElementById("trimPanel").style.display = trimMode ? "flex" : "none";
     document.getElementById("mainPanel").style.display = trimMode ? "none" : "flex";
+    if (!trimMode) setView(0, duration);
   }
 
   function stepBy(seconds) {

@@ -46,7 +46,7 @@ uv run open-volleyball path/to/match.mp4
 Open the editor again (`--edit-only`). Select a clip by clicking it on the timeline, or with Prev and Next.
 `+1 s start` and `+1 s end` widen it by a second and save straight away. `Adjust` opens a zoomed view
 of the clip with 5 to 10 s either side, where its edges can be dragged or nudged by a second. Then
-rebuild the video from the edited clips:
+rebuild the video from the edited clips with **Render cut video** in the editor, or from the command line:
 
 ```bash
 uv run open-volleyball path/to/match.mp4 --render-only

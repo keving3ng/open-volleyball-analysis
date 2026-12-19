@@ -2,11 +2,12 @@
 
 import json
 import re
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from vball_footage.dead_time import Span
+from vball_footage.render_job import RenderJob
 from vball_footage.review import read_trim, write_spans_json, write_trim_json
 
 STATIC_DIR = Path(__file__).parent / "static"
@@ -24,7 +25,11 @@ class EditorFiles:
     trim_json: Path
 
 
+KEPT_VIDEO_NAME = "kept_spans.mp4"
+
+
 def make_handler(files: EditorFiles, port: int) -> type[BaseHTTPRequestHandler]:
+    render_job = RenderJob(files.proxy, files.spans_json.parent / KEPT_VIDEO_NAME)
     allowed_hosts = {f"127.0.0.1:{port}", f"localhost:{port}"}
     allowed_origins = {f"http://127.0.0.1:{port}", f"http://localhost:{port}"}
 
@@ -41,6 +46,8 @@ def make_handler(files: EditorFiles, port: int) -> type[BaseHTTPRequestHandler]:
                 self._send_video(files.video)
             elif self.path == "/proxy":
                 self._send_video(files.proxy)
+            elif self.path == "/api/render":
+                self._send_bytes(json.dumps(asdict(render_job.status())).encode(), "application/json")
             else:
                 self.send_error(404)
 
@@ -60,6 +67,22 @@ def make_handler(files: EditorFiles, port: int) -> type[BaseHTTPRequestHandler]:
             write_spans_json(_spans_from(payload, "spans"), duration, files.spans_json,
                              rejected=_spans_from(payload, "rejected"))
             self._send_bytes(b'{"saved": true}', "application/json")
+
+        def do_POST(self) -> None:  # noqa: N802 - http.server naming
+            """POST /api/render renders the clips as last saved."""
+            if not self._host_allowed() or not self._origin_allowed():
+                self.send_error(403)
+                return
+            if self.path != "/api/render":
+                self.send_error(404)
+                return
+            saved = json.loads(files.spans_json.read_text()) if files.spans_json.exists() else {"spans": []}
+            spans = _spans_from(saved, "spans")
+            if not spans:
+                self.send_error(409, "No clips to render")
+                return
+            started = render_job.start(spans)
+            self._send_bytes(json.dumps({"started": started}).encode(), "application/json")
 
         def _read_payload(self) -> dict[str, object] | None:
             length = int(self.headers.get("Content-Length", "0"))

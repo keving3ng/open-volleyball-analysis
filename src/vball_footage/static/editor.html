@@ -5,7 +5,7 @@
 <title>Open Volleyball Analysis: editor</title>
 <style>
   body { font-family: system-ui, sans-serif; margin: 16px; background: #15171a; color: #e8e8e8; }
-  video { width: 100%; max-height: 60vh; background: #000; display: block; }
+  video { width: 100%; max-height: 52vh; background: #000; display: block; }
   .player { position: relative; cursor: pointer; }
   .overlay { position: absolute; left: 0; right: 0; bottom: 0; padding: 28px 14px 10px; display: flex; gap: 12px; align-items: center; background: linear-gradient(transparent, rgba(0,0,0,0.75)); opacity: 0; transition: opacity 0.2s; pointer-events: none; font-variant-numeric: tabular-nums; }
   .player:hover .overlay, .player.paused .overlay { opacity: 1; }
@@ -39,10 +39,29 @@
   #snackbar.visible { opacity: 1; }
   .hint { color: #9aa0a6; font-size: 13px; }
   .row { display: flex; }
+  .layout { display: grid; grid-template-columns: minmax(0, 1fr) 240px; gap: 16px; align-items: start; }
+  header { display: flex; align-items: baseline; gap: 16px; margin-bottom: 10px; }
+  header h1 { font-size: 17px; margin: 0; font-weight: 600; }
+  #stats { color: #9aa0a6; font-size: 13px; }
+  .group { display: inline-flex; gap: 4px; align-items: center; padding-right: 10px; border-right: 1px solid #3a3d42; }
+  .group:last-child { border-right: none; }
+  .group > .label { color: #9aa0a6; font-size: 12px; margin-right: 2px; text-transform: uppercase; letter-spacing: 0.04em; }
+  .statusLine { color: #9aa0a6; font-size: 13px; display: flex; gap: 16px; flex-wrap: wrap; }
+  aside { position: sticky; top: 16px; max-height: calc(100vh - 32px); display: flex; flex-direction: column; }
+  aside h2 { font-size: 14px; margin: 0 0 6px; font-weight: 600; }
+  #clipList { list-style: none; margin: 0; padding: 0; overflow-y: auto; border: 1px solid #3a3d42; border-radius: 6px; }
+  #clipList li { display: flex; justify-content: space-between; gap: 8px; padding: 5px 10px; cursor: pointer; font-variant-numeric: tabular-nums; font-size: 13px; border-bottom: 1px solid #23262a; }
+  #clipList li:hover { background: #23262a; }
+  #clipList li.selected { background: #3d3522; color: #ffd166; }
+  #clipList li .length { color: #9aa0a6; }
+  #renderStatus { color: #9aa0a6; font-size: 13px; }
   .legend span { display: inline-block; width: 12px; height: 12px; vertical-align: middle; margin-right: 4px; }
 </style>
 </head>
 <body>
+<header><h1>Rally editor</h1><span id="stats"></span></header>
+<div class="layout">
+<main>
 <div class="player paused" id="player">
   <video id="video" src="/proxy" preload="auto"></video>
   <div class="bigIcon" id="bigIcon">&#9654;</div>
@@ -63,13 +82,16 @@
 </div>
 <div class="trimInfo"><span id="infoLeft"></span><span id="infoRight"></span></div>
 <div class="row" id="mainPanel">
+  <span class="group">
+  <button id="playFromStart" title="Play from the trim start">&#9198; Start</button>
   <button id="back5" title="Back 5 s">&#9664;&#9664; 5 s</button>
   <button id="frameBack" title="Back one frame">&#9664;| frame</button>
   <button id="play">Play / pause</button>
   <button id="frameForward" title="Forward one frame">frame |&#9654;</button>
   <button id="forward5" title="Forward 5 s">5 s &#9654;&#9654;</button>
-  <button id="playFromStart" title="Play from the trim start">&#9198; Play from start</button>
-  <button id="openTrim">Trim start/end</button>
+  </span>
+  <span class="group">
+  <button id="openTrim">Trim match start/end</button>
   <button id="fullView">Full timeline</button>
   <label id="ffwdLabel" title="While playing, speed through time outside clips">
     <input type="checkbox" id="ffwdToggle"> Fast-forward between clips
@@ -81,29 +103,44 @@
     <option value="16">16&times;</option>
     <option value="skip">Skip</option>
   </select>
-  <span>Time: <strong id="now">0.0</strong>s</span>
-  <span>Trim: <strong id="trimText"></strong></span>
-  <span>Showing: <strong id="viewText"></strong></span>
+  </span>
+  <span class="group">
+  <button id="render" title="Rebuild kept_spans.mp4 from the saved clips">Render cut video</button>
+  <span id="renderStatus"></span>
+  </span>
+</div>
+<div class="statusLine">
+  <span>Time <strong id="now">0.0</strong>s</span>
+  <span>Match trim <strong id="trimText"></strong></span>
+  <span>Showing <strong id="viewText"></strong></span>
   <span id="status"></span>
 </div>
 <div class="card" id="clipBar">
   <div class="row">
     <span>Clip <strong id="clipText">none</strong></span>
+    <span class="group">
     <button id="prevClip">&#9664; Prev</button>
     <button id="nextClip">Next &#9654;</button>
     <button id="playClip">Play clip</button>
-    <span class="sep">|</span>
-    <button id="extendStart" title="Start the clip 1 s earlier">+1 s start</button>
-    <button id="shrinkStart" title="Start the clip 1 s later">&minus;1 s start</button>
-    <button id="extendEnd" title="End the clip 1 s later">+1 s end</button>
-    <button id="shrinkEnd" title="End the clip 1 s earlier">&minus;1 s end</button>
-    <button id="startHere" title="Set the selected clip's start to the playhead">Start here</button>
-    <button id="endHere" title="Set the selected clip's end to the playhead">End here</button>
-    <button id="splitClip" title="Cut the clip in two at the playhead">Split at playhead</button>
+    </span>
+    <button id="undo" title="Nothing to undo" disabled>Undo</button>
+  </div>
+  <div class="row">
+    <span class="group"><span class="label">Start</span>
+    <button id="extendStart" title="Start the clip 1 s earlier">+1 s</button>
+    <button id="shrinkStart" title="Start the clip 1 s later">&minus;1 s</button>
+    <button id="startHere" title="Set the clip's start to the playhead">Here</button>
+    </span>
+    <span class="group"><span class="label">End</span>
+    <button id="extendEnd" title="End the clip 1 s later">+1 s</button>
+    <button id="shrinkEnd" title="End the clip 1 s earlier">&minus;1 s</button>
+    <button id="endHere" title="Set the clip's end to the playhead">Here</button>
+    </span>
+    <span class="group"><span class="label">Clip</span>
+    <button id="splitClip" title="Cut the clip in two at the playhead">Split</button>
     <button id="openAdjust" title="Open the clip adjustment panel">Adjust&hellip;</button>
     <button id="rejectClip" title="Remove it from the cut: not gameplay">Not a clip</button>
-    <button id="undo" title="Nothing to undo" disabled>Undo</button>
-    <span class="hint">Click a clip on the timeline to select it.</span>
+    </span>
   </div>
 </div>
 <div class="card" id="adjustPanel" style="display:none">
@@ -144,6 +181,12 @@
   <span style="background:#56c98e"></span> rally clips
   <span style="background:#ffd166"></span> selected clip
   <span style="background:#e5484d"></span> marked not a clip
+</div>
+</main>
+<aside>
+  <h2 id="clipListTitle">Clips</h2>
+  <ol id="clipList"></ol>
+</aside>
 </div>
 <script>
   const video = document.getElementById("video");
@@ -517,7 +560,46 @@
     }
   }
 
+  function lengthText(seconds) {
+    const whole = Math.round(seconds);
+    return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, "0")}`;
+  }
+
+  function renderStats() {
+    const kept = autoSpans.reduce((total, span) => total + span.end - span.start, 0);
+    const trimmed = trim.end - trim.start;
+    const share = trimmed > 0 ? Math.round((kept / trimmed) * 100) : 0;
+    const rejected = rejectedSpans.length ? ` \u00b7 ${rejectedSpans.length} marked not a clip` : "";
+    document.getElementById("stats").textContent =
+      `${autoSpans.length} clips \u00b7 ${lengthText(kept)} kept of ${lengthText(trimmed)} (${share}%)${rejected}`;
+  }
+
+  let listedSpans = null;
+  let scrolledTo = -1;
+  function renderClipList() {
+    const list = document.getElementById("clipList");
+    const signature = JSON.stringify(autoSpans);
+    if (signature !== listedSpans) {
+      listedSpans = signature;
+      list.replaceChildren(...autoSpans.map((span, index) => {
+        const item = document.createElement("li");
+        item.innerHTML = `<span>${index + 1}. ${clock(span.start)}</span><span class="length">${(span.end - span.start).toFixed(1)} s</span>`;
+        item.addEventListener("click", () => {
+          if (!adjusting) selectClip(index, true);
+        });
+        return item;
+      }));
+    }
+    [...list.children].forEach((item, index) => item.classList.toggle("selected", index === selected));
+    const current = list.children[selected];
+    if (current && selected !== scrolledTo) current.scrollIntoView({ block: "nearest" });
+    scrolledTo = selected;
+    document.getElementById("clipListTitle").textContent = `Clips (${autoSpans.length})`;
+  }
+
   function renderClipText() {
+    renderStats();
+    renderClipList();
     const text = document.getElementById("clipText");
     const hasClip = selected >= 0 && selected < autoSpans.length;
     ["playClip", "startHere", "endHere", "splitClip", "extendStart", "shrinkStart", "extendEnd", "shrinkEnd", "openAdjust", "rejectClip", "prevClip", "nextClip"].forEach((id) => {
@@ -932,6 +1014,35 @@
     if (event.target.closest("button")) event.target.closest("button").blur();
   });
   addBadges();
+
+  // ---- Render the cut video from the saved clips ----
+  const RENDER_POLL_MS = 1000;
+  const renderButton = document.getElementById("render");
+  const renderStatus = document.getElementById("renderStatus");
+
+  async function pollRender() {
+    const status = await (await fetch("/api/render")).json();
+    if (status.state === "running") {
+      renderStatus.textContent = `Rendering ${status.clips} clips\u2026 ${Math.round(status.seconds)} s`;
+      setTimeout(pollRender, RENDER_POLL_MS);
+      return;
+    }
+    renderButton.disabled = false;
+    renderStatus.textContent = status.state === "done" ? `Done in ${Math.round(status.seconds)} s` : "";
+    if (status.state === "done") showSnackbar("Cut video rendered: work/review/kept_spans.mp4");
+    if (status.state === "failed") showSnackbar(`Render failed: ${status.message}`);
+  }
+
+  renderButton.addEventListener("click", async () => {
+    renderButton.disabled = true;
+    const response = await fetch("/api/render", { method: "POST" });
+    if (!response.ok) {
+      renderButton.disabled = false;
+      showSnackbar("Nothing to render: no saved clips.");
+      return;
+    }
+    pollRender();
+  });
 
   async function load() {
     const data = await (await fetch("/api/spans")).json();

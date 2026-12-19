@@ -5,7 +5,17 @@
 <title>Open Volleyball Analysis: trim editor</title>
 <style>
   body { font-family: system-ui, sans-serif; margin: 16px; background: #15171a; color: #e8e8e8; }
-  video { width: 100%; max-height: 60vh; background: #000; }
+  video { width: 100%; max-height: 60vh; background: #000; display: block; }
+  .player { position: relative; cursor: pointer; }
+  .overlay { position: absolute; left: 0; right: 0; bottom: 0; padding: 28px 14px 10px; display: flex; gap: 12px; align-items: center; background: linear-gradient(transparent, rgba(0,0,0,0.75)); opacity: 0; transition: opacity 0.2s; pointer-events: none; font-variant-numeric: tabular-nums; }
+  .player:hover .overlay, .player.paused .overlay { opacity: 1; }
+  .bigIcon { position: absolute; left: 50%; top: 50%; width: 72px; height: 72px; margin: -36px 0 0 -36px; border-radius: 50%; background: rgba(0,0,0,0.55); color: #fff; font-size: 30px; display: flex; align-items: center; justify-content: center; opacity: 0; transform: scale(0.8); transition: opacity 0.25s, transform 0.25s; pointer-events: none; }
+  .bigIcon.flash { opacity: 1; transform: scale(1); }
+  .timeline { transition: height 0.15s; }
+  .timeline:hover { height: 64px; }
+  .hoverLine { position: absolute; top: 0; bottom: 0; width: 1px; background: rgba(255,255,255,0.6); pointer-events: none; display: none; }
+  .hoverTip { position: absolute; top: -30px; transform: translateX(-50%); background: #e8e8e8; color: #15171a; font-size: 12px; padding: 3px 7px; border-radius: 4px; pointer-events: none; white-space: nowrap; display: none; font-variant-numeric: tabular-nums; }
+  .timeline:hover .hoverLine, .timeline:hover .hoverTip { display: block; }
   .timeline { position: relative; height: 56px; margin: 16px 0 8px; background: #3a3d42; border-radius: 4px; user-select: none; cursor: pointer; }
   .dimmed { position: absolute; top: 0; bottom: 0; background: #1f2124; }
   .trimInfo { display: flex; justify-content: space-between; color: #9aa0a6; font-size: 13px; margin-bottom: 8px; }
@@ -26,7 +36,11 @@
 </style>
 </head>
 <body>
-<video id="video" src="/proxy" preload="auto"></video>
+<div class="player paused" id="player">
+  <video id="video" src="/proxy" preload="auto"></video>
+  <div class="bigIcon" id="bigIcon">&#9654;</div>
+  <div class="overlay"><span id="overlayIcon">&#9654;</span><span id="overlayTime">0:00 / 0:00</span></div>
+</div>
 <div class="timeline" id="timeline">
   <div class="dimmed" id="dimLeft"></div>
   <div class="kept" id="kept"></div>
@@ -34,6 +48,8 @@
   <div class="handle" id="handleStart" title="Trim start"></div>
   <div class="handle" id="handleEnd" title="Trim end"></div>
   <div class="playhead" id="playhead"></div>
+  <div class="hoverLine" id="hoverLine"></div>
+  <div class="hoverTip" id="hoverTip"></div>
 </div>
 <div class="trimInfo"><span id="infoLeft"></span><span id="infoRight"></span></div>
 <div class="row" id="mainPanel">
@@ -83,6 +99,7 @@
   let activeTrim = "start";
   const FRAME_SECONDS = 1 / 29.97;
   const SECOND = 1;
+  const MAIN_STEP_SECONDS = 5;
 
   function setStatus(text) { statusLine.textContent = text; }
 
@@ -286,6 +303,64 @@
     if (duration > 0) playhead.style.left = clampPct(pct(video.currentTime)) + "%";
   });
 
+  function clock(seconds) {
+    const whole = Math.max(0, seconds);
+    const minutes = Math.floor(whole / 60);
+    const rest = (whole % 60).toFixed(1).padStart(4, "0");
+    return `${minutes}:${rest}`;
+  }
+
+  const player = document.getElementById("player");
+  const bigIcon = document.getElementById("bigIcon");
+
+  function flashIcon(symbol) {
+    bigIcon.innerHTML = symbol;
+    bigIcon.classList.add("flash");
+    setTimeout(() => bigIcon.classList.remove("flash"), 350);
+  }
+
+  function updateOverlay() {
+    const playing = !video.paused;
+    player.classList.toggle("paused", !playing);
+    document.getElementById("overlayIcon").innerHTML = playing ? "&#10074;&#10074;" : "&#9654;";
+    const position = Math.max(0, video.currentTime - trim.start);
+    document.getElementById("overlayTime").textContent = `${clock(position)} / ${clock(trim.end - trim.start)}`;
+  }
+
+  video.addEventListener("click", () => {
+    const wasPaused = video.paused;
+    togglePlay();
+    flashIcon(wasPaused ? "&#9654;" : "&#10074;&#10074;");
+  });
+  video.addEventListener("dblclick", () => {
+    if (document.fullscreenElement) document.exitFullscreen(); else player.requestFullscreen();
+  });
+  video.addEventListener("play", updateOverlay);
+  video.addEventListener("pause", updateOverlay);
+  video.addEventListener("timeupdate", updateOverlay);
+
+  timeline.addEventListener("mousemove", (event) => {
+    const seconds = secondsFromClientX(event.clientX);
+    const rect = timeline.getBoundingClientRect();
+    const x = Math.min(rect.width, Math.max(0, event.clientX - rect.left));
+    document.getElementById("hoverLine").style.left = x + "px";
+    const tip = document.getElementById("hoverTip");
+    tip.style.left = x + "px";
+    tip.textContent = clock(seconds);
+  });
+
+  // Main view shortcuts; the trim panel has its own.
+  document.addEventListener("keydown", (event) => {
+    if (inTrimMode) return;
+    if (event.key === " ") togglePlay();
+    else if (event.key === "ArrowLeft") requestSeek(Math.max(trim.start, video.currentTime - MAIN_STEP_SECONDS));
+    else if (event.key === "ArrowRight") requestSeek(Math.min(trim.end, video.currentTime + MAIN_STEP_SECONDS));
+    else if (event.key === "f" || event.key === "F") {
+      if (document.fullscreenElement) document.exitFullscreen(); else player.requestFullscreen();
+    } else return;
+    event.preventDefault();
+  });
+
   async function load() {
     const data = await (await fetch("/api/spans")).json();
     duration = data.duration;
@@ -296,6 +371,7 @@
     };
     showStartZoom();
     showPanel(false);
+    updateOverlay();
     setStatus(`${autoSpans.length} auto-detected play spans, shown in green bands.`);
   }
   load();

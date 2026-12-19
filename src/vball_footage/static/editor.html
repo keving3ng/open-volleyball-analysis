@@ -14,7 +14,7 @@
   .rosterBar .rosterPlayer { padding: 3px 8px; border-radius: 4px; background: #33373d; }
   .rosterBar input { width: 140px; }
   .courtLayer { position: absolute; overflow: visible; pointer-events: none; }
-  .courtLayer .handle { pointer-events: all; cursor: grab; }
+  .courtLayer .handle { pointer-events: all; cursor: grab; touch-action: none; }
   .courtBar { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin: 8px 0; padding: 8px 12px; background: #23262b; border-radius: 6px; font-size: 14px; }
   .courtBar input { width: 64px; }
   .courtBar[hidden], .rosterBar[hidden] { display: none; }
@@ -1255,9 +1255,9 @@
     const handle = svgElement("circle", { cx: point[0], cy: point[1], r: 18, fill: colour, stroke: "#15171a", "stroke-width": 4, class: "handle" });
     handle.appendChild(svgElement("title", {})).textContent = `Drag the ${name}`;
     handle.addEventListener("pointerdown", (event) => {
+      // Listen on the window: every move redraws the court, which replaces this handle element.
       event.preventDefault();
       event.stopPropagation();
-      handle.setPointerCapture(event.pointerId);
       const move = (moveEvent) => {
         const matrix = courtLayer.getScreenCTM().inverse();
         const local = new DOMPoint(moveEvent.clientX, moveEvent.clientY).matrixTransform(matrix);
@@ -1268,9 +1268,14 @@
         showCourtNote();
         drawCourt();
       };
-      const stop = () => { handle.removeEventListener("pointermove", move); handle.removeEventListener("pointerup", stop); };
-      handle.addEventListener("pointermove", move);
-      handle.addEventListener("pointerup", stop);
+      const stop = () => {
+        window.removeEventListener("pointermove", move);
+        window.removeEventListener("pointerup", stop);
+        window.removeEventListener("pointercancel", stop);
+      };
+      window.addEventListener("pointermove", move);
+      window.addEventListener("pointerup", stop);
+      window.addEventListener("pointercancel", stop);
     });
     handle.addEventListener("click", (event) => event.stopPropagation());
     courtLayer.appendChild(handle);

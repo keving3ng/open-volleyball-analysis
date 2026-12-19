@@ -15,6 +15,7 @@ MAX_BODY_BYTES = 1024 * 1024
 @dataclass(frozen=True)
 class EditorFiles:
     video: Path
+    proxy: Path
     spans_json: Path
     edited_json: Path
 
@@ -33,7 +34,9 @@ def make_handler(files: EditorFiles, port: int) -> type[BaseHTTPRequestHandler]:
             elif self.path == "/api/spans":
                 self._send_bytes(_read_spans(files).encode(), "application/json")
             elif self.path == "/video":
-                self._send_video()
+                self._send_video(files.video)
+            elif self.path == "/proxy":
+                self._send_video(files.proxy)
             else:
                 self.send_error(404)
 
@@ -75,8 +78,8 @@ def make_handler(files: EditorFiles, port: int) -> type[BaseHTTPRequestHandler]:
             self.end_headers()
             self.wfile.write(data)
 
-        def _send_video(self) -> None:
-            size = files.video.stat().st_size
+        def _send_video(self, path: Path) -> None:
+            size = path.stat().st_size
             match = RANGE_PATTERN.match(self.headers.get("Range", ""))
             start, end = _byte_range(match, size)
             self.send_response(206 if match else 200)
@@ -85,7 +88,7 @@ def make_handler(files: EditorFiles, port: int) -> type[BaseHTTPRequestHandler]:
             self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
             self.send_header("Content-Length", str(end - start + 1))
             self.end_headers()
-            with files.video.open("rb") as handle:
+            with path.open("rb") as handle:
                 handle.seek(start)
                 remaining = end - start + 1
                 while remaining > 0:

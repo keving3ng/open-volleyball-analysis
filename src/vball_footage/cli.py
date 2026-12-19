@@ -9,7 +9,7 @@ from vball_footage.tracking import run_tracking
 from vball_footage.dead_time import Span, active_spans, merge_overlapping, motion_scores, pad_spans
 from vball_footage.editor import EditorFiles, serve
 from vball_footage.intake import resolve_source
-from vball_footage.review import render_kept_video, write_spans_csv, write_spans_json
+from vball_footage.review import render_kept_video, render_scrub_proxy, write_spans_csv, write_spans_json
 
 DEFAULT_PORT = 8765
 
@@ -43,6 +43,7 @@ def _process(source: str, work_dir: Path) -> Path:
     write_spans_csv(spans, review_dir / "spans.csv")
     write_spans_json(spans, total_seconds, review_dir / "spans.json")
     render_kept_video(video, spans, review_dir / "kept_spans.mp4")
+    render_scrub_proxy(video, review_dir / "scrub_proxy.mp4")
     print(f"{len(spans)} play spans written to {review_dir}", file=sys.stdout)
     return video
 
@@ -51,6 +52,7 @@ def _editor_files(video: Path, work_dir: Path) -> EditorFiles:
     review_dir = work_dir / "review"
     return EditorFiles(
         video=video,
+        proxy=review_dir / "scrub_proxy.mp4",
         spans_json=review_dir / "spans.json",
         edited_json=review_dir / "spans_edited.json",
     )

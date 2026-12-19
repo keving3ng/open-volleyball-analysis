@@ -44,3 +44,17 @@ def write_spans_json(spans: list[Span], total_seconds: float, out_path: Path) ->
         "spans": [{"start": span.start, "end": span.end} for span in spans],
     }
     out_path.write_text(json.dumps(payload, indent=2) + "\n")
+
+
+SCRUB_WIDTH = 640
+SCRUB_KEYFRAME_SECONDS = 1
+
+
+def render_scrub_proxy(video: Path, out_path: Path) -> None:
+    """Low-resolution copy with frequent keyframes, so the editor can seek smoothly while dragging."""
+    command = ["ffmpeg", "-y", "-loglevel", "error", "-i", str(video),
+               "-vf", f"scale={SCRUB_WIDTH}:-2", "-an",
+               "-c:v", "libx264", "-preset", "veryfast", "-crf", "28",
+               "-g", str(SCRUB_KEYFRAME_SECONDS * 30), "-keyint_min", "30",
+               "-movflags", "+faststart", str(out_path)]
+    subprocess.run(command, check=True)

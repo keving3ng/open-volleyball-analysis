@@ -20,7 +20,7 @@
 </style>
 </head>
 <body>
-<video id="video" src="/video" controls preload="metadata"></video>
+<video id="video" src="/proxy" controls preload="auto"></video>
 <div class="timeline" id="timeline">
   <div class="dimmed" id="dimLeft"></div>
   <div class="kept" id="kept"></div>
@@ -33,7 +33,9 @@
   <button id="setStart">Set trim start to now</button>
   <button id="setEnd">Set trim end to now</button>
   <button id="play">Play / pause</button>
+  <button id="fullView">Full timeline</button>
   <span>Trim: <strong id="trimText"></strong></span>
+  <span>Showing: <strong id="viewText"></strong></span>
   <span>Time: <strong id="now">0.0</strong>s</span>
   <button id="save">Save</button>
   <span id="status"></span>
@@ -49,39 +51,94 @@
   const playhead = document.getElementById("playhead");
   const statusLine = document.getElementById("status");
   const handles = { start: document.getElementById("handleStart"), end: document.getElementById("handleEnd") };
+  const ZOOM_FRACTION = 0.2;
+  const EDGE_FRACTION = 0.02;
+  const MIN_TRIM_GAP = 0.5;
 
   let duration = 0;
   let trim = { start: 0, end: 0 };
   let autoSpans = [];
-
-  function pct(seconds) { return duration > 0 ? (seconds / duration) * 100 : 0; }
-
-  function secondsFromClick(clientX) {
-    const rect = timeline.getBoundingClientRect();
-    const fraction = Math.min(1, Math.max(0, (clientX - rect.left) / rect.width));
-    return fraction * duration;
-  }
+  let view = { start: 0, end: 0 };
+  let pendingSeek = null;
+  let seekInFlight = false;
 
   function setStatus(text) { statusLine.textContent = text; }
 
+  function pct(seconds) {
+    return ((seconds - view.start) / (view.end - view.start)) * 100;
+  }
+
+  function clampPct(value) { return Math.min(100, Math.max(0, value)); }
+
+  function secondsFromClientX(clientX) {
+    const rect = timeline.getBoundingClientRect();
+    const fraction = Math.min(1, Math.max(0, (clientX - rect.left) / rect.width));
+    return view.start + fraction * (view.end - view.start);
+  }
+
+  // Seek while dragging without queueing a seek per pointer event: one seek runs at a time,
+  // and the newest target is applied as soon as the previous seek finishes.
+  function requestSeek(seconds) {
+    pendingSeek = seconds;
+    if (!seekInFlight) applyPendingSeek();
+  }
+
+  function applyPendingSeek() {
+    if (pendingSeek === null) return;
+    seekInFlight = true;
+    video.currentTime = pendingSeek;
+    pendingSeek = null;
+  }
+
+  video.addEventListener("seeked", () => {
+    seekInFlight = false;
+    applyPendingSeek();
+  });
+
+  function setView(start, end) {
+    view = { start: Math.max(0, start), end: Math.min(duration, end) };
+    render();
+  }
+
+  function showStartZoom() { setView(0, duration * ZOOM_FRACTION); }
+  function showEndZoom() { setView(duration * (1 - ZOOM_FRACTION), duration); }
+
+  function expandForHandle(which) {
+    const width = view.end - view.start;
+    if (which === "start" && trim.start > view.end - width * EDGE_FRACTION && view.end < duration) {
+      setView(view.start, view.end + duration * ZOOM_FRACTION);
+    }
+    if (which === "end" && trim.end < view.start + width * EDGE_FRACTION && view.start > 0) {
+      setView(view.start - duration * ZOOM_FRACTION, view.end);
+    }
+  }
+
+  function placeBand(element, fromSeconds, toSeconds) {
+    const left = clampPct(pct(fromSeconds));
+    const right = clampPct(pct(toSeconds));
+    element.style.left = left + "%";
+    element.style.width = Math.max(0, right - left) + "%";
+  }
+
   function render() {
     timeline.querySelectorAll(".auto").forEach((element) => element.remove());
-    document.getElementById("dimLeft").style.left = "0%";
-    document.getElementById("dimLeft").style.width = pct(trim.start) + "%";
-    document.getElementById("kept").style.left = pct(trim.start) + "%";
-    document.getElementById("kept").style.width = (pct(trim.end) - pct(trim.start)) + "%";
-    document.getElementById("dimRight").style.left = pct(trim.end) + "%";
-    document.getElementById("dimRight").style.width = (100 - pct(trim.end)) + "%";
-    handles.start.style.left = pct(trim.start) + "%";
-    handles.end.style.left = pct(trim.end) + "%";
+    placeBand(document.getElementById("dimLeft"), view.start, trim.start);
+    placeBand(document.getElementById("kept"), trim.start, trim.end);
+    placeBand(document.getElementById("dimRight"), trim.end, view.end);
+    for (const which of ["start", "end"]) {
+      const at = which === "start" ? trim.start : trim.end;
+      const inView = at >= view.start && at <= view.end;
+      handles[which].style.display = inView ? "block" : "none";
+      handles[which].style.left = clampPct(pct(at)) + "%";
+    }
     autoSpans.forEach((span) => {
       const band = document.createElement("div");
       band.className = "auto";
-      band.style.left = pct(span.start) + "%";
-      band.style.width = (pct(span.end) - pct(span.start)) + "%";
+      placeBand(band, span.start, span.end);
       timeline.appendChild(band);
     });
     document.getElementById("trimText").textContent = `${trim.start.toFixed(1)}s to ${trim.end.toFixed(1)}s`;
+    document.getElementById("viewText").textContent = `${view.start.toFixed(0)}s to ${view.end.toFixed(0)}s`;
   }
 
   function dragHandle(which, handle) {
@@ -89,10 +146,14 @@
       event.stopPropagation();
       handle.setPointerCapture(event.pointerId);
       handle.onpointermove = (moveEvent) => {
-        const seconds = secondsFromClick(moveEvent.clientX);
-        if (which === "start") trim.start = Math.min(Math.max(0, seconds), trim.end - 0.5);
-        else trim.end = Math.max(Math.min(duration, seconds), trim.start + 0.5);
-        video.currentTime = which === "start" ? trim.start : trim.end;
+        const seconds = secondsFromClientX(moveEvent.clientX);
+        if (which === "start") {
+          trim.start = Math.min(Math.max(0, seconds), trim.end - MIN_TRIM_GAP);
+        } else {
+          trim.end = Math.max(Math.min(duration, seconds), trim.start + MIN_TRIM_GAP);
+        }
+        expandForHandle(which);
+        requestSeek(which === "start" ? trim.start : trim.end);
         render();
       };
       handle.onpointerup = () => { handle.onpointermove = null; };
@@ -103,17 +164,18 @@
 
   timeline.addEventListener("click", (event) => {
     if (event.target.classList.contains("handle")) return;
-    video.currentTime = secondsFromClick(event.clientX);
+    requestSeek(secondsFromClientX(event.clientX));
   });
 
   document.getElementById("setStart").addEventListener("click", () => {
-    trim.start = Math.min(video.currentTime, trim.end - 0.5);
-    render();
+    trim.start = Math.min(video.currentTime, trim.end - MIN_TRIM_GAP);
+    showStartZoom();
   });
   document.getElementById("setEnd").addEventListener("click", () => {
-    trim.end = Math.max(video.currentTime, trim.start + 0.5);
-    render();
+    trim.end = Math.max(video.currentTime, trim.start + MIN_TRIM_GAP);
+    showEndZoom();
   });
+  document.getElementById("fullView").addEventListener("click", () => setView(0, duration));
   document.getElementById("play").addEventListener("click", () => {
     if (video.paused) video.play(); else video.pause();
   });
@@ -129,7 +191,7 @@
 
   video.addEventListener("timeupdate", () => {
     document.getElementById("now").textContent = video.currentTime.toFixed(1);
-    if (duration > 0) playhead.style.left = pct(video.currentTime) + "%";
+    if (duration > 0) playhead.style.left = clampPct(pct(video.currentTime)) + "%";
   });
 
   async function load() {
@@ -140,7 +202,7 @@
       start: typeof data.trim_start === "number" ? data.trim_start : 0,
       end: typeof data.trim_end === "number" ? data.trim_end : duration,
     };
-    render();
+    showStartZoom();
     setStatus(`${autoSpans.length} auto-detected play spans, shown in green bands.`);
   }
   load();

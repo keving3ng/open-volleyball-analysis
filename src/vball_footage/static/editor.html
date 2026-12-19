@@ -25,6 +25,7 @@
   .handle.clipHandle { background: #ffd166; }
   .card { background: #1d2024; border: 1px solid #3a3d42; border-radius: 8px; padding: 10px 14px; margin: 8px 0; }
   .card h3 { margin: 0 0 6px; font-size: 15px; font-weight: 600; }
+  kbd { display: inline-block; margin-left: 6px; padding: 0 5px; min-width: 10px; border: 1px solid #666; border-bottom-width: 2px; border-radius: 3px; background: #1a1c1f; color: #c8c8c8; font: 11px/16px ui-monospace, monospace; text-align: center; }
   button:disabled { opacity: 0.4; cursor: default; }
   .handle { position: absolute; top: -6px; bottom: -6px; width: 12px; margin-left: -6px; background: #fff; border-radius: 3px; cursor: ew-resize; }
   .playhead { position: absolute; top: -8px; bottom: -8px; width: 2px; background: #ffcc00; pointer-events: none; }
@@ -68,7 +69,7 @@
   <button id="playFromStart" title="Play from the trim start">&#9198; Play from start</button>
   <button id="openTrim">Trim start/end</button>
   <button id="fullView">Full timeline</button>
-  <label title="While playing, speed through time outside clips">
+  <label id="ffwdLabel" title="While playing, speed through time outside clips">
     <input type="checkbox" id="ffwdToggle"> Fast-forward between clips
   </label>
   <select id="ffwdSpeed" title="Speed between clips">
@@ -710,6 +711,86 @@
   // timeupdate fires only about 4 times a second; check more often so fast playback stops near the clip start.
   const FFWD_CHECK_MS = 50;
   setInterval(applyFastForward, FFWD_CHECK_MS);
+
+  // ---- Keyboard shortcuts ----
+  // One table drives both the key handling and the key badge shown on each button, so they cannot disagree.
+  // Player keys follow YouTube: Space or K play/pause, arrows 5 s, comma/period one frame, 0 or Home to the
+  // start, Shift+N / Shift+P next/previous, F fullscreen, M mute. A key only presses a button that is visible.
+  const SHORTCUTS = [
+    { id: "play", keys: ["K", " "], badge: "K" },
+    { id: "back5", keys: ["ArrowLeft"], badge: "\u2190" },
+    { id: "forward5", keys: ["ArrowRight"], badge: "\u2192" },
+    { id: "frameBack", keys: [","], badge: "," },
+    { id: "frameForward", keys: ["."], badge: "." },
+    { id: "playFromStart", keys: ["0", "Home"], badge: "0" },
+    { id: "ffwdToggle", keys: ["G"], badge: "G", badgeOn: "ffwdLabel" },
+    { id: "prevClip", keys: ["Shift+P"], badge: "\u21e7P" },
+    { id: "nextClip", keys: ["Shift+N"], badge: "\u21e7N" },
+    { id: "playClip", keys: ["C"], badge: "C" },
+    { id: "extendStart", keys: ["Q"], badge: "Q" },
+    { id: "shrinkStart", keys: ["W"], badge: "W" },
+    { id: "extendEnd", keys: ["E"], badge: "E" },
+    { id: "shrinkEnd", keys: ["R"], badge: "R" },
+    { id: "openAdjust", keys: ["A"], badge: "A" },
+    { id: "rejectClip", keys: ["X"], badge: "X" },
+    { id: "undoReject", keys: ["Z"], badge: "Z" },
+    { id: "startEarlier", keys: ["Q"], badge: "Q" },
+    { id: "startLater", keys: ["W"], badge: "W" },
+    { id: "endLater", keys: ["E"], badge: "E" },
+    { id: "endEarlier", keys: ["R"], badge: "R" },
+    { id: "adjustPlay", keys: ["C"], badge: "C" },
+    { id: "adjustSave", keys: ["Enter"], badge: "Enter" },
+    { id: "adjustCancel", keys: ["Escape"], badge: "Esc" },
+    { id: "adjustReject", keys: ["X"], badge: "X" },
+    { id: "stepBack", keys: ["ArrowLeft"], badge: "\u2190" },
+    { id: "stepForward", keys: ["ArrowRight"], badge: "\u2192" },
+    { id: "setActive", keys: ["S"], badge: "S" },
+    { id: "back", keys: ["Escape"], badge: "Esc" },
+  ];
+
+  function keyName(event) {
+    const single = event.key.length === 1 && event.key !== " ";
+    const base = single ? event.key.toUpperCase() : event.key;
+    return event.shiftKey && /^[A-Z]$/.test(base) ? `Shift+${base}` : base;
+  }
+
+  function isVisible(element) {
+    return element.offsetParent !== null && !element.disabled;
+  }
+
+  function addBadges() {
+    for (const shortcut of SHORTCUTS) {
+      const target = document.getElementById(shortcut.badgeOn || shortcut.id);
+      const badge = document.createElement("kbd");
+      badge.textContent = shortcut.badge;
+      target.appendChild(badge);
+      const keys = shortcut.keys.map((key) => (key === " " ? "Space" : key)).join(" or ");
+      target.title = `${target.title || target.textContent.replace(shortcut.badge, "").trim()} (key: ${keys})`;
+    }
+  }
+
+  function toggleFullscreen() {
+    if (document.fullscreenElement) document.exitFullscreen(); else player.requestFullscreen();
+  }
+
+  document.addEventListener("keydown", (event) => {
+    if (event.ctrlKey || event.metaKey || event.altKey) return;
+    if (event.target.tagName === "SELECT" || event.target.tagName === "TEXTAREA") return;
+    const name = keyName(event);
+    const shortcut = SHORTCUTS.find((entry) => entry.keys.includes(name) && isVisible(document.getElementById(entry.id)));
+    if (shortcut) document.getElementById(shortcut.id).click();
+    else if (name === " " || name === "K") togglePlay();
+    else if (name === "F") toggleFullscreen();
+    else if (name === "M") video.muted = !video.muted;
+    else return;
+    event.preventDefault();
+  });
+
+  // A clicked button keeps focus, and Space would press it again: drop focus after each click.
+  document.addEventListener("click", (event) => {
+    if (event.target.closest("button")) event.target.closest("button").blur();
+  });
+  addBadges();
 
   async function load() {
     const data = await (await fetch("/api/spans")).json();

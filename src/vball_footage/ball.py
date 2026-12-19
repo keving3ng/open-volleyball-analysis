@@ -44,7 +44,7 @@ class RallySettings:
     smooth_seconds: float = 1.0
     min_density: float = 0.1
     max_gap_seconds: float = 2.0
-    min_length_seconds: float = 1.5
+    min_length_seconds: float = 1.0
     pre_roll_seconds: float = 2.0
     post_roll_seconds: float = 1.0
 

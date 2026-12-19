@@ -28,6 +28,9 @@
   .card h3 { margin: 0 0 6px; font-size: 15px; font-weight: 600; }
   kbd { display: inline-block; margin-left: 6px; padding: 0 5px; min-width: 10px; border: 1px solid #666; border-bottom-width: 2px; border-radius: 3px; background: #1a1c1f; color: #c8c8c8; font: 11px/16px ui-monospace, monospace; text-align: center; }
   button:disabled { opacity: 0.4; cursor: default; }
+  #libraryLink { color: #9aa0a6; font-size: 13px; text-decoration: none; margin-right: 12px; }
+  #libraryLink:hover { color: #e8e8e8; }
+  #videoName { color: #9aa0a6; font-weight: 400; font-size: 0.7em; }
   .handle { position: absolute; top: -6px; bottom: -6px; width: 12px; margin-left: -6px; background: #fff; border-radius: 3px; cursor: ew-resize; }
   .playhead { position: absolute; top: -8px; bottom: -8px; width: 2px; background: #ffcc00; pointer-events: none; }
   .row { display: flex; gap: 12px; align-items: center; margin: 8px 0; flex-wrap: wrap; }
@@ -59,7 +62,7 @@
 </style>
 </head>
 <body>
-<header><h1>Rally editor</h1><span id="stats"></span></header>
+<header><a id="libraryLink" href="/" hidden>&larr; All videos</a><h1>Rally editor <span id="videoName"></span></h1><span id="stats"></span></header>
 <div class="layout">
 <main>
 <div class="player paused" id="player">
@@ -1045,6 +1048,7 @@
   });
 
   async function load() {
+    showLibraryLink();
     const data = await (await fetch("/api/spans")).json();
     duration = data.duration;
     autoSpans = data.spans;
@@ -1058,6 +1062,16 @@
     if (autoSpans.length) selectClip(0, true);
     updateOverlay();
     setStatus(`${autoSpans.length} rally clips.`);
+  }
+  async function showLibraryLink() {
+    const state = await (await fetch("/api/library")).json();
+    if (!state.library) return;
+    document.getElementById("libraryLink").hidden = false;
+    const current = state.videos[state.current];
+    if (current) {
+      document.getElementById("videoName").textContent = "· " + current.name;
+      document.title = current.name + " · Rally editor";
+    }
   }
   load();
 </script>

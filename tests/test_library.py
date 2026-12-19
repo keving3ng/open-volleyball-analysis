@@ -1,0 +1,51 @@
+import json
+from pathlib import Path
+
+from vball_footage.editor import EditorFiles, EditorSession
+from vball_footage.library import find_videos
+
+
+def _processed(review_dir: Path, spans: list[tuple[float, float]], with_proxy: bool = True) -> None:
+    review_dir.mkdir(parents=True)
+    (review_dir / "spans.json").write_text(json.dumps({"spans": [{"start": a, "end": b} for a, b in spans]}))
+    if with_proxy:
+        (review_dir / "scrub_proxy.mp4").write_bytes(b"")
+
+
+def test_find_videos_lists_processed_folders_only(tmp_path: Path) -> None:
+    _processed(tmp_path / "game-a" / "review", [(1.0, 5.0), (10.0, 12.5)])
+    _processed(tmp_path / "game-b" / "review", [], with_proxy=False)
+    entries = find_videos(tmp_path)
+    assert [(e.name, e.clips, e.kept_seconds) for e in entries] == [("game-a", 2, 6.5)]
+
+
+class _FakeLibrary:
+    def __init__(self, files: list[EditorFiles]) -> None:
+        self._files = files
+
+    def listing(self) -> list[dict[str, object]]:
+        return [{"name": f.proxy.parent.name} for f in self._files]
+
+    def files_for(self, index: int) -> EditorFiles:
+        return self._files[index]
+
+
+def _files(name: str) -> EditorFiles:
+    review = Path("/videos") / name
+    return EditorFiles(review / "p.mp4", review / "p.mp4", 60.0, review / "spans.json", review / "trim.json")
+
+
+def test_session_opens_library_videos_by_index() -> None:
+    session = EditorSession(None, _FakeLibrary([_files("a"), _files("b")]))
+    assert session.files is None
+    assert session.open(1)
+    assert session.files == _files("b")
+    assert session.library_state()["current"] == 1
+
+
+def test_session_refuses_unknown_index_and_single_video_mode() -> None:
+    library_session = EditorSession(None, _FakeLibrary([_files("a")]))
+    assert not library_session.open(5)
+    single = EditorSession(_files("a"))
+    assert not single.open(0)
+    assert single.library_state() == {"library": False, "current": None, "videos": []}

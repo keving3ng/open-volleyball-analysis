@@ -23,9 +23,11 @@ from vball_footage.dead_time import (
     pad_spans,
     video_duration,
 )
-from vball_footage.editor import EditorFiles, serve
+from vball_footage.editor import EditorFiles, EditorSession, serve
 from vball_footage.intake import resolve_source
+from vball_footage.library import FolderLibrary
 from vball_footage.review import (
+    PROXY_FILE_NAME,
     TRIM_FILE_NAME,
     read_trim,
     render_kept_video,
@@ -36,7 +38,6 @@ from vball_footage.review import (
 from vball_footage.tracking import run_tracking, select_device
 
 DEFAULT_PORT = 8765
-PROXY_FILE_NAME = "scrub_proxy.mp4"
 BALL_TRACK_FILE_NAME = "ball_track.csv"
 DEFAULT_BALL_WEIGHTS = Path("work/models/tracknet_best.pt")
 WEIGHTS_HELP = (
@@ -48,7 +49,9 @@ WEIGHTS_HELP = (
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="open-volleyball")
-    parser.add_argument("source", help="local video file path or http(s) URL")
+    parser.add_argument("source", nargs="?", help="local video file path or http(s) URL")
+    parser.add_argument("--library", type=Path,
+                        help="open the editor on every processed video under this folder (no source needed)")
     parser.add_argument("--work-dir", type=Path, default=Path("work"), help="where intermediate files go")
     parser.add_argument("--edit-only", action="store_true",
                         help="open the trim editor first, without processing (run this before processing)")
@@ -149,13 +152,19 @@ def _render_saved_clips(work_dir: Path) -> None:
 
 
 def main(argv: list[str] | None = None) -> int:
-    args = build_parser().parse_args(argv)
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    if args.library:
+        serve(EditorSession(None, FolderLibrary(args.library.expanduser().resolve())), args.port)
+        return 0
+    if args.source is None:
+        parser.error("a source video is required unless --library is given")
     if args.edit_only:
         if args.source.startswith(("http://", "https://")):
             print("--edit-only needs the local video path, not a URL", file=sys.stderr)
             return 2
         video = Path(args.source).expanduser().resolve()
-        serve(_editor_files(video, args.work_dir), args.port)
+        serve(EditorSession(_editor_files(video, args.work_dir)), args.port)
         return 0
     if args.render_only:
         _render_saved_clips(args.work_dir)
@@ -167,7 +176,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.track:
         _run_tracking(analysis, args.work_dir)
     if args.edit:
-        serve(_editor_files(source, args.work_dir), args.port)
+        serve(EditorSession(_editor_files(source, args.work_dir)), args.port)
     return 0
 
 

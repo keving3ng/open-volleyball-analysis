@@ -2,9 +2,11 @@
 
 import json
 import re
+import threading
 from dataclasses import asdict, dataclass
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from typing import Protocol
 
 from vball_footage.dead_time import Span
 from vball_footage.render_job import RenderJob
@@ -28,8 +30,58 @@ class EditorFiles:
 KEPT_VIDEO_NAME = "kept_spans.mp4"
 
 
-def make_handler(files: EditorFiles, port: int) -> type[BaseHTTPRequestHandler]:
-    render_job = RenderJob(files.proxy, files.spans_json.parent / KEPT_VIDEO_NAME)
+class VideoLibrary(Protocol):
+    def listing(self) -> list[dict[str, object]]: ...
+
+    def files_for(self, index: int) -> EditorFiles: ...
+
+
+class EditorSession:
+    """The video being edited. With a library, the editor can switch to another processed video."""
+
+    def __init__(self, files: EditorFiles | None, library: VideoLibrary | None = None) -> None:
+        self._lock = threading.Lock()
+        self._library = library
+        self._files = files
+        self._render_job = _render_job_for(files)
+        self._current_index: int | None = None
+
+    @property
+    def files(self) -> EditorFiles | None:
+        with self._lock:
+            return self._files
+
+    @property
+    def render_job(self) -> RenderJob | None:
+        with self._lock:
+            return self._render_job
+
+    @property
+    def has_library(self) -> bool:
+        return self._library is not None
+
+    def library_state(self) -> dict[str, object]:
+        videos = self._library.listing() if self._library else []
+        return {"library": self.has_library, "current": self._current_index, "videos": videos}
+
+    def open(self, index: int) -> bool:
+        """Switch to library video `index`. Refused (False) while a render is running or the index is unknown."""
+        if self._library is None or not 0 <= index < len(self._library.listing()):
+            return False
+        with self._lock:
+            if self._render_job and self._render_job.status().state == "running":
+                return False
+            self._files = self._library.files_for(index)
+            self._render_job = _render_job_for(self._files)
+            self._current_index = index
+        return True
+
+
+def _render_job_for(files: EditorFiles | None) -> RenderJob | None:
+    return RenderJob(files.proxy, files.spans_json.parent / KEPT_VIDEO_NAME) if files else None
+
+
+def make_handler(session: EditorSession, port: int) -> type[BaseHTTPRequestHandler]:
     allowed_hosts = {f"127.0.0.1:{port}", f"localhost:{port}"}
     allowed_origins = {f"http://127.0.0.1:{port}", f"http://localhost:{port}"}
 
@@ -38,9 +90,19 @@ def make_handler(files: EditorFiles, port: int) -> type[BaseHTTPRequestHandler]:
             if not self._host_allowed():
                 self.send_error(403)
                 return
-            if self.path == "/":
+            if self.path == "/" and session.has_library:
+                self._send_bytes((STATIC_DIR / "library.html").read_bytes(), "text/html; charset=utf-8")
+            elif self.path in ("/", "/edit"):
                 self._send_bytes((STATIC_DIR / "editor.html").read_bytes(), "text/html; charset=utf-8")
-            elif self.path == "/api/spans":
+            elif self.path == "/api/library":
+                self._send_bytes(json.dumps(session.library_state()).encode(), "application/json")
+            elif session.files is None or session.render_job is None:
+                self.send_error(409, "No video open")
+            else:
+                self._get_video_route(session.files, session.render_job)
+
+        def _get_video_route(self, files: EditorFiles, render_job: RenderJob) -> None:
+            if self.path == "/api/spans":
                 self._send_bytes(_read_state(files).encode(), "application/json")
             elif self.path == "/video":
                 self._send_video(files.video)
@@ -55,7 +117,8 @@ def make_handler(files: EditorFiles, port: int) -> type[BaseHTTPRequestHandler]:
             if not self._host_allowed() or not self._origin_allowed():
                 self.send_error(403)
                 return
-            if self.path != "/api/spans":
+            files = session.files
+            if self.path != "/api/spans" or files is None:
                 self.send_error(404)
                 return
             payload = self._read_payload()
@@ -69,11 +132,15 @@ def make_handler(files: EditorFiles, port: int) -> type[BaseHTTPRequestHandler]:
             self._send_bytes(b'{"saved": true}', "application/json")
 
         def do_POST(self) -> None:  # noqa: N802 - http.server naming
-            """POST /api/render renders the clips as last saved."""
+            """POST /api/render renders the clips as last saved; POST /api/open switches library video."""
             if not self._host_allowed() or not self._origin_allowed():
                 self.send_error(403)
                 return
-            if self.path != "/api/render":
+            if self.path == "/api/open":
+                self._open_video()
+                return
+            files, render_job = session.files, session.render_job
+            if self.path != "/api/render" or files is None or render_job is None:
                 self.send_error(404)
                 return
             saved = json.loads(files.spans_json.read_text()) if files.spans_json.exists() else {"spans": []}
@@ -83,6 +150,21 @@ def make_handler(files: EditorFiles, port: int) -> type[BaseHTTPRequestHandler]:
                 return
             started = render_job.start(spans)
             self._send_bytes(json.dumps({"started": started}).encode(), "application/json")
+
+        def _open_video(self) -> None:
+            length = int(self.headers.get("Content-Length", "0"))
+            if length <= 0 or length > MAX_BODY_BYTES:
+                self.send_error(400)
+                return
+            try:
+                index = json.loads(self.rfile.read(length)).get("index")
+            except (json.JSONDecodeError, AttributeError):
+                self.send_error(400)
+                return
+            if not isinstance(index, int) or isinstance(index, bool) or not session.open(index):
+                self.send_error(409, "Cannot open that video now")
+                return
+            self._send_bytes(b'{"opened": true}', "application/json")
 
         def _read_payload(self) -> dict[str, object] | None:
             length = int(self.headers.get("Content-Length", "0"))
@@ -192,7 +274,7 @@ def _read_state(files: EditorFiles) -> str:
     })
 
 
-def serve(files: EditorFiles, port: int) -> None:
-    server = ThreadingHTTPServer(("127.0.0.1", port), make_handler(files, port))
+def serve(session: EditorSession, port: int) -> None:
+    server = ThreadingHTTPServer(("127.0.0.1", port), make_handler(session, port))
     print(f"Editor at http://127.0.0.1:{port}  (Ctrl-C to stop)", flush=True)
     server.serve_forever()

@@ -54,6 +54,15 @@ uv run open-volleyball path/to/match.mp4 --render-only
 
 Running the full process again re-cuts the clips and replaces hand edits.
 
+With several matches, process each into its own `--work-dir` under one folder, then open them all:
+
+```bash
+uv run open-volleyball --library work
+```
+
+The start page lists every processed video with its clip count and kept time; click one to edit it, and
+use **All videos** to go back.
+
 Outputs go in `work/review/`: `spans.csv` and `spans.json` (rallies), `kept_spans.mp4` (rallies only),
 `ball_track.csv` (per-frame ball position). Footage and outputs in `work/` are git-ignored.
 

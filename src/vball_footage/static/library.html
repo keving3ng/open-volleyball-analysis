@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Open Volleyball Analysis: videos</title>
+<style>
+  body { font-family: system-ui, sans-serif; margin: 24px; background: #15171a; color: #e8e8e8; max-width: 760px; }
+  h1 { font-size: 19px; font-weight: 600; margin: 0 0 4px; }
+  p.hint { color: #9aa0a6; font-size: 13px; margin: 0 0 18px; }
+  table { width: 100%; border-collapse: collapse; }
+  th { text-align: left; color: #9aa0a6; font-weight: 500; font-size: 13px; padding: 6px 10px; border-bottom: 1px solid #3a3d42; }
+  td { padding: 10px; border-bottom: 1px solid #26292d; font-variant-numeric: tabular-nums; }
+  td.num, th.num { text-align: right; }
+  tr.video { cursor: pointer; }
+  tr.video:hover td { background: #1d2024; }
+  tr.current td:first-child::after { content: "open"; margin-left: 8px; padding: 1px 6px; border-radius: 3px; background: #2c3f36; color: #56c98e; font-size: 11px; }
+  #message { color: #e5484d; font-size: 13px; margin-top: 12px; }
+</style>
+</head>
+<body>
+<h1>Videos</h1>
+<p class="hint">Every processed video under this folder. Click one to review its clips.</p>
+<table>
+  <thead><tr><th>Video</th><th class="num">Clips</th><th class="num">Kept</th></tr></thead>
+  <tbody id="videos"></tbody>
+</table>
+<div id="message"></div>
+<script>
+  function minutes(seconds) {
+    const whole = Math.round(seconds);
+    return Math.floor(whole / 60) + ":" + String(whole % 60).padStart(2, "0");
+  }
+
+  async function openVideo(index) {
+    const response = await fetch("/api/open", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ index }),
+    });
+    if (!response.ok) {
+      document.getElementById("message").textContent = "Couldn't open that video (a render may still be running).";
+      return;
+    }
+    window.location.href = "/edit";
+  }
+
+  async function load() {
+    const state = await (await fetch("/api/library")).json();
+    const body = document.getElementById("videos");
+    body.replaceChildren();
+    if (!state.videos.length) {
+      document.getElementById("message").textContent = "No processed videos found here.";
+      return;
+    }
+    state.videos.forEach((video, index) => {
+      const row = document.createElement("tr");
+      row.className = "video" + (index === state.current ? " current" : "");
+      for (const [text, numeric] of [[video.name, false], [String(video.clips), true], [minutes(video.kept_seconds), true]]) {
+        const cell = document.createElement("td");
+        cell.textContent = text;
+        if (numeric) cell.className = "num";
+        row.appendChild(cell);
+      }
+      row.addEventListener("click", () => openVideo(index));
+      body.appendChild(row);
+    });
+  }
+
+  load();
+</script>
+</body>
+</html>

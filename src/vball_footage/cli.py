@@ -53,6 +53,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--edit-only", action="store_true",
                         help="open the trim editor first, without processing (run this before processing)")
     parser.add_argument("--edit", action="store_true", help="after processing, open the trim editor")
+    parser.add_argument("--render-only", action="store_true",
+                        help="rebuild kept_spans.mp4 from the clips saved in spans.json (after editing clips)")
     parser.add_argument("--track", action="store_true",
                         help="after processing, detect and track people on the play spans")
     parser.add_argument("--port", type=int, default=DEFAULT_PORT, help="port for the trim editor")
@@ -136,6 +138,16 @@ def _run_tracking(video: Path, work_dir: Path) -> None:
     print(f"{count} tracks written to {review_dir / 'tracks.json'}", flush=True)
 
 
+def _render_saved_clips(work_dir: Path) -> None:
+    """Render the clip list as saved by the editor, so hand edits are kept."""
+    review_dir = _review_dir(work_dir)
+    saved = json.loads((review_dir / "spans.json").read_text())
+    spans = [Span(float(item["start"]), float(item["end"])) for item in saved["spans"]]
+    write_spans_csv(spans, review_dir / "spans.csv")
+    render_kept_video(review_dir / PROXY_FILE_NAME, spans, review_dir / "kept_spans.mp4")
+    print(f"{len(spans)} clips rendered to {review_dir / 'kept_spans.mp4'}", flush=True)
+
+
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     if args.edit_only:
@@ -144,6 +156,9 @@ def main(argv: list[str] | None = None) -> int:
             return 2
         video = Path(args.source).expanduser().resolve()
         serve(_editor_files(video, args.work_dir), args.port)
+        return 0
+    if args.render_only:
+        _render_saved_clips(args.work_dir)
         return 0
     source = resolve_source(args.source, args.work_dir)
     print(f"intake ok: {source}", flush=True)

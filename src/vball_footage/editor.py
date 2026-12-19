@@ -6,7 +6,8 @@ from dataclasses import dataclass
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from vball_footage.review import read_trim, write_trim_json
+from vball_footage.dead_time import Span
+from vball_footage.review import read_trim, write_spans_json, write_trim_json
 
 STATIC_DIR = Path(__file__).parent / "static"
 CHUNK_BYTES = 1024 * 1024
@@ -54,8 +55,9 @@ def make_handler(files: EditorFiles, port: int) -> type[BaseHTTPRequestHandler]:
             if payload is None:
                 self.send_error(400)
                 return
-            write_trim_json(float(payload["duration"]), float(payload["trim_start"]),
-                            float(payload["trim_end"]), files.trim_json)
+            duration = float(payload["duration"])
+            write_trim_json(duration, float(payload["trim_start"]), float(payload["trim_end"]), files.trim_json)
+            write_spans_json(_spans_from(payload), duration, files.spans_json)
             self._send_bytes(b'{"saved": true}', "application/json")
 
         def _read_payload(self) -> dict[str, object] | None:
@@ -121,7 +123,19 @@ def _valid_payload(payload: object) -> bool:
 
 
 def _valid_span(span: object) -> bool:
-    return isinstance(span, dict) and _is_number(span.get("start")) and _is_number(span.get("end"))
+    """A span needs numeric start and end, not negative, with start before end."""
+    if not isinstance(span, dict):
+        return False
+    start, end = span.get("start"), span.get("end")
+    return _is_number(start) and _is_number(end) and 0 <= start < end
+
+
+def _spans_from(payload: dict[str, object]) -> list[Span]:
+    raw = payload["spans"]
+    if not isinstance(raw, list):
+        raise TypeError("spans must be a list")
+    spans = [Span(float(item["start"]), float(item["end"])) for item in raw]
+    return sorted(spans, key=lambda span: span.start)
 
 
 def _is_number(value: object) -> bool:

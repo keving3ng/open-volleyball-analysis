@@ -13,6 +13,8 @@ from vball_footage.editor import _valid_payload
         pytest.param({"duration": 10.0, "spans": "x"}, False, id="spans not a list"),
         pytest.param({"duration": 10.0, "spans": [{"start": 0}]}, False, id="span missing end"),
         pytest.param(["not", "a", "dict"], False, id="not an object"),
+        pytest.param({"duration": 10.0, "spans": [{"start": 5, "end": 2}]}, False, id="span ends before it starts"),
+        pytest.param({"duration": 10.0, "spans": [{"start": -1, "end": 2}]}, False, id="span starts before zero"),
     ],
 )
 def test_valid_payload(payload: object, valid: bool) -> None:

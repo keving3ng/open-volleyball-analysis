@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Open Volleyball Analysis: trim editor</title>
+<title>Open Volleyball Analysis: editor</title>
 <style>
   body { font-family: system-ui, sans-serif; margin: 16px; background: #15171a; color: #e8e8e8; }
   video { width: 100%; max-height: 60vh; background: #000; display: block; }
@@ -19,8 +19,14 @@
   .timeline { position: relative; height: 56px; margin: 16px 0 8px; background: #3a3d42; border-radius: 4px; user-select: none; cursor: pointer; }
   .dimmed { position: absolute; top: 0; bottom: 0; background: #1f2124; }
   .trimInfo { display: flex; justify-content: space-between; color: #9aa0a6; font-size: 13px; margin-bottom: 8px; }
-  .kept { position: absolute; top: 0; bottom: 0; background: #2f9e6b; }
-  .auto { position: absolute; top: 18px; bottom: 18px; background: #56c98e; opacity: 0.7; pointer-events: none; }
+  .kept { position: absolute; top: 0; bottom: 0; background: #2c3f36; }
+  .clip { position: absolute; top: 14px; bottom: 14px; background: #56c98e; opacity: 0.75; border-radius: 2px; cursor: pointer; }
+  .clip:hover { opacity: 1; }
+  .clip.selected { background: #ffd166; opacity: 1; top: 8px; bottom: 8px; }
+  .handle.clipHandle { background: #ffd166; }
+  .card { background: #1d2024; border: 1px solid #3a3d42; border-radius: 8px; padding: 10px 14px; margin: 8px 0; }
+  .card h3 { margin: 0 0 6px; font-size: 15px; font-weight: 600; }
+  button:disabled { opacity: 0.4; cursor: default; }
   .handle { position: absolute; top: -6px; bottom: -6px; width: 12px; margin-left: -6px; background: #fff; border-radius: 3px; cursor: ew-resize; }
   .playhead { position: absolute; top: -8px; bottom: -8px; width: 2px; background: #ffcc00; pointer-events: none; }
   .row { display: flex; gap: 12px; align-items: center; margin: 8px 0; flex-wrap: wrap; }
@@ -47,6 +53,8 @@
   <div class="dimmed" id="dimRight"></div>
   <div class="handle" id="handleStart" title="Trim start"></div>
   <div class="handle" id="handleEnd" title="Trim end"></div>
+  <div class="handle clipHandle" id="clipHandleStart" title="Clip start"></div>
+  <div class="handle clipHandle" id="clipHandleEnd" title="Clip end"></div>
   <div class="playhead" id="playhead"></div>
   <div class="hoverLine" id="hoverLine"></div>
   <div class="hoverTip" id="hoverTip"></div>
@@ -60,6 +68,37 @@
   <span>Trim: <strong id="trimText"></strong></span>
   <span>Showing: <strong id="viewText"></strong></span>
   <span id="status"></span>
+</div>
+<div class="card" id="clipBar">
+  <div class="row">
+    <span>Clip <strong id="clipText">none</strong></span>
+    <button id="prevClip">&#9664; Prev</button>
+    <button id="nextClip">Next &#9654;</button>
+    <button id="playClip">Play clip</button>
+    <span class="sep">|</span>
+    <button id="extendStart" title="Start the clip 1 s earlier (Q)">+1 s start</button>
+    <button id="extendEnd" title="End the clip 1 s later (E)">+1 s end</button>
+    <button id="openAdjust" title="Open the clip adjustment panel (A)">Adjust&hellip;</button>
+    <span class="hint">Keys: N / P next / previous clip, Q +1 s start, E +1 s end, A adjust. Click a clip on the timeline to select it.</span>
+  </div>
+</div>
+<div class="card" id="adjustPanel" style="display:none">
+  <h3 id="adjustTitle">Adjust clip</h3>
+  <div class="row">
+    <span>Start</span>
+    <button id="startEarlier">&minus;1 s</button>
+    <button id="startLater">+1 s</button>
+    <span class="sep">|</span>
+    <span>End</span>
+    <button id="endEarlier">&minus;1 s</button>
+    <button id="endLater">+1 s</button>
+    <span class="sep">|</span>
+    <button id="adjustPlay">Play clip</button>
+    <button id="adjustSave">Save</button>
+    <button id="adjustCancel">Cancel</button>
+    <span>Clip: <strong id="adjustText"></strong></span>
+  </div>
+  <div class="hint">Drag the yellow handles on the timeline above; the video follows. Esc cancels, Enter saves.</div>
 </div>
 <div class="row" id="trimPanel" style="display:none">
   <button id="pickStart">Start</button>
@@ -75,9 +114,10 @@
   <span class="hint">Keys: &larr; &rarr; 1 s, Shift+&larr;/&rarr; 1 frame, S set, Space play</span>
 </div>
 <div class="row legend">
-  <span style="background:#2f9e6b"></span> kept (between trim handles)
+  <span style="background:#2c3f36"></span> inside the trim
   <span style="background:#1f2124"></span> trimmed away
-  <span style="background:#56c98e"></span> auto-detected play (read-only)
+  <span style="background:#56c98e"></span> rally clips
+  <span style="background:#ffd166"></span> selected clip
 </div>
 <script>
   const video = document.getElementById("video");
@@ -97,6 +137,13 @@
   let pendingSeek = null;
   let seekInFlight = false;
   let activeTrim = "start";
+  let selected = -1;
+  let adjusting = false;
+  let adjustBackup = null;
+  const clipHandles = { start: document.getElementById("clipHandleStart"), end: document.getElementById("clipHandleEnd") };
+  const MIN_CLIP_SECONDS = 0.5;
+  const ADJUST_MIN_PAD = 5;
+  const ADJUST_MAX_PAD = 10;
   const FRAME_SECONDS = 1 / 29.97;
   const SECOND = 1;
   const MAIN_STEP_SECONDS = 5;
@@ -173,7 +220,7 @@
   }
 
   function render() {
-    timeline.querySelectorAll(".auto").forEach((element) => element.remove());
+    timeline.querySelectorAll(".clip").forEach((element) => element.remove());
     document.getElementById("dimLeft").style.display = "none";
     document.getElementById("dimRight").style.display = "none";
     placeBand(document.getElementById("kept"), trim.start, trim.end);
@@ -186,12 +233,20 @@
       handles[which].style.display = inTrimMode && inView ? "block" : "none";
       handles[which].style.left = clampPct(pct(at)) + "%";
     }
-    autoSpans.forEach((span) => {
+    autoSpans.forEach((span, index) => {
       const band = document.createElement("div");
-      band.className = "auto";
+      band.className = index === selected ? "clip selected" : "clip";
+      band.title = `Clip ${index + 1}: ${clock(span.start)} to ${clock(span.end)}`;
       placeBand(band, span.start, span.end);
-      timeline.appendChild(band);
+      band.addEventListener("click", (event) => {
+        event.stopPropagation();
+        if (adjusting) return;
+        selectClip(index, true);
+      });
+      timeline.insertBefore(band, playhead);
     });
+    renderClipHandles();
+    renderClipText();
     document.getElementById("trimText").textContent = `${trim.start.toFixed(1)}s to ${trim.end.toFixed(1)}s`;
     document.getElementById("viewText").textContent = `${view.start.toFixed(0)}s to ${view.end.toFixed(0)}s`;
   }
@@ -244,6 +299,7 @@
     inTrimMode = trimMode;
     document.getElementById("trimPanel").style.display = trimMode ? "flex" : "none";
     document.getElementById("mainPanel").style.display = trimMode ? "none" : "flex";
+    document.getElementById("clipBar").style.display = trimMode ? "none" : "block";
     if (!trimMode) setView(trim.start, trim.end);
   }
 
@@ -274,31 +330,42 @@
 
   document.getElementById("fullView").addEventListener("click", () => setView(0, duration));
   // Playback stays inside the trimmed range: start from the trim start if before it, stop at the trim end.
+  let playRange = null;
+
+  function currentRange() {
+    return playRange || { start: trim.start, end: trim.end };
+  }
+
   function togglePlay() {
     if (!video.paused) {
       video.pause();
       return;
     }
-    if (video.currentTime < trim.start || video.currentTime >= trim.end) {
-      requestSeek(trim.start);
+    if (!adjusting) playRange = null;
+    const range = currentRange();
+    if (video.currentTime < range.start || video.currentTime >= range.end - 0.05) {
+      requestSeek(range.start);
     }
     video.play();
   }
   document.getElementById("play").addEventListener("click", togglePlay);
 
-  document.getElementById("save").addEventListener("click", async () => {
+  async function saveAll(successMessage) {
     const response = await fetch("/api/spans", {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ duration: duration, trim_start: trim.start, trim_end: trim.end, spans: autoSpans }),
     });
-    const message = response.ok ? "Saved trim." : "Save failed.";
+    const message = response.ok ? successMessage : "Save failed. Your change is not saved.";
     setStatus(message);
     showSnackbar(message);
-  });
+  }
+
+  document.getElementById("save").addEventListener("click", () => saveAll("Saved trim."));
 
   video.addEventListener("timeupdate", () => {
-    if (!video.paused && video.currentTime >= trim.end) video.pause();
+    if (!video.paused && video.currentTime >= currentRange().end) video.pause();
+    if (!video.paused && !adjusting && playRange === null) followPlayback();
     document.getElementById("now").textContent = video.currentTime.toFixed(1);
     if (duration > 0) playhead.style.left = clampPct(pct(video.currentTime)) + "%";
   });
@@ -351,13 +418,179 @@
 
   // Main view shortcuts; the trim panel has its own.
   document.addEventListener("keydown", (event) => {
-    if (inTrimMode) return;
-    if (event.key === " ") togglePlay();
+    if (inTrimMode || adjusting) return;
+    const key = event.key.toLowerCase();
+    if (key === "n") selectClip(selected + 1, true);
+    else if (key === "p") selectClip(Math.max(0, selected - 1), true);
+    else if (key === "q") extendSelected("start");
+    else if (key === "e") extendSelected("end");
+    else if (key === "a") openAdjust();
+    else if (event.key === " ") togglePlay();
     else if (event.key === "ArrowLeft") requestSeek(Math.max(trim.start, video.currentTime - MAIN_STEP_SECONDS));
     else if (event.key === "ArrowRight") requestSeek(Math.min(trim.end, video.currentTime + MAIN_STEP_SECONDS));
     else if (event.key === "f" || event.key === "F") {
       if (document.fullscreenElement) document.exitFullscreen(); else player.requestFullscreen();
     } else return;
+    event.preventDefault();
+  });
+
+  // ---- Clips: select, quick +1 s edits, and the adjustment panel ----
+
+  // How far a clip edge may move: not past its neighbours or the trim.
+  function clipLimits(index) {
+    const previous = index > 0 ? autoSpans[index - 1].end : trim.start;
+    const next = index < autoSpans.length - 1 ? autoSpans[index + 1].start : trim.end;
+    return { min: Math.max(trim.start, previous), max: Math.min(trim.end, next) };
+  }
+
+  function selectClip(index, seek) {
+    if (autoSpans.length === 0) return;
+    selected = Math.min(autoSpans.length - 1, Math.max(0, index));
+    if (seek) requestSeek(autoSpans[selected].start);
+    render();
+  }
+
+  // While playing normally, keep the selection on the clip under the playhead.
+  function followPlayback() {
+    const index = autoSpans.findIndex((span) => video.currentTime >= span.start && video.currentTime < span.end);
+    if (index >= 0 && index !== selected) {
+      selected = index;
+      render();
+    }
+  }
+
+  function renderClipText() {
+    const text = document.getElementById("clipText");
+    const hasClip = selected >= 0 && selected < autoSpans.length;
+    ["playClip", "extendStart", "extendEnd", "openAdjust", "prevClip", "nextClip"].forEach((id) => {
+      document.getElementById(id).disabled = !hasClip;
+    });
+    if (!hasClip) {
+      text.textContent = autoSpans.length ? `none selected (${autoSpans.length} clips)` : "none";
+      return;
+    }
+    const span = autoSpans[selected];
+    const summary = `${selected + 1} of ${autoSpans.length}: ${clock(span.start)} to ${clock(span.end)} (${(span.end - span.start).toFixed(1)} s)`;
+    text.textContent = summary;
+    document.getElementById("adjustText").textContent = summary;
+  }
+
+  function renderClipHandles() {
+    for (const which of ["start", "end"]) {
+      const show = adjusting && selected >= 0;
+      clipHandles[which].style.display = show ? "block" : "none";
+      if (show) clipHandles[which].style.left = clampPct(pct(autoSpans[selected][which])) + "%";
+    }
+  }
+
+  // Move one edge of the selected clip by delta seconds, kept inside its limits. Returns the applied change.
+  function moveEdge(which, delta) {
+    const span = autoSpans[selected];
+    const limits = clipLimits(selected);
+    const before = span[which];
+    if (which === "start") {
+      span.start = Math.min(Math.max(limits.min, span.start + delta), span.end - MIN_CLIP_SECONDS);
+    } else {
+      span.end = Math.max(Math.min(limits.max, span.end + delta), span.start + MIN_CLIP_SECONDS);
+    }
+    return span[which] - before;
+  }
+
+  function extendSelected(which) {
+    if (selected < 0) return;
+    const applied = moveEdge(which, which === "start" ? -SECOND : SECOND);
+    render();
+    if (Math.abs(applied) < 0.01) {
+      showSnackbar(`Clip ${selected + 1} already touches the ${which === "start" ? "previous clip or trim start" : "next clip or trim end"}.`);
+      return;
+    }
+    requestSeek(autoSpans[selected][which]);
+    saveAll(`Clip ${selected + 1}: ${which} +${Math.abs(applied).toFixed(1)} s. Saved.`);
+  }
+
+  function playSelectedClip() {
+    if (selected < 0) return;
+    playRange = { ...autoSpans[selected] };
+    requestSeek(playRange.start);
+    video.play();
+  }
+
+  function openAdjust() {
+    if (selected < 0) return;
+    const span = autoSpans[selected];
+    adjustBackup = { ...span };
+    adjusting = true;
+    playRange = span;
+    const pad = Math.min(ADJUST_MAX_PAD, Math.max(ADJUST_MIN_PAD, span.end - span.start));
+    document.getElementById("adjustPanel").style.display = "block";
+    document.getElementById("clipBar").style.display = "none";
+    document.getElementById("mainPanel").style.display = "none";
+    document.getElementById("adjustTitle").textContent = `Adjust clip ${selected + 1}`;
+    setView(span.start - pad, span.end + pad);
+    requestSeek(span.start);
+  }
+
+  function closeAdjust(save) {
+    if (!adjusting) return;
+    if (!save && adjustBackup) autoSpans[selected] = adjustBackup;
+    adjusting = false;
+    adjustBackup = null;
+    playRange = null;
+    video.pause();
+    document.getElementById("adjustPanel").style.display = "none";
+    document.getElementById("clipBar").style.display = "block";
+    document.getElementById("mainPanel").style.display = "flex";
+    setView(trim.start, trim.end);
+    if (save) saveAll(`Clip ${selected + 1} saved.`);
+    else showSnackbar("Changes cancelled.");
+  }
+
+  function nudge(which, delta) {
+    moveEdge(which, delta);
+    playRange = autoSpans[selected];
+    render();
+    requestSeek(autoSpans[selected][which]);
+  }
+
+  function dragClipHandle(which) {
+    const handle = clipHandles[which];
+    handle.addEventListener("pointerdown", (event) => {
+      event.stopPropagation();
+      handle.setPointerCapture(event.pointerId);
+      handle.onpointermove = (moveEvent) => {
+        const target = secondsFromClientX(moveEvent.clientX);
+        moveEdge(which, target - autoSpans[selected][which]);
+        requestSeek(autoSpans[selected][which]);
+        render();
+      };
+      handle.onpointerup = () => { handle.onpointermove = null; };
+    });
+  }
+  dragClipHandle("start");
+  dragClipHandle("end");
+
+  document.getElementById("prevClip").addEventListener("click", () => selectClip(selected - 1, true));
+  document.getElementById("nextClip").addEventListener("click", () => selectClip(selected + 1, true));
+  document.getElementById("playClip").addEventListener("click", playSelectedClip);
+  document.getElementById("extendStart").addEventListener("click", () => extendSelected("start"));
+  document.getElementById("extendEnd").addEventListener("click", () => extendSelected("end"));
+  document.getElementById("openAdjust").addEventListener("click", openAdjust);
+  document.getElementById("startEarlier").addEventListener("click", () => nudge("start", -SECOND));
+  document.getElementById("startLater").addEventListener("click", () => nudge("start", SECOND));
+  document.getElementById("endEarlier").addEventListener("click", () => nudge("end", -SECOND));
+  document.getElementById("endLater").addEventListener("click", () => nudge("end", SECOND));
+  document.getElementById("adjustPlay").addEventListener("click", () => {
+    requestSeek(autoSpans[selected].start);
+    video.play();
+  });
+  document.getElementById("adjustSave").addEventListener("click", () => closeAdjust(true));
+  document.getElementById("adjustCancel").addEventListener("click", () => closeAdjust(false));
+  document.addEventListener("keydown", (event) => {
+    if (!adjusting) return;
+    if (event.key === "Escape") closeAdjust(false);
+    else if (event.key === "Enter") closeAdjust(true);
+    else if (event.key === " ") togglePlay();
+    else return;
     event.preventDefault();
   });
 
@@ -369,10 +602,10 @@
       start: typeof data.trim_start === "number" ? data.trim_start : 0,
       end: typeof data.trim_end === "number" ? data.trim_end : duration,
     };
-    showStartZoom();
     showPanel(false);
+    if (autoSpans.length) selectClip(0, true);
     updateOverlay();
-    setStatus(`${autoSpans.length} auto-detected play spans, shown in green bands.`);
+    setStatus(`${autoSpans.length} rally clips.`);
   }
   load();
 </script>

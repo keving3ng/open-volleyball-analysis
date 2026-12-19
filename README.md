@@ -41,6 +41,19 @@ uv run open-volleyball path/to/match.mp4 --edit-only
 uv run open-volleyball path/to/match.mp4
 ```
 
+### Fixing clips by hand
+
+Open the editor again (`--edit-only`). Select a clip by clicking it on the timeline, or with N and P.
+`+1 s start` and `+1 s end` widen it by a second and save straight away. `Adjust` opens a zoomed view
+of the clip with 5 to 10 s either side, where its edges can be dragged or nudged by a second. Then
+rebuild the video from the edited clips:
+
+```bash
+uv run open-volleyball path/to/match.mp4 --render-only
+```
+
+Running the full process again re-cuts the clips and replaces hand edits.
+
 Outputs go in `work/review/`: `spans.csv` and `spans.json` (rallies), `kept_spans.mp4` (rallies only),
 `ball_track.csv` (per-frame ball position). Footage and outputs in `work/` are git-ignored.
 

@@ -7,7 +7,10 @@
   body { font-family: system-ui, sans-serif; margin: 16px; background: #15171a; color: #e8e8e8; }
   video { width: 100%; max-height: 52vh; background: #000; display: block; }
   .player { position: relative; cursor: pointer; }
-  .player.courtMode { margin-bottom: 22vh; cursor: default; }
+  /* Court mode shrinks the video inside a larger dark stage, so corners off the edge of the video can be
+     seen and dragged. */
+  .player.courtMode { height: 92vh; background: #0b0c0e; overflow: hidden; cursor: default; }
+  .player.courtMode video { width: 56%; max-height: none; margin: 6vh auto 0; }
   .playersLayer { position: absolute; overflow: visible; pointer-events: none; }
   .playersLayer rect { pointer-events: all; cursor: pointer; }
   .rosterRow { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; width: 100%; }
@@ -1200,11 +1203,14 @@
   // Points are in 1080p frame pixels; court positions are fractions (x across, y along, net at y = 0.5).
   const courtLayer = document.getElementById("courtLayer");
   const POST_GUESS_HEIGHT = 216;
+  const HANDLE_SCREEN_RADIUS = 9;
+  const STAGE_MARGIN = 12;
   let courtFrameShown = false;
   const courtBar = document.getElementById("courtBar");
   const SVG_NS = "http://www.w3.org/2000/svg";
   const FRAME_W = 1920, FRAME_H = 1080;
-  const COURT_LIMITS = { minX: -0.4 * FRAME_W, maxX: 1.4 * FRAME_W, minY: -0.2 * FRAME_H, maxY: 1.4 * FRAME_H };
+  // The server accepts points up to one frame beyond each edge.
+  const COURT_LIMITS = { minX: -FRAME_W, maxX: 2 * FRAME_W, minY: -FRAME_H, maxY: 2 * FRAME_H };
   const CORNER_NAMES = ["near left corner", "near right corner", "far right corner", "far left corner"];
   let courtMap = null;
   let courtSaved = false;
@@ -1266,15 +1272,22 @@
   }
 
   function addCourtHandle(point, colour, name, place, ring = "#15171a") {
-    const handle = svgElement("circle", { cx: point[0], cy: point[1], r: 18, fill: colour, stroke: ring, "stroke-width": 5, class: "handle" });
+    // Same size on screen however small the video is drawn: frame pixels per screen pixel.
+    const framePerScreen = FRAME_W / Math.max(1, courtLayer.getBoundingClientRect().width);
+    const handle = svgElement("circle", { cx: point[0], cy: point[1], r: HANDLE_SCREEN_RADIUS * framePerScreen, fill: colour,
+      stroke: ring, "stroke-width": 2.5 * framePerScreen, class: "handle" });
     handle.appendChild(svgElement("title", {})).textContent = `Drag the ${name}`;
     handle.addEventListener("pointerdown", (event) => {
       // Listen on the window: every move redraws the court, which replaces this handle element.
       event.preventDefault();
       event.stopPropagation();
       const move = (moveEvent) => {
+        // Keep the handle on the dark stage, where it can still be grabbed.
+        const stage = player.getBoundingClientRect();
+        const clientX = Math.min(stage.right - STAGE_MARGIN, Math.max(stage.left + STAGE_MARGIN, moveEvent.clientX));
+        const clientY = Math.min(stage.bottom - STAGE_MARGIN, Math.max(stage.top + STAGE_MARGIN, moveEvent.clientY));
         const matrix = courtLayer.getScreenCTM().inverse();
-        const local = new DOMPoint(moveEvent.clientX, moveEvent.clientY).matrixTransform(matrix);
+        const local = new DOMPoint(clientX, clientY).matrixTransform(matrix);
         const x = Math.min(COURT_LIMITS.maxX, Math.max(COURT_LIMITS.minX, local.x));
         const y = Math.min(COURT_LIMITS.maxY, Math.max(COURT_LIMITS.minY, local.y));
         place([Math.round(x * 10) / 10, Math.round(y * 10) / 10]);
@@ -1339,7 +1352,9 @@
     courtBar.hidden = !courtShown;
     player.classList.toggle("courtMode", courtShown);
     document.getElementById("courtToggle").classList.toggle("on", courtShown);
+    if (playersShown) placeLayer(playersLayer);
     if (!courtShown) return;
+    player.scrollIntoView({ block: "start" });
     placeCourtLayer();
     if (!courtMap) await loadCourt();
     if (!courtFrameShown) await showClearFrame();

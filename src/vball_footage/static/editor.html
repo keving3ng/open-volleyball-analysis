@@ -92,6 +92,7 @@
         const seconds = secondsFromClick(moveEvent.clientX);
         if (which === "start") trim.start = Math.min(Math.max(0, seconds), trim.end - 0.5);
         else trim.end = Math.max(Math.min(duration, seconds), trim.start + 0.5);
+        video.currentTime = which === "start" ? trim.start : trim.end;
         render();
       };
       handle.onpointerup = () => { handle.onpointermove = null; };

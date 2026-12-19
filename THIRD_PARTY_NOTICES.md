@@ -31,3 +31,15 @@ SOFTWARE.
 The default ball weights are the beach-volleyball fine-tune of TrackNetV3 published at
 https://huggingface.co/deadfast/beach-volley-vision-models (MIT, per that page). They are not
 included in this repository; download them as described in the README.
+
+## OSNet-AIN (person re-identification)
+
+`src/vball_footage/osnet.py` is a trimmed port of `torchreid/models/osnet_ain.py` from Torchreid,
+https://github.com/KaiyangZhou/deep-person-reid, MIT License, Copyright (c) 2018 Kaiyang Zhou. The full
+licence text is in that file's header.
+
+The weights (`osnet_ain_x1_0.pt`, SHA-256 `34c24e98b6b70c8b62480f846fd0d581aa2fd1535bc0276aecf1f10430b731d1`)
+are Torchreid's multi-source OSNet-AIN checkpoint as converted to a plain state dict by LibreYOLO,
+https://huggingface.co/LibreYOLO/LibreReID-osnet (MIT). They are downloaded on first use, not shipped
+here. The upstream checkpoints were trained on research re-identification datasets (MSMT17,
+DukeMTMC-reID, CUHK03), which carry their own research-oriented terms.

@@ -1,0 +1,106 @@
+from pathlib import Path
+
+import pytest
+
+from vball_footage.players_report import score_players
+from vball_footage.roster import (
+    Player,
+    Roster,
+    Split,
+    apply_splits,
+    named_boxes,
+    player_for,
+    read_roster,
+    roster_from,
+    write_roster,
+)
+
+VALID = {"players": [{"id": "p1", "name": "Sam", "groups": [3], "tracks": [12]}],
+         "splits": [{"track": 5, "at": 10.5, "new_track": 900}]}
+
+
+@pytest.mark.parametrize(
+    ("payload", "valid"),
+    [
+        pytest.param(VALID, True, id="valid"),
+        pytest.param({"players": []}, True, id="empty"),
+        pytest.param({"players": [{"id": "p1", "name": " ", "groups": []}]}, False, id="blank name"),
+        pytest.param({"players": [{"id": "p1", "name": "x" * 61}]}, False, id="name too long"),
+        pytest.param({"players": [{"id": "p1", "name": "A", "groups": [1]}, {"id": "p2", "name": "B", "groups": [1]}]},
+                     False, id="group owned twice"),
+        pytest.param({"players": [{"id": "p1", "name": "A"}, {"id": "p1", "name": "B"}]}, False, id="duplicate id"),
+        pytest.param({"players": [{"id": "p1", "name": "A", "groups": [True]}]}, False, id="bool group"),
+        pytest.param({"players": [], "splits": [{"track": 1, "at": -1, "new_track": 2}]}, False, id="negative split time"),
+        pytest.param({"players": [], "splits": [{"track": 1, "at": 1, "new_track": 9}, {"track": 2, "at": 1, "new_track": 9}]},
+                     False, id="new track used twice"),
+        pytest.param({"players": [], "not_named": [3]}, True, id="not named track"),
+        pytest.param({"players": [], "not_named": ["3"]}, False, id="not named is not ids"),
+        pytest.param({"players": "x"}, False, id="players not a list"),
+        pytest.param([], False, id="not an object"),
+    ],
+)
+def test_roster_from(payload: object, valid: bool) -> None:
+    assert (roster_from(payload) is not None) is valid
+
+
+def test_write_then_read_round_trips(tmp_path: Path) -> None:
+    roster = roster_from(VALID)
+    assert roster is not None
+    write_roster(roster, tmp_path / "roster.json")
+    assert read_roster(tmp_path / "roster.json") == roster
+
+
+def test_missing_roster_is_empty(tmp_path: Path) -> None:
+    assert read_roster(tmp_path / "roster.json") == Roster([], [])
+
+
+def _track(track_id: int, group: int | None, times: list[float]) -> dict:
+    return {"id": track_id, "group": group, "samples": [{"t": t, "box": [0, 0, 10, 20]} for t in times]}
+
+
+def test_split_moves_later_samples_to_a_new_ungrouped_track() -> None:
+    tracks = apply_splits([_track(5, 2, [9.0, 10.0, 11.0])], [Split(5, 10.0, 900)])
+    assert [(t["id"], t["group"], [s["t"] for s in t["samples"]]) for t in tracks] == [
+        (5, 2, [9.0]), (900, None, [10.0, 11.0])]
+
+
+def test_a_track_named_directly_wins_over_its_group_and_not_named_removes_the_group_name() -> None:
+    roster = Roster([Player("p1", "A", groups=[2]), Player("p2", "B", tracks=[7])], [], not_named=[6])
+    assert player_for(_track(7, 2, [0.0]), roster) == "p2"
+    assert player_for(_track(8, 2, [0.0]), roster) == "p1"
+    assert player_for(_track(6, 2, [0.0]), roster) is None
+    assert player_for(_track(9, None, [0.0]), roster) is None
+
+
+def test_named_boxes_lists_each_named_box_after_splits() -> None:
+    roster = Roster([Player("p1", "A", tracks=[1])], [Split(1, 2.0, 10)])
+    boxes = named_boxes([_track(1, None, [1.0, 2.0])], roster)
+    assert [(box["t"], box["player"]) for box in boxes] == [(1.0, "p1")]
+
+
+def _label(t: float, x: float, player: str) -> dict:
+    return {"t": t, "box": [x, 0, x + 10, 20], "player": player}
+
+
+def _at(track_id: int, group: int | None, points: list[tuple[float, float]]) -> dict:
+    return {"id": track_id, "group": group, "samples": [{"t": t, "box": [x, 0, x + 10, 20]} for t, x in points]}
+
+
+LABELS = [_label(1.0, 0, "a"), _label(2.0, 0, "a"), _label(1.0, 100, "b"), _label(2.0, 100, "b")]
+
+
+@pytest.mark.parametrize(
+    ("tracks", "corrections", "wrong"),
+    [
+        pytest.param([_at(1, 1, [(1.0, 0), (2.0, 0)]), _at(2, 2, [(1.0, 100), (2.0, 100)])], 2, 0, id="one group each"),
+        pytest.param([_at(1, 1, [(1.0, 0)]), _at(2, 1, [(2.0, 0)]), _at(3, 2, [(1.0, 100), (2.0, 100)])], 2, 0,
+                     id="one person in two tracks of one group"),
+        pytest.param([_at(1, 1, [(1.0, 0), (2.0, 0)]), _at(2, 1, [(1.0, 100), (2.0, 100)])], 2, 2,
+                     id="two people merged into one group"),
+        pytest.param([_at(1, None, [(1.0, 0), (2.0, 100)]), _at(2, None, [(1.0, 100), (2.0, 0)])], 4, 2,
+                     id="tracks swap people"),
+    ],
+)
+def test_score_counts_naming_actions_against_labelled_boxes(tracks: list[dict], corrections: int, wrong: int) -> None:
+    score = score_players(tracks, LABELS)
+    assert (score.corrections, score.wrong_group_boxes, score.matched_boxes) == (corrections, wrong, 4)

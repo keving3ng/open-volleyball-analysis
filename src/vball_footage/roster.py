@@ -1,0 +1,170 @@
+"""Player names for one video: which tracks and appearance groups belong to which player.
+
+review/roster.json (names never leave the computer; work/ is git-ignored):
+    {"players": [{"id": "p1", "name": "Sam", "groups": [3, 7], "tracks": [120]}],
+     "splits": [{"track": 12, "at": 431.5, "new_track": 3002}], "not_named": [44]}
+
+A player owns whole appearance groups (every track the tracker grouped together) and single tracks.
+A track named directly wins over its group; a track in `not_named` has no name even if its group has one.
+A split cuts a track at a time: samples from then on become `new_track`, which can be named on its own.
+
+Track and group ids change whenever the tracker changes, so every save also writes the names box by box
+(review/player_boxes.json). Scores for a new tracker are measured against those boxes, not the ids.
+"""
+
+import json
+import math
+from dataclasses import asdict, dataclass, field
+from pathlib import Path
+
+ROSTER_FILE_NAME = "roster.json"
+TRACKS_FILE_NAME = "tracks.json"
+BOXES_FILE_NAME = "player_boxes.json"
+MAX_NAME_LENGTH = 60
+MAX_ID_LENGTH = 32
+MAX_PLAYERS = 200
+
+
+@dataclass(frozen=True)
+class Player:
+    id: str
+    name: str
+    groups: list[int] = field(default_factory=list)
+    tracks: list[int] = field(default_factory=list)
+
+
+@dataclass(frozen=True)
+class Split:
+    track: int
+    at: float
+    new_track: int
+
+
+@dataclass(frozen=True)
+class Roster:
+    players: list[Player]
+    splits: list[Split]
+    not_named: list[int] = field(default_factory=list)
+
+
+def _int_list(value: object) -> list[int] | None:
+    if not isinstance(value, list) or not all(isinstance(item, int) and not isinstance(item, bool) for item in value):
+        return None
+    return list(value)
+
+
+def _text(value: object, limit: int) -> str | None:
+    if not isinstance(value, str) or not value.strip() or len(value) > limit:
+        return None
+    return value.strip()
+
+
+def _player_from(item: object) -> Player | None:
+    if not isinstance(item, dict):
+        return None
+    player_id, name = _text(item.get("id"), MAX_ID_LENGTH), _text(item.get("name"), MAX_NAME_LENGTH)
+    groups, tracks = _int_list(item.get("groups", [])), _int_list(item.get("tracks", []))
+    if player_id is None or name is None or groups is None or tracks is None:
+        return None
+    return Player(player_id, name, groups, tracks)
+
+
+def _split_from(item: object) -> Split | None:
+    if not isinstance(item, dict):
+        return None
+    track, at, new_track = item.get("track"), item.get("at"), item.get("new_track")
+    ints = all(isinstance(v, int) and not isinstance(v, bool) for v in (track, new_track))
+    number = isinstance(at, int | float) and not isinstance(at, bool) and math.isfinite(at) and at >= 0
+    if not ints or not number:
+        return None
+    return Split(int(track), float(at), int(new_track))
+
+
+def _owned_once(players: list[Player]) -> bool:
+    """Each group and each track belongs to at most one player, and ids are unique."""
+    groups = [group for player in players for group in player.groups]
+    tracks = [track for player in players for track in player.tracks]
+    ids = [player.id for player in players]
+    return len(set(groups)) == len(groups) and len(set(tracks)) == len(tracks) and len(set(ids)) == len(ids)
+
+
+def roster_from(payload: object) -> Roster | None:
+    """A Roster from roster.json content, or None if anything is malformed."""
+    if not isinstance(payload, dict):
+        return None
+    raw_players, raw_splits = payload.get("players"), payload.get("splits", [])
+    not_named = _int_list(payload.get("not_named", []))
+    if not_named is None:
+        return None
+    if not isinstance(raw_players, list) or not isinstance(raw_splits, list) or len(raw_players) > MAX_PLAYERS:
+        return None
+    players = [_player_from(item) for item in raw_players]
+    splits = [_split_from(item) for item in raw_splits]
+    if any(player is None for player in players) or any(split is None for split in splits):
+        return None
+    valid_players = [player for player in players if player is not None]
+    if not _owned_once(valid_players):
+        return None
+    new_tracks = [split.new_track for split in splits if split is not None]
+    if len(set(new_tracks)) != len(new_tracks):
+        return None
+    return Roster(valid_players, [split for split in splits if split is not None], not_named)
+
+
+def read_roster(path: Path) -> Roster:
+    if not path.exists():
+        return Roster([], [])
+    roster = roster_from(json.loads(path.read_text()))
+    if roster is None:
+        raise ValueError(f"{path} is not a valid roster")
+    return roster
+
+
+def write_roster(roster: Roster, out_path: Path) -> None:
+    out_path.write_text(json.dumps(asdict(roster), indent=2) + "\n")
+
+
+def apply_splits(tracks: list[dict], splits: list[Split]) -> list[dict]:
+    """Tracks from tracks.json with each split applied: samples at or after `at` move to `new_track`,
+    which keeps no appearance group (so it is named on its own)."""
+    result = [dict(track) for track in tracks]
+    for split in splits:
+        for track in list(result):
+            if track["id"] != split.track:
+                continue
+            before = [sample for sample in track["samples"] if sample["t"] < split.at]
+            after = [sample for sample in track["samples"] if sample["t"] >= split.at]
+            if not before or not after:
+                continue
+            track["samples"] = before
+            result.append({"id": split.new_track, "group": None, "samples": after})
+    return result
+
+
+def player_for(track: dict, roster: Roster) -> str | None:
+    """The id of the player a track belongs to: named directly, else through its group."""
+    for player in roster.players:
+        if track["id"] in player.tracks:
+            return player.id
+    if track["id"] in roster.not_named:
+        return None
+    for player in roster.players:
+        if track.get("group") is not None and track["group"] in player.groups:
+            return player.id
+    return None
+
+
+def named_boxes(tracks: list[dict], roster: Roster) -> list[dict]:
+    """Every box that has a name, as {"t", "box", "player"}: the labels that outlive track ids."""
+    boxes = []
+    for track in apply_splits(tracks, roster.splits):
+        player = player_for(track, roster)
+        if player is None:
+            continue
+        boxes.extend({"t": sample["t"], "box": sample["box"], "player": player} for sample in track["samples"])
+    return sorted(boxes, key=lambda item: item["t"])
+
+
+def write_named_boxes(tracks_path: Path, roster: Roster, out_path: Path) -> None:
+    tracks = json.loads(tracks_path.read_text())["tracks"] if tracks_path.exists() else []
+    out_path.write_text(json.dumps({"boxes": named_boxes(tracks, roster)}) + "\n")

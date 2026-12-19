@@ -34,6 +34,7 @@ from vball_footage.leave_one_out import (
     verdict,
 )
 from vball_footage.pipeline import Factor, all_factors, cut_rallies, enabled_factors
+from vball_footage.players_report import score_players
 from vball_footage.rally_report import RallyReport, compare, read_ground_truth
 
 SPOT_CHECK_SECONDS = 16.0
@@ -114,10 +115,20 @@ def score_video(entry: dict, base: Path, settings: RallySettings, factors: list[
             lines.append("held out  " + compare(predicted, truth, held_out).summary())
     if "court" in entry:
         lines.append(court_line(entry["court"], base))
+    if "players" in entry:
+        lines.append(players_line(entry["players"], base))
     if "spot_checks" in entry:
         checks = read_spot_checks(base / entry["spot_checks"], entry.get("video_id", entry["name"]))
         lines.append(score_spot_checks(predicted, checks).summary())
     return lines
+
+
+def players_line(players: dict, base: Path) -> str:
+    """Player tracks against names a person gave: {"tracks": tracks.json, "labels": player_boxes.json} paths.
+    Freeze a copy of player_boxes.json before scoring; the editor rewrites it on every save."""
+    tracks = json.loads((base / players["tracks"]).read_text())["tracks"]
+    labels = json.loads((base / players["labels"]).read_text())["boxes"]
+    return score_players(tracks, labels).summary()
 
 
 def court_line(court: dict, base: Path) -> str:

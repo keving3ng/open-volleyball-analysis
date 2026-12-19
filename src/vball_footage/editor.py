@@ -25,6 +25,15 @@ from vball_footage.export import (
 )
 from vball_footage.render_job import RenderJob
 from vball_footage.review import read_trim, write_spans_json, write_trim_json
+from vball_footage.roster import (
+    BOXES_FILE_NAME,
+    ROSTER_FILE_NAME,
+    TRACKS_FILE_NAME,
+    read_roster,
+    roster_from,
+    write_named_boxes,
+    write_roster,
+)
 
 STATIC_DIR = Path(__file__).parent / "static"
 CHUNK_BYTES = 1024 * 1024
@@ -149,6 +158,11 @@ def make_handler(session: EditorSession, port: int) -> type[BaseHTTPRequestHandl
         def _get_video_route(self, files: EditorFiles) -> None:
             if self.path == "/api/spans":
                 self._send_bytes(_read_state(files).encode(), "application/json")
+            elif self.path == "/api/tracks":
+                self._send_file_json(files.spans_json.parent / TRACKS_FILE_NAME)
+            elif self.path == "/api/roster":
+                roster = read_roster(files.spans_json.parent / ROSTER_FILE_NAME)
+                self._send_bytes(json.dumps(asdict(roster)).encode(), "application/json")
             elif self.path in ("/api/court", "/api/court?guess=1"):
                 trim = read_trim(files.trim_json)
                 fresh = self.path.endswith("?guess=1")
@@ -168,6 +182,9 @@ def make_handler(session: EditorSession, port: int) -> type[BaseHTTPRequestHandl
             files = session.files
             if self.path == "/api/court" and files is not None:
                 self._put_court(files)
+                return
+            if self.path == "/api/roster" and files is not None:
+                self._put_roster(files)
                 return
             if self.path != "/api/spans" or files is None:
                 self.send_error(404)
@@ -289,6 +306,22 @@ def make_handler(session: EditorSession, port: int) -> type[BaseHTTPRequestHandl
             except json.JSONDecodeError:
                 return None
             return payload if _valid_payload(payload) else None
+
+        def _put_roster(self, files: EditorFiles) -> None:
+            roster = roster_from(self._read_json()) if self._is_json() else None
+            if roster is None:
+                self.send_error(400, "Bad roster")
+                return
+            review = files.spans_json.parent
+            write_roster(roster, review / ROSTER_FILE_NAME)
+            write_named_boxes(review / TRACKS_FILE_NAME, roster, review / BOXES_FILE_NAME)
+            self._send_bytes(b'{"saved": true}', "application/json")
+
+        def _send_file_json(self, path: Path) -> None:
+            if not path.exists():
+                self.send_error(404, "Not made yet")
+                return
+            self._send_bytes(path.read_bytes(), "application/json")
 
         def _put_court(self, files: EditorFiles) -> None:
             maps = court_maps_from(self._read_json()) if self._is_json() else None

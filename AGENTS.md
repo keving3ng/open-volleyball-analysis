@@ -40,7 +40,10 @@ The library finds every `review/` folder under `work/`:
 | `ball_track.csv` | `time,x,y,detected` per frame, 1080p pixel coordinates, `-1` when not seen |
 | `spans.json` | the clips: `{"duration", "spans": [{"start","end"}], "rejected": [...], "reviewed": [...]}` |
 | `court.json` / `court_guess.json` | the court a person fitted (see `court.py`), and the first guess |
-| `tracks.json` | player tracks: `{"tracks": [{"id", "group", "samples": [{"t", "box": [x1,y1,x2,y2]}]}]}` |
+| `tracks.json` | player tracks: `{"tracks": [{"id", "group", "samples": [{"t", "box": [x1,y1,x2,y2]}]}]}`; ids change on every tracker run |
+| `person_detections.npz` | cached people detections with shirt colours, so linking and grouping can be re-run without the detector (`tracking.load_frames`) |
+| `roster.json` | player names by track and shirt group (see `roster.py`); holds real names, never commit or copy out of `work/` |
+| `player_boxes.json` | names box by box, rewritten on every roster save; the labels for scoring a tracker (`players_report.py`). Freeze a dated copy before scoring |
 | `ground_truth_<labeller>_<date>.json` | a frozen copy of hand-corrected `spans.json`, never edited again |
 | `title.txt` | library title, `N · name`; N is the labelling order |
 
@@ -81,10 +84,10 @@ Rules that follow from this:
 
 - Every new action gets a keyboard shortcut in the `SHORTCUTS` list in `editor.html` (it drives the `?`
   sheet). Global keys taken: K, Space, arrows, comma, full stop, 0, Home, G, Shift+P, Shift+N, U, C, Q, W,
-  E, R, A, S, I, O, L, N, X, Z, Enter, Escape, ?. Reserved by planned tickets: P (Players mode), V (Court
-  overlay, built), T (Touch mode), Y (Outcome panel). F is fullscreen and M is mute. Still free: H, J.
+  E, R, A, S, I, O, L, N, X, Z, Enter, Escape, ?. Also taken: P (Players mode, built), V (Court
+  overlay, built). Reserved by planned tickets: T (Touch mode), Y (Outcome panel). F is fullscreen and M is mute. Still free: H, J.
 - Labelling modes and panels may reuse keys while they are open (the adjust panel reuses Q, W, E, R, S).
-  Touch mode uses D, Backspace, comma, full stop, 1-9 and Shift+S/R/E/A/B/D/F; the Outcome panel uses 1, 2,
+  Players mode uses 1-9 and Shift+1-9 (matched by `event.code`). Touch mode uses D, Backspace, comma, full stop, 1-9 and Shift+S/R/E/A/B/D/F; the Outcome panel uses 1, 2,
   K, E, A, O, H; the Split into games mode uses B. Use the keys a ticket names.
 - Dialog and panel markup goes before the `<script>` tag; the key handler ignores keys while a dialog is open.
 - Routes that change state (POST, PUT) require `Content-Type: application/json` and pass the existing

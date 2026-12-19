@@ -8,6 +8,7 @@ from vball_footage.ball import RallySettings
 from vball_footage.benchmark import (
     SpotCheck,
     ablation_rows,
+    players_line,
     read_spot_checks,
     score_spot_checks,
 )
@@ -71,3 +72,11 @@ def test_ablation_scores_each_factor_flipped(tmp_path: Path, monkeypatch: pytest
 def test_ablation_with_no_factors_is_empty(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(pipeline, "FACTORS", [])
     assert ablation_rows(_labelled_manifest(tmp_path), RallySettings()) == []
+
+
+def test_players_line_scores_tracks_against_named_boxes(tmp_path: Path) -> None:
+    box = [0, 0, 10, 20]
+    (tmp_path / "tracks.json").write_text(json.dumps({"tracks": [{"id": 1, "group": 1, "samples": [{"t": 1.0, "box": box}]}]}))
+    (tmp_path / "boxes.json").write_text(json.dumps({"boxes": [{"t": 1.0, "box": box, "player": "p1"}]}))
+    line = players_line({"tracks": "tracks.json", "labels": "boxes.json"}, tmp_path)
+    assert line.startswith("players: 1 naming actions, 0% of named boxes grouped with someone else")

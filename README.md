@@ -93,6 +93,21 @@ shares of the court's length and width; fill in the court's size and net height 
 The court is saved to `review/court.json`, and later steps use it to tell which side of the net, which
 zone, and in or out.
 
+### Naming players
+
+Process with `--track` to find people in the rallies. Press **Players** (`P`) in the editor to see a box
+around each person at the current moment: orange with `?` when unnamed, green with a name when named.
+Click a box, then type a new name and press Enter, or press a player's number (1-9) to give the box that
+name. A box is one *track*: the same person followed for a stretch, so one name covers many moments.
+**Shift** with the number names every track in the same *shirt group* at once; shirts are often a team
+colour, so check the result and use **Unname** on any box that isn't that person (it removes the name
+from that track only). **Split box here** cuts a track in two at the playhead when it jumps to someone
+else. **Next unnamed** jumps to the unnamed person seen most in the rallies. **Merge** joins two names
+for the same person.
+
+Names are saved to `review/roster.json`, and box by box to `review/player_boxes.json`, which is what the
+benchmark scores a tracker against (`"players": {"tracks": ..., "labels": ...}` in the manifest).
+
 With several matches, process each into its own `--work-dir` under one folder, then open them all:
 
 ```bash
@@ -105,7 +120,7 @@ on this computer and cuts it in the background into a new folder under the libra
 on its card.
 
 Outputs go in `work/review/`: `spans.csv` and `spans.json` (rallies), `kept_spans.mp4` (rallies only),
-`ball_track.csv` (per-frame ball position), `court_guess.json` (first court guess), `timings.json`. Footage and outputs in `work/` are git-ignored.
+`ball_track.csv` (per-frame ball position), `court_guess.json` (first court guess), `timings.json`, and with `--track`, `tracks.json` and `person_detections.npz`. Footage and outputs in `work/` are git-ignored.
 
 ### Scoring against hand labels
 

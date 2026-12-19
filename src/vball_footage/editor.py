@@ -102,8 +102,10 @@ def make_handler(files: EditorFiles, port: int) -> type[BaseHTTPRequestHandler]:
 
 
 def _valid_payload(payload: object) -> bool:
-    """Accept only {"duration": number, "spans": [{"start": number, "end": number}, ...]}."""
+    """Accept only {"duration", "trim_start", "trim_end" numbers and "spans": [{"start", "end"}, ...]}."""
     if not isinstance(payload, dict) or not _is_number(payload.get("duration")):
+        return False
+    if not _is_number(payload.get("trim_start", 0)) or not _is_number(payload.get("trim_end", 0)):
         return False
     spans = payload.get("spans")
     if not isinstance(spans, list):

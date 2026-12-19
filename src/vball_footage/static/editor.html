@@ -157,9 +157,9 @@
 
   function render() {
     timeline.querySelectorAll(".auto").forEach((element) => element.remove());
-    placeBand(document.getElementById("dimLeft"), view.start, trim.start);
+    document.getElementById("dimLeft").style.display = "none";
+    document.getElementById("dimRight").style.display = "none";
     placeBand(document.getElementById("kept"), trim.start, trim.end);
-    placeBand(document.getElementById("dimRight"), trim.end, view.end);
     document.getElementById("infoLeft").textContent = trim.start >= 1 ? `Trimmed first ${Math.round(trim.start)}s` : "";
     document.getElementById("infoRight").textContent = duration - trim.end >= 1
       ? `Trimmed last ${formatMinutesSeconds(duration - trim.end)}` : "";

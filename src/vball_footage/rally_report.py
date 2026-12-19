@@ -24,6 +24,7 @@ class GroundTruth:
 @dataclass(frozen=True)
 class RallyReport:
     rallies: int
+    clips: int
     found: int
     good_starts: int
     median_start_error: float
@@ -37,9 +38,16 @@ class RallyReport:
     extra_seconds: float
     missed_seconds: float
 
+    @property
+    def fixes_needed(self) -> int:
+        """Edits a person makes in the editor: add a missed rally, move a bad start, extend a short end,
+        split a merged clip, rejoin a split rally, or drop a false clip."""
+        bad_starts = self.found - self.good_starts
+        return (self.rallies - self.found) + bad_starts + self.cut_short + self.merged + self.split + self.false_clips
+
     def summary(self) -> str:
         return (
-            f"found {self.found}/{self.rallies}, good starts {self.good_starts}, "
+            f"fixes needed {self.fixes_needed} over {self.clips} clips, found {self.found}/{self.rallies}, good starts {self.good_starts}, "
             f"median start error {self.median_start_error:+.1f}s, cut short {self.cut_short}, "
             f"merged {self.merged}, split {self.split}, false clips {self.false_clips}, "
             f"rejected kept {self.rejected_kept}, kept {self.kept_seconds:.0f}s vs truth {self.truth_seconds:.0f}s "
@@ -92,6 +100,7 @@ def compare(predicted: list[Span], truth: GroundTruth, window: tuple[float, floa
     covered = sum(_covered_seconds(guesses, rally) for rally in rallies)
     return RallyReport(
         rallies=len(rallies),
+        clips=len(guesses),
         found=len(start_errors),
         good_starts=sum(abs(error) <= START_TOLERANCE_SECONDS for error in start_errors),
         median_start_error=median(start_errors) if start_errors else 0.0,

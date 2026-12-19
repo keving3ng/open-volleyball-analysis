@@ -31,3 +31,16 @@ def test_merged_split_false_and_rejected_clips() -> None:
     assert report.rejected_kept == 1
     split = compare([Span(10, 14), Span(15, 20), Span(40, 50)], TRUTH, WINDOW)
     assert split.split == 1
+
+
+def test_fixes_needed_counts_each_kind_of_edit() -> None:
+    truth = GroundTruth(rallies=[Span(10, 20), Span(30, 40), Span(50, 60), Span(70, 80)], rejected=[])
+    predicted = [
+        Span(10, 21),  # good
+        Span(25, 41),  # start 5 s early
+        Span(50, 55),  # cut short
+        Span(90, 95),  # false clip; the rally at 70 is missed
+    ]
+    report = compare(predicted, truth, (0, 100))
+    assert report.clips == 4
+    assert report.fixes_needed == 4

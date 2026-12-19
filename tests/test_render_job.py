@@ -3,13 +3,7 @@ import threading
 import time
 from pathlib import Path
 
-import pytest
-
-from vball_footage import render_job
-from vball_footage.dead_time import Span
 from vball_footage.render_job import RenderJob
-
-SPANS = [Span(1.0, 2.0)]
 
 
 def _wait_until_finished(job: RenderJob) -> str:
@@ -19,30 +13,31 @@ def _wait_until_finished(job: RenderJob) -> str:
     return job.status().state
 
 
-def test_second_start_is_refused_while_running(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_second_start_is_refused_while_running(tmp_path: Path) -> None:
     release = threading.Event()
 
-    def slow_render(video: Path, spans: list[Span], out_path: Path) -> None:
+    def slow_render(partial: Path) -> None:
         release.wait(5)
-        out_path.write_bytes(b"video")
+        partial.write_bytes(b"video")
 
-    monkeypatch.setattr(render_job, "render_kept_video", slow_render)
-    job = RenderJob(tmp_path / "in.mp4", tmp_path / "out.mp4")
-    assert job.start(SPANS) is True
-    assert job.start(SPANS) is False
+    job = RenderJob()
+    out = tmp_path / "exports" / "out.mp4"
+    assert job.start(out, 1, slow_render) is True
+    assert job.start(out, 1, slow_render) is False
     release.set()
     assert _wait_until_finished(job) == "done"
-    assert (tmp_path / "out.mp4").read_bytes() == b"video"
+    assert out.read_bytes() == b"video"
+    assert job.output == out
 
 
-def test_failed_render_keeps_previous_video(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    def failing_render(video: Path, spans: list[Span], out_path: Path) -> None:
+def test_failed_render_keeps_previous_video(tmp_path: Path) -> None:
+    def failing_render(partial: Path) -> None:
         raise subprocess.CalledProcessError(1, "ffmpeg")
 
-    monkeypatch.setattr(render_job, "render_kept_video", failing_render)
     previous = tmp_path / "out.mp4"
     previous.write_bytes(b"old")
-    job = RenderJob(tmp_path / "in.mp4", previous)
-    job.start(SPANS)
+    job = RenderJob()
+    job.start(previous, 1, failing_render)
     assert _wait_until_finished(job) == "failed"
     assert previous.read_bytes() == b"old"
+    assert job.output is None

@@ -30,6 +30,7 @@ from vball_footage.library import FolderLibrary
 from vball_footage.review import (
     BALL_TRACK_FILE_NAME,
     PROXY_FILE_NAME,
+    SOURCE_FILE_NAME,
     TRIM_FILE_NAME,
     read_trim,
     render_kept_video,
@@ -176,6 +177,8 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     source = resolve_source(args.source, args.work_dir)
     print(f"intake ok: {source}", flush=True)
+    _review_dir(args.work_dir).mkdir(parents=True, exist_ok=True)
+    (_review_dir(args.work_dir) / SOURCE_FILE_NAME).write_text(f"{source}\n")
     analysis = _analysis_video(source, args.work_dir)
     _process(analysis, args.work_dir, args.cutter, args.ball_weights, RallySettings(max_y=args.max_y))
     if args.track:

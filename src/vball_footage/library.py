@@ -8,7 +8,12 @@ from pathlib import Path
 from vball_footage.add_video import ProcessingJob, folder_name_for, unused_folder
 from vball_footage.dead_time import video_duration
 from vball_footage.editor import EditorFiles
-from vball_footage.review import BALL_TRACK_FILE_NAME, PROXY_FILE_NAME, TRIM_FILE_NAME
+from vball_footage.review import (
+    BALL_TRACK_FILE_NAME,
+    PROXY_FILE_NAME,
+    SOURCE_FILE_NAME,
+    TRIM_FILE_NAME,
+)
 
 REVIEW_DIR_NAME = "review"
 SPANS_FILE_NAME = "spans.json"
@@ -16,6 +21,8 @@ THUMBNAIL_NAME = "thumbnail.jpg"
 THUMBNAIL_WIDTH = 480
 THUMBNAIL_FALLBACK_SECONDS = 30.0
 THUMBNAIL_INTO_CLIP_SECONDS = 2.0
+SAME_LENGTH_SECONDS = 1.0
+DOWNLOADS_DIR_NAME = "downloads"
 
 
 @dataclass(frozen=True)
@@ -42,13 +49,38 @@ def find_videos(root: Path) -> list[LibraryEntry]:
     return entries
 
 
+def container_seconds(video: Path) -> float:
+    """Length from the file's container. More reliable than OpenCV's frame count for stream-copied cuts."""
+    result = subprocess.run(
+        ["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(video)],
+        check=True, capture_output=True, text=True,
+    )
+    return float(result.stdout.strip())
+
+
+def source_video_for(review_dir: Path) -> Path | None:
+    """The original video (with sound) the 1080p copy was made from: the path saved when it was cut, or the
+    only download beside it. Accepted only when its length matches, so clip times line up."""
+    recorded = review_dir / SOURCE_FILE_NAME
+    candidates = [Path(recorded.read_text().strip())] if recorded.exists() else []
+    downloads = sorted((review_dir.parent / DOWNLOADS_DIR_NAME).glob("*.mp4"))
+    if len(downloads) == 1:
+        candidates.append(downloads[0])
+    copy_seconds = container_seconds(review_dir / PROXY_FILE_NAME)
+    for candidate in candidates:
+        if candidate.is_file() and abs(container_seconds(candidate) - copy_seconds) <= SAME_LENGTH_SECONDS:
+            return candidate
+    return None
+
+
 def editor_files_for(entry: LibraryEntry) -> EditorFiles:
-    """The editor plays and edits the 1080p copy; clip times are on that copy's clock."""
+    """The editor plays the 1080p copy; exports use the original when it can be found, for sound and quality."""
     proxy = entry.review_dir / PROXY_FILE_NAME
+    duration = video_duration(proxy)
     return EditorFiles(
-        video=proxy,
+        video=source_video_for(entry.review_dir) or proxy,
         proxy=proxy,
-        duration=video_duration(proxy),
+        duration=duration,
         spans_json=entry.review_dir / SPANS_FILE_NAME,
         trim_json=entry.review_dir / TRIM_FILE_NAME,
         ball_track=entry.review_dir / BALL_TRACK_FILE_NAME,

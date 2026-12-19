@@ -3,11 +3,9 @@
 import subprocess
 import threading
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
-
-from vball_footage.dead_time import Span
-from vball_footage.review import render_kept_video
 
 
 @dataclass(frozen=True)
@@ -21,12 +19,11 @@ class RenderStatus:
 class RenderJob:
     """One render at a time. Writes to a temporary file and renames it, so a failed render keeps the old video."""
 
-    def __init__(self, video: Path, out_path: Path) -> None:
-        self._video = video
-        self._out_path = out_path
+    def __init__(self) -> None:
         self._lock = threading.Lock()
         self._status = RenderStatus("idle", 0, 0.0, "")
         self._started = 0.0
+        self._output: Path | None = None
 
     def status(self) -> RenderStatus:
         with self._lock:
@@ -34,27 +31,35 @@ class RenderJob:
                 return self._status
             return RenderStatus("running", self._status.clips, time.monotonic() - self._started, "")
 
-    def start(self, spans: list[Span]) -> bool:
-        """Start rendering; returns False if a render is already running."""
+    @property
+    def output(self) -> Path | None:
+        """The last finished render, if any."""
+        with self._lock:
+            return self._output if self._status.state == "done" else None
+
+    def start(self, out_path: Path, clips: int, render: Callable[[Path], None]) -> bool:
+        """Run render(partial_path) in the background; returns False if a render is already running."""
         with self._lock:
             if self._status.state == "running":
                 return False
-            self._status = RenderStatus("running", len(spans), 0.0, "")
+            self._status = RenderStatus("running", clips, 0.0, "")
             self._started = time.monotonic()
-        threading.Thread(target=self._run, args=(spans,), daemon=True).start()
+        threading.Thread(target=self._run, args=(out_path, render), daemon=True).start()
         return True
 
-    def _run(self, spans: list[Span]) -> None:
-        partial = self._out_path.with_suffix(".partial.mp4")
+    def _run(self, out_path: Path, render: Callable[[Path], None]) -> None:
+        partial = out_path.with_name(f"{out_path.stem}.partial{out_path.suffix}")
+        out_path.parent.mkdir(parents=True, exist_ok=True)
         try:
-            render_kept_video(self._video, spans, partial)
-            partial.replace(self._out_path)
+            render(partial)
+            partial.replace(out_path)
         except (subprocess.CalledProcessError, OSError) as error:
             print(f"render failed: {error}", flush=True)
-            self._finish("failed", str(error))
+            self._finish("failed", str(error), None)
             return
-        self._finish("done", f"Saved {self._out_path.name}")
+        self._finish("done", str(out_path), out_path)
 
-    def _finish(self, state: str, message: str) -> None:
+    def _finish(self, state: str, message: str, output: Path | None) -> None:
         with self._lock:
             self._status = RenderStatus(state, self._status.clips, time.monotonic() - self._started, message)
+            self._output = output

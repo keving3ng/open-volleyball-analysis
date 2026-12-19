@@ -69,11 +69,16 @@ with `O`. Clips you edit, add or mark reviewed keep their reviewed state in `spa
 by clicking it on the timeline, or with Prev and Next.
 `+1 s start` and `+1 s end` widen it by a second and save straight away. `Adjust` opens a zoomed view
 of the clip with 5 to 10 s either side, where its edges can be dragged or nudged by a second. Then
-rebuild the video from the edited clips with **Render cut video** in the editor, or from the command line:
+rebuild the video from the edited clips with **Export…** in the editor, or from the command line:
 
 ```bash
 uv run open-volleyball path/to/match.mp4 --render-only
 ```
+
+**Export…** asks how to treat dead time between clips (remove it, speed it up by 1.5–16×, or keep it),
+how much extra time to add on each side of every clip (up to 3 s; clips that then overlap are joined, so
+that gap isn't cut), and the resolution, quality and format (MP4 or WebM). It uses the original video,
+with its sound, when it can find it, and saves to `review/exports/`; a download link appears when it's done.
 
 Running the full process again re-cuts the clips and replaces hand edits. Press `?` in the editor for
 every keyboard shortcut.

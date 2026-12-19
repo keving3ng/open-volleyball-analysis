@@ -10,6 +10,13 @@ from typing import Protocol
 
 from vball_footage.ball import fast_ball_seconds, read_ball_track
 from vball_footage.dead_time import Span
+from vball_footage.export import (
+    ExportOptions,
+    export_file_name,
+    options_from,
+    plan_segments,
+    render_export,
+)
 from vball_footage.render_job import RenderJob
 from vball_footage.review import read_trim, write_spans_json, write_trim_json
 
@@ -32,7 +39,7 @@ class EditorFiles:
     ball_track: Path | None = None
 
 
-KEPT_VIDEO_NAME = "kept_spans.mp4"
+EXPORTS_DIR_NAME = "exports"
 
 
 class VideoLibrary(Protocol):
@@ -54,7 +61,7 @@ class EditorSession:
         self._lock = threading.Lock()
         self._library = library
         self._files = files
-        self._render_job = _render_job_for(files)
+        self._render_job = RenderJob()
         self._current_index: int | None = None
 
     @property
@@ -63,9 +70,8 @@ class EditorSession:
             return self._files
 
     @property
-    def render_job(self) -> RenderJob | None:
-        with self._lock:
-            return self._render_job
+    def render_job(self) -> RenderJob:
+        return self._render_job
 
     @property
     def has_library(self) -> bool:
@@ -89,16 +95,23 @@ class EditorSession:
         if self._library is None or not 0 <= index < len(self._library.listing()):
             return False
         with self._lock:
-            if self._render_job and self._render_job.status().state == "running":
+            if self._render_job.status().state == "running":
                 return False
             self._files = self._library.files_for(index)
-            self._render_job = _render_job_for(self._files)
             self._current_index = index
         return True
 
 
-def _render_job_for(files: EditorFiles | None) -> RenderJob | None:
-    return RenderJob(files.proxy, files.spans_json.parent / KEPT_VIDEO_NAME) if files else None
+def start_export(files: EditorFiles, job: RenderJob, options: ExportOptions) -> bool | None:
+    """Start exporting the saved clips with these options. None when there are no clips to export."""
+    saved = json.loads(files.spans_json.read_text()) if files.spans_json.exists() else {"spans": []}
+    clips = _spans_from(saved, "spans")
+    if not clips and options.dead_time != "keep":
+        return None
+    trim = read_trim(files.trim_json) or (0.0, files.duration)
+    segments = plan_segments(clips, trim, options)
+    out_path = files.spans_json.parent / EXPORTS_DIR_NAME / export_file_name(options)
+    return job.start(out_path, len(clips), lambda partial: render_export(files.video, segments, options, partial))
 
 
 def make_handler(session: EditorSession, port: int) -> type[BaseHTTPRequestHandler]:
@@ -118,20 +131,22 @@ def make_handler(session: EditorSession, port: int) -> type[BaseHTTPRequestHandl
                 self._send_thumbnail(self.path.removeprefix("/api/thumb/").split("?")[0])
             elif self.path == "/api/library":
                 self._send_bytes(json.dumps(session.library_state()).encode(), "application/json")
-            elif session.files is None or session.render_job is None:
+            elif self.path == "/api/render":
+                self._send_bytes(json.dumps(asdict(session.render_job.status())).encode(), "application/json")
+            elif self.path == "/api/export/download":
+                self._send_download(session.render_job.output)
+            elif session.files is None:
                 self.send_error(409, "No video open")
             else:
-                self._get_video_route(session.files, session.render_job)
+                self._get_video_route(session.files)
 
-        def _get_video_route(self, files: EditorFiles, render_job: RenderJob) -> None:
+        def _get_video_route(self, files: EditorFiles) -> None:
             if self.path == "/api/spans":
                 self._send_bytes(_read_state(files).encode(), "application/json")
             elif self.path == "/video":
                 self._send_video(files.video)
             elif self.path == "/proxy":
                 self._send_video(files.proxy)
-            elif self.path == "/api/render":
-                self._send_bytes(json.dumps(asdict(render_job.status())).encode(), "application/json")
             else:
                 self.send_error(404)
 
@@ -164,17 +179,41 @@ def make_handler(session: EditorSession, port: int) -> type[BaseHTTPRequestHandl
             if self.path == "/api/add":
                 self._add_video()
                 return
-            files, render_job = session.files, session.render_job
-            if self.path != "/api/render" or files is None or render_job is None:
+            files = session.files
+            if self.path != "/api/render" or files is None:
                 self.send_error(404)
                 return
-            saved = json.loads(files.spans_json.read_text()) if files.spans_json.exists() else {"spans": []}
-            spans = _spans_from(saved, "spans")
-            if not spans:
-                self.send_error(409, "No clips to render")
+            options = options_from(self._read_json()) if self._is_json() else None
+            if options is None:
+                self.send_error(400, "Bad export options")
                 return
-            started = render_job.start(spans)
+            started = start_export(files, session.render_job, options)
+            if started is None:
+                self.send_error(409, "No clips to export")
+                return
             self._send_bytes(json.dumps({"started": started}).encode(), "application/json")
+
+        def _read_json(self) -> object:
+            length = int(self.headers.get("Content-Length", "0"))
+            if length <= 0 or length > MAX_BODY_BYTES:
+                return None
+            try:
+                return json.loads(self.rfile.read(length))
+            except json.JSONDecodeError:
+                return None
+
+        def _send_download(self, path: Path | None) -> None:
+            if path is None or not path.exists():
+                self.send_error(404, "No finished export")
+                return
+            self.send_response(200)
+            self.send_header("Content-Type", "application/octet-stream")
+            self.send_header("Content-Disposition", f'attachment; filename="{path.name}"')
+            self.send_header("Content-Length", str(path.stat().st_size))
+            self.end_headers()
+            with path.open("rb") as handle:
+                while chunk := handle.read(CHUNK_BYTES):
+                    self.wfile.write(chunk)
 
         def _send_thumbnail(self, index_text: str) -> None:
             path = session.thumbnail(int(index_text)) if index_text.isdigit() else None

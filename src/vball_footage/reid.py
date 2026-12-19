@@ -5,6 +5,9 @@ by LibreYOLO (MIT). The weights are fetched once and checked against a known SHA
 torch is an optional extra, so everything that needs it is imported inside the functions.
 """
 
+import hashlib
+import json
+from collections import defaultdict
 from pathlib import Path
 
 import cv2
@@ -21,6 +24,9 @@ IMAGENET_MEAN = np.array([0.485, 0.456, 0.406], dtype=np.float32)
 IMAGENET_STD = np.array([0.229, 0.224, 0.225], dtype=np.float32)
 PIXEL_MAX = 255.0
 MIN_CROP_PIXELS = 4
+FEATURE_DIM = 512
+SAMPLES_PER_TRACK = 5
+EMBEDDINGS_FILE_NAME = "track_embeddings.npz"
 
 Box = tuple[float, float, float, float]
 
@@ -43,7 +49,7 @@ class ReidModel:
         """One unit-length 512-number vector per box; a row of zeros for a box too small to crop."""
         crops = [_crop(frame, box) for box in boxes]
         usable = [index for index, crop in enumerate(crops) if crop is not None]
-        vectors = np.zeros((len(boxes), 512), dtype=np.float32)
+        vectors = np.zeros((len(boxes), FEATURE_DIM), dtype=np.float32)
         if not usable:
             return vectors
         batch = np.stack([crops[index] for index in usable])
@@ -64,3 +70,63 @@ def _crop(frame: np.ndarray, box: Box) -> np.ndarray | None:
     resized = cv2.resize(frame[y1:y2, x1:x2], (CROP_WIDTH, CROP_HEIGHT), interpolation=cv2.INTER_LINEAR)
     rgb = cv2.cvtColor(resized, cv2.COLOR_BGR2RGB).astype(np.float32) / PIXEL_MAX
     return ((rgb - IMAGENET_MEAN) / IMAGENET_STD).transpose(2, 0, 1)
+
+
+def spread_picks(count: int, wanted: int) -> list[int]:
+    """`wanted` sample indexes spread evenly from first to last (all of them if there are fewer)."""
+    if count <= wanted:
+        return list(range(count))
+    return sorted({round(index * (count - 1) / (wanted - 1)) for index in range(wanted)})
+
+
+def embed_tracks(video: Path, tracks: list[dict], model: ReidModel) -> dict[int, np.ndarray]:
+    """One unit-length vector per track: the mean over a few samples spread along it. Frames are read in
+    time order, each once, however many tracks have a sample there."""
+    boxes_at: dict[float, list[tuple[int, Box]]] = defaultdict(list)
+    for track in tracks:
+        samples = track["samples"]
+        for index in spread_picks(len(samples), SAMPLES_PER_TRACK):
+            boxes_at[float(samples[index]["t"])].append((int(track["id"]), tuple(samples[index]["box"])))
+    sums: dict[int, np.ndarray] = {}
+    capture = cv2.VideoCapture(str(video))
+    for time in sorted(boxes_at):
+        capture.set(cv2.CAP_PROP_POS_MSEC, time * 1000)
+        ok, frame = capture.read()
+        if not ok:
+            continue
+        wanted = boxes_at[time]
+        for (track_id, _), vector in zip(wanted, model.embed(frame, [box for _, box in wanted]), strict=True):
+            sums[track_id] = sums.get(track_id, np.zeros(FEATURE_DIM, dtype=np.float32)) + vector
+    capture.release()
+    return {track_id: total / max(float(np.linalg.norm(total)), 1e-6) for track_id, total in sums.items()}
+
+
+def tracks_fingerprint(tracks_path: Path) -> str:
+    """Track ids only mean something for one tracks.json; embeddings carry its hash to stay matched."""
+    return hashlib.sha256(tracks_path.read_bytes()).hexdigest()
+
+
+def write_track_embeddings(vectors: dict[int, np.ndarray], tracks_path: Path, out_path: Path) -> None:
+    ids = sorted(vectors)
+    stacked = np.stack([vectors[track_id] for track_id in ids]) if ids else np.zeros((0, FEATURE_DIM), np.float32)
+    np.savez_compressed(out_path, ids=np.array(ids, dtype=np.int64), vectors=stacked,
+                        tracks_sha256=np.array(tracks_fingerprint(tracks_path)))
+
+
+def read_track_embeddings(path: Path, tracks_path: Path) -> dict[int, np.ndarray] | None:
+    """None when there are none, or they were made for a different tracks.json."""
+    if not path.exists() or not tracks_path.exists():
+        return None
+    data = np.load(path)
+    if str(data["tracks_sha256"]) != tracks_fingerprint(tracks_path):
+        return None
+    return {int(track_id): vector for track_id, vector in zip(data["ids"], data["vectors"], strict=True)}
+
+
+def run_track_embeddings(video: Path, review_dir: Path, weights: Path = DEFAULT_REID_WEIGHTS) -> int:
+    """Embed every track in review/tracks.json; returns how many."""
+    tracks_path = review_dir / "tracks.json"
+    tracks = json.loads(tracks_path.read_text())["tracks"]
+    vectors = embed_tracks(video, tracks, ReidModel(weights))
+    write_track_embeddings(vectors, tracks_path, review_dir / EMBEDDINGS_FILE_NAME)
+    return len(vectors)

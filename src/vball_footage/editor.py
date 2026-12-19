@@ -15,6 +15,7 @@ from vball_footage.court import (
     court_maps_from,
     court_state,
     frame_at,
+    read_court_maps,
     write_court_maps,
 )
 from vball_footage.court_frame import FRAME_FILE_NAME, court_frame
@@ -27,6 +28,8 @@ from vball_footage.export import (
     plan_segments,
     render_export,
 )
+from vball_footage.player_suggest import Suggester, on_court_tracks
+from vball_footage.reid import EMBEDDINGS_FILE_NAME, read_track_embeddings
 from vball_footage.render_job import RenderJob
 from vball_footage.review import read_trim, write_spans_json, write_trim_json
 from vball_footage.roster import (
@@ -198,6 +201,8 @@ def make_handler(session: EditorSession, port: int) -> type[BaseHTTPRequestHandl
             elif self.path == "/api/roster":
                 roster = read_roster(files.spans_json.parent / ROSTER_FILE_NAME)
                 self._send_bytes(json.dumps(asdict(roster)).encode(), "application/json")
+            elif self.path.startswith("/api/suggestions"):
+                self._send_suggestions(files, parse_qs(urlsplit(self.path).query))
             elif self.path.startswith("/api/court/lines"):
                 self._send_court_lines(files, parse_qs(urlsplit(self.path).query).get("t", ["0"])[0])
             elif self.path == "/api/court/frame":
@@ -381,6 +386,15 @@ def make_handler(session: EditorSession, port: int) -> type[BaseHTTPRequestHandl
             origin = self.headers.get("Origin")
             return origin is None or origin in allowed_origins
 
+        def _send_suggestions(self, files: EditorFiles, query: dict[str, list[str]]) -> None:
+            try:
+                start, end = float(query.get("start", [""])[0]), float(query.get("end", [""])[0])
+            except ValueError:
+                self.send_error(400, "start and end must be numbers of seconds")
+                return
+            self._send_bytes(json.dumps(suggestions_between(files.spans_json.parent, start, end)).encode(),
+                             "application/json")
+
         def _send_court_lines(self, files: EditorFiles, time_text: str) -> None:
             try:
                 time = float(time_text)
@@ -486,6 +500,23 @@ def _byte_range(match: re.Match[str] | None, size: int) -> tuple[int, int]:
     start = int(start_text)
     end = int(end_text) if end_text else size - 1
     return start, min(end, size - 1)
+
+
+def suggestions_between(review_dir: Path, start: float, end: float) -> dict[str, object]:
+    """Name choices for every unnamed track in a time range, plus one name each decided together.
+    `ready` is false until the video's tracks have appearance vectors (made by --track)."""
+    tracks_path = review_dir / TRACKS_FILE_NAME
+    vectors = read_track_embeddings(review_dir / EMBEDDINGS_FILE_NAME, tracks_path)
+    if vectors is None:
+        return {"ready": False, "choices": {}, "assign": {}}
+    tracks = json.loads(tracks_path.read_text())["tracks"]
+    suggester = Suggester(tracks, read_roster(review_dir / ROSTER_FILE_NAME), vectors)
+    maps = read_court_maps(review_dir / COURT_FILE_NAME)
+    players_only = on_court_tracks(tracks, maps) if maps else None
+    choices = {str(track_id): [asdict(choice) for choice in suggester.choices(track_id)]
+               for track_id in suggester.unnamed_between(start, end)}
+    assign = {str(track_id): owner for track_id, owner in suggester.assign(start, end, players_only).items()}
+    return {"ready": True, "choices": choices, "assign": assign}
 
 
 def court_lines_at(video: Path, time: float) -> list[FloorLine]:

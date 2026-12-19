@@ -1,0 +1,51 @@
+import numpy as np
+
+from vball_footage.court import CourtMap
+from vball_footage.player_suggest import Suggester, on_court_tracks
+from vball_footage.roster import Player, Roster
+
+
+def _track(track_id: int, start: float, end: float) -> dict:
+    return {"id": track_id, "group": None, "samples": [{"t": start, "box": [0, 0, 1, 1]}, {"t": end, "box": [0, 0, 1, 1]}]}
+
+
+def _unit(*values: float) -> np.ndarray:
+    vector = np.array(values, dtype=np.float32)
+    return vector / np.linalg.norm(vector)
+
+
+RED, BLUE, REDDISH = _unit(1, 0), _unit(0, 1), _unit(0.9, 0.2)
+
+
+def test_choices_rank_the_most_alike_player_first() -> None:
+    tracks = [_track(1, 0, 5), _track(2, 0, 5), _track(3, 10, 15)]
+    roster = Roster([Player("p1", "Sam", tracks=[1]), Player("p2", "Ali", tracks=[2])], [])
+    suggester = Suggester(tracks, roster, {1: RED, 2: BLUE, 3: REDDISH})
+    assert [choice.name for choice in suggester.choices(3)] == ["Sam", "Ali"]
+
+
+def test_a_player_already_on_court_at_that_time_is_not_suggested() -> None:
+    tracks = [_track(1, 0, 5), _track(2, 0, 5), _track(3, 10, 15), _track(4, 12, 20)]
+    roster = Roster([Player("p1", "Sam", tracks=[1, 4]), Player("p2", "Ali", tracks=[2])], [])
+    suggester = Suggester(tracks, roster, {1: RED, 2: BLUE, 3: REDDISH, 4: RED})
+    assert [choice.name for choice in suggester.choices(3)] == ["Ali"]
+
+
+def test_assign_never_gives_one_player_two_people_at_once() -> None:
+    tracks = [_track(1, 0, 5), _track(2, 0, 5), _track(3, 10, 15), _track(4, 10, 15)]
+    roster = Roster([Player("p1", "Sam", tracks=[1]), Player("p2", "Ali", tracks=[2])], [])
+    suggester = Suggester(tracks, roster, {1: RED, 2: BLUE, 3: REDDISH, 4: RED})
+    assert suggester.assign(9, 16) == {4: "p1", 3: "p2"}
+
+
+def test_a_track_without_a_vector_gets_no_choices() -> None:
+    tracks = [_track(1, 0, 5), _track(3, 10, 15)]
+    roster = Roster([Player("p1", "Sam", tracks=[1])], [])
+    assert Suggester(tracks, roster, {1: RED}).choices(3) == []
+
+
+def test_only_people_standing_on_the_court_count_as_players() -> None:
+    court = CourtMap(corners=((0.0, 100.0), (100.0, 100.0), (100.0, 0.0), (0.0, 0.0)), net=((0.0, 50.0), (100.0, 50.0)))
+    player = {"id": 1, "samples": [{"t": 0, "box": [40, 20, 60, 50]}]}
+    watcher = {"id": 2, "samples": [{"t": 0, "box": [180, 20, 200, 50]}]}
+    assert on_court_tracks([player, watcher], [court]) == {1}

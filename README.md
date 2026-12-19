@@ -102,9 +102,16 @@ zone, and in or out.
 
 Process with `--track` to find people in the rallies. Press **Players** (`P`) in the editor to see a box
 around each person: orange with `?` when unnamed, green with a name when named. Press **Next unnamed**
-(`H`): it pauses on the unnamed person seen most in the rallies, highlights them and puts the cursor in the
-name box. Type their name (names you've used before autocomplete) and press Enter; it then jumps to the
-next one. A close-up of the person shows beside the name box. If you don't know someone, press **Skip**
+(`H`): it goes rally by rally, pauses on the unnamed person seen longest, highlights them and puts the
+cursor in the name box. Type their name (names from any video autocomplete) and press Enter; it then jumps
+to the next one.
+
+Once a few people are named, the editor guesses the rest by how alike they look (a person
+re-identification model, OSNet-AIN, run by the `recognise_players` step of `--track`). The guess is shown
+as `Name?` on the box and filled into the name box, so Enter accepts it; the next two likeliest names are
+buttons below. **Accept guesses for this rally** names every guessed person in the rally at once, so you
+only fix the wrong ones. Guesses are limited to people on or near the fitted court when there is one, and
+never put one name on two people at the same time. A close-up of the person shows beside the name box. If you don't know someone, press **Skip**
 (or Enter on an empty box): they get a placeholder name, A, B, C and so on, so the same stranger can be
 recognised across rallies; **Merge** a placeholder into a real name later.
 You can also click any box, or press a player's number (1-9) or click their name instead of

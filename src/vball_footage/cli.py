@@ -41,6 +41,7 @@ from vball_footage.pipeline import (
     run_steps,
     video_minutes,
 )
+from vball_footage.reid import EMBEDDINGS_FILE_NAME
 from vball_footage.review import (
     BALL_TRACK_FILE_NAME,
     PROXY_FILE_NAME,
@@ -175,6 +176,8 @@ def _processing_steps(video: Path, work_dir: Path, options: argparse.Namespace) 
                           lambda: _track_ball_step(video, window, work_dir, options.ball_weights)))
     if options.track:
         steps.append(Step("track_players", ("spans.json",), ("tracks.json",), lambda: _run_tracking(video, work_dir)))
+        steps.append(Step("recognise_players", ("tracks.json",), (EMBEDDINGS_FILE_NAME,),
+                          lambda: _embed_players(video, work_dir)))
     return steps
 
 
@@ -191,6 +194,13 @@ def _run_tracking(video: Path, work_dir: Path) -> None:
     spans = [(span["start"], span["end"]) for span in spans_payload["spans"]]
     count = run_tracking(video, spans, review_dir / "tracks.json")
     print(f"{count} tracks written to {review_dir / 'tracks.json'}", flush=True)
+
+
+def _embed_players(video: Path, work_dir: Path) -> None:
+    from vball_footage.reid import run_track_embeddings
+
+    count = run_track_embeddings(video, _review_dir(work_dir))
+    print(f"appearance vectors written for {count} tracks", flush=True)
 
 
 def _render_saved_clips(work_dir: Path) -> None:

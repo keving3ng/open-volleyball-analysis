@@ -17,6 +17,7 @@ from vball_footage.review import (
 
 REVIEW_DIR_NAME = "review"
 SPANS_FILE_NAME = "spans.json"
+TITLE_FILE_NAME = "title.txt"
 THUMBNAIL_NAME = "thumbnail.jpg"
 THUMBNAIL_WIDTH = 480
 THUMBNAIL_FALLBACK_SECONDS = 30.0
@@ -42,11 +43,19 @@ def find_videos(root: Path) -> list[LibraryEntry]:
         if not (review_dir / PROXY_FILE_NAME).exists():
             continue
         spans = json.loads(spans_path.read_text()).get("spans", [])
-        name = str(review_dir.parent.relative_to(root)) if review_dir.parent != root else root.name
+        name = _title_for(review_dir, root)
         kept = sum(float(span["end"]) - float(span["start"]) for span in spans)
         first = float(spans[0]["start"]) if spans else None
         entries.append(LibraryEntry(name, review_dir, len(spans), kept, first))
-    return entries
+    return sorted(entries, key=lambda entry: entry.name)
+
+
+def _title_for(review_dir: Path, root: Path) -> str:
+    """review/title.txt when present, otherwise the folder's path under the library."""
+    title_path = review_dir / TITLE_FILE_NAME
+    if title_path.exists() and title_path.read_text().strip():
+        return title_path.read_text().strip()
+    return str(review_dir.parent.relative_to(root)) if review_dir.parent != root else root.name
 
 
 def container_seconds(video: Path) -> float:

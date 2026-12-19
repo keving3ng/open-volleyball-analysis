@@ -81,3 +81,10 @@ def test_add_refuses_a_source_that_is_neither_link_nor_file(tmp_path: Path) -> N
     with pytest.raises(ValueError, match="Not a link or a video file"):
         FolderLibrary(tmp_path).add(str(tmp_path / "missing.mp4"))
     assert list(tmp_path.iterdir()) == []
+
+
+def test_title_file_names_and_orders_videos(tmp_path: Path) -> None:
+    _processed(tmp_path / "zeta" / "review", [])
+    _processed(tmp_path / "alpha" / "review", [])
+    (tmp_path / "zeta" / "review" / "title.txt").write_text("1 · First gym\n")
+    assert [entry.name for entry in find_videos(tmp_path)] == ["1 · First gym", "alpha"]

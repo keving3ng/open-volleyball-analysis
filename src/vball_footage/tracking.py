@@ -13,11 +13,12 @@ import numpy as np
 
 PERSON_LABEL = 1
 MIN_DETECTION_SCORE = 0.5
-MIN_IOU = 0.3
+MIN_IOU = 0.15
+MIN_TRACK_SAMPLES = 3
 MAX_GAP_SECONDS = 2.0
 SAMPLE_FPS = 2.0
 HIST_BINS = (8, 8)
-SAME_PERSON_SIMILARITY = 0.85
+SAME_PERSON_SIMILARITY = 0.95
 
 
 @dataclass(frozen=True)
@@ -120,7 +121,7 @@ def group_by_appearance(tracks: list[Track]) -> dict[int, int]:
     group_of: dict[int, int] = {}
     representatives: list[tuple[int, np.ndarray]] = []
     for track in tracks:
-        if track.appearance is None:
+        if track.appearance is None or len(track.samples) < MIN_TRACK_SAMPLES:
             continue
         group = _best_group(track.appearance, representatives)
         if group is None:

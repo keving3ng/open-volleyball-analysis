@@ -1,6 +1,10 @@
 import numpy as np
 
-from vball_footage.tracking import Detection, Track, group_by_appearance, iou, link_detections
+from vball_footage.tracking import Detection, Track, TrackSample, group_by_appearance, iou, link_detections
+
+
+def _samples(count: int) -> list[TrackSample]:
+    return [TrackSample(float(index), (0.0, 0.0, 10.0, 10.0)) for index in range(count)]
 
 
 def test_iou_identical_and_disjoint() -> None:
@@ -29,9 +33,9 @@ def test_same_outfit_shares_group_and_different_outfit_does_not() -> None:
     blue = np.zeros(64)
     blue[40] = 1.0
     tracks = [
-        Track(track_id=1, appearance=red),
-        Track(track_id=2, appearance=red.copy()),
-        Track(track_id=3, appearance=blue),
+        Track(track_id=1, samples=_samples(3), appearance=red),
+        Track(track_id=2, samples=_samples(3), appearance=red.copy()),
+        Track(track_id=3, samples=_samples(3), appearance=blue),
     ]
     groups = group_by_appearance(tracks)
     assert groups[1] == groups[2]

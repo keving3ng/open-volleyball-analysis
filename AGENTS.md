@@ -39,6 +39,7 @@ The library finds every `review/` folder under `work/`:
 | `trim.json` | the range of the recording that is a match |
 | `ball_track.csv` | `time,x,y,detected` per frame, 1080p pixel coordinates, `-1` when not seen |
 | `spans.json` | the clips: `{"duration", "spans": [{"start","end"}], "rejected": [...], "reviewed": [...]}` |
+| `court.json` / `court_guess.json` | the court a person fitted (see `court.py`), and the first guess |
 | `tracks.json` | player tracks: `{"tracks": [{"id", "group", "samples": [{"t", "box": [x1,y1,x2,y2]}]}]}` |
 | `ground_truth_<labeller>_<date>.json` | a frozen copy of hand-corrected `spans.json`, never edited again |
 | `title.txt` | library title, `N · name`; N is the labelling order |
@@ -81,7 +82,7 @@ Rules that follow from this:
 - Every new action gets a keyboard shortcut in the `SHORTCUTS` list in `editor.html` (it drives the `?`
   sheet). Global keys taken: K, Space, arrows, comma, full stop, 0, Home, G, Shift+P, Shift+N, U, C, Q, W,
   E, R, A, S, I, O, L, N, X, Z, Enter, Escape, ?. Reserved by planned tickets: P (Players mode), V (Court
-  overlay), T (Touch mode), Y (Outcome panel). Still free: F, H, J, M.
+  overlay, built), T (Touch mode), Y (Outcome panel). F is fullscreen and M is mute. Still free: H, J.
 - Labelling modes and panels may reuse keys while they are open (the adjust panel reuses Q, W, E, R, S).
   Touch mode uses D, Backspace, comma, full stop, 1-9 and Shift+S/R/E/A/B/D/F; the Outcome panel uses 1, 2,
   K, E, A, O, H; the Split into games mode uses B. Use the keys a ticket names.

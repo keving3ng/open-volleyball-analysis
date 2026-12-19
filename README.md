@@ -83,6 +83,16 @@ with its sound, when it can find it, and saves to `review/exports/`; a download 
 Running the full process again re-cuts the clips and replaces hand edits. Press `?` in the editor for
 every keyboard shortcut.
 
+### Fitting the court
+
+Press **Court** (`V`) in the editor to draw the court and net over the video. The first time, it shows a
+rough guess from the net's top tape. Drag the four court corners (yellow) and the tops of the two net
+posts (blue) into place, then **Save court**; corners may sit off the edge of the video, which is common
+for the end line nearest the camera. Courts are often not regulation size, so positions are kept as
+shares of the court's length and width; fill in the court's size and net height only if you know them.
+The court is saved to `review/court.json`, and later steps use it to tell which side of the net, which
+zone, and in or out.
+
 With several matches, process each into its own `--work-dir` under one folder, then open them all:
 
 ```bash
@@ -95,7 +105,7 @@ on this computer and cuts it in the background into a new folder under the libra
 on its card.
 
 Outputs go in `work/review/`: `spans.csv` and `spans.json` (rallies), `kept_spans.mp4` (rallies only),
-`ball_track.csv` (per-frame ball position). Footage and outputs in `work/` are git-ignored.
+`ball_track.csv` (per-frame ball position), `court_guess.json` (first court guess), `timings.json`. Footage and outputs in `work/` are git-ignored.
 
 ### Scoring against hand labels
 

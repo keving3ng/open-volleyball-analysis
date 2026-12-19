@@ -15,6 +15,13 @@ from vball_footage.ball import (
     track_ball,
     write_ball_track,
 )
+from vball_footage.court import (
+    GUESS_FILE_NAME,
+    GUESS_SECONDS_INTO_MATCH,
+    frame_at,
+    guess_court,
+    write_court_maps,
+)
 from vball_footage.dead_time import (
     Span,
     active_spans,
@@ -137,6 +144,16 @@ def _cut_step(video: Path, window: tuple[float, float], work_dir: Path, cutter: 
     print(f"{len(spans)} play spans written to {review_dir}", flush=True)
 
 
+def _guess_court_step(video: Path, window: tuple[float, float], work_dir: Path) -> None:
+    """Save a first court guess, so later court fitting can be scored against it."""
+    frame = frame_at(video, window[0] + GUESS_SECONDS_INTO_MATCH)
+    if frame is None:
+        frame = frame_at(video, window[0])
+    if frame is None:
+        return
+    write_court_maps([guess_court(frame)], _review_dir(work_dir) / GUESS_FILE_NAME)
+
+
 def _render_step(video: Path, work_dir: Path) -> None:
     review_dir = _review_dir(work_dir)
     saved = json.loads((review_dir / "spans.json").read_text())
@@ -151,6 +168,7 @@ def _processing_steps(video: Path, work_dir: Path, options: argparse.Namespace) 
         Step("cut_rallies", (BALL_TRACK_FILE_NAME,) if options.cutter == "ball" else (), ("spans.json", "spans.csv"),
              lambda: _cut_step(video, window, work_dir, options.cutter, settings)),
         Step("render_kept", ("spans.json",), ("kept_spans.mp4",), lambda: _render_step(video, work_dir)),
+        Step("guess_court", (), (GUESS_FILE_NAME,), lambda: _guess_court_step(video, window, work_dir)),
     ]
     if options.cutter == "ball":
         steps.append(Step("track_ball", (), (BALL_TRACK_FILE_NAME,),

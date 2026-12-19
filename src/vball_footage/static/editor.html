@@ -7,6 +7,11 @@
   body { font-family: system-ui, sans-serif; margin: 16px; background: #15171a; color: #e8e8e8; }
   video { width: 100%; max-height: 52vh; background: #000; display: block; }
   .player { position: relative; cursor: pointer; }
+  .player.courtMode { margin-bottom: 22vh; cursor: default; }
+  .courtLayer { position: absolute; overflow: visible; pointer-events: none; }
+  .courtLayer .handle { pointer-events: all; cursor: grab; }
+  .courtBar { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin: 8px 0; padding: 8px 12px; background: #23262b; border-radius: 6px; font-size: 14px; }
+  .courtBar input { width: 64px; }
   .overlay { position: absolute; left: 0; right: 0; bottom: 0; padding: 28px 14px 10px; display: flex; gap: 12px; align-items: center; background: linear-gradient(transparent, rgba(0,0,0,0.75)); opacity: 0; transition: opacity 0.2s; pointer-events: none; font-variant-numeric: tabular-nums; }
   .player:hover .overlay, .player.paused .overlay { opacity: 1; }
   .bigIcon { position: absolute; left: 50%; top: 50%; width: 72px; height: 72px; margin: -36px 0 0 -36px; border-radius: 50%; background: rgba(0,0,0,0.55); color: #fff; font-size: 30px; display: flex; align-items: center; justify-content: center; opacity: 0; transform: scale(0.8); transition: opacity 0.25s, transform 0.25s; pointer-events: none; }
@@ -93,6 +98,15 @@
   <div class="bigIcon" id="bigIcon">&#9654;</div>
   <div class="gapBadge" id="gapBadge">Between clips</div>
   <div class="overlay"><span id="overlayIcon">&#9654;</span><span id="overlayTime">0:00 / 0:00</span></div>
+  <svg id="courtLayer" class="courtLayer" viewBox="0 0 1920 1080" hidden></svg>
+</div>
+<div class="courtBar" id="courtBar" hidden>
+  <span id="courtNote">Drag the four court corners and the two tops of the net posts. Corners can go off the edge of the video.</span>
+  <label title="Optional: lets distances show in metres">Court length m <input type="number" id="courtLength" min="0" step="0.1"></label>
+  <label>width m <input type="number" id="courtWidth" min="0" step="0.1"></label>
+  <label>net height m <input type="number" id="netHeight" min="0" step="0.01"></label>
+  <button id="courtSave">Save court</button>
+  <button id="courtGuess" title="Throw away the dragged points and start from a fresh guess">Start again from a guess</button>
 </div>
 <div class="timeline" id="timeline">
   <div class="dimmed" id="dimLeft"></div>
@@ -118,6 +132,7 @@
   </span>
   <span class="group">
   <button id="openTrim">Trim match start/end</button>
+  <button id="courtToggle" title="Show the court and fit it to the video">Court</button>
   <button id="fullView">Full timeline</button>
   <label id="ffwdLabel" title="While playing, speed through time outside clips">
     <input type="checkbox" id="ffwdToggle"> Fast-forward between clips
@@ -1068,6 +1083,7 @@
     { id: "prevClip", keys: ["Shift+P"], badge: "\u21e7P", label: "Previous clip" },
     { id: "nextClip", keys: ["Shift+N"], badge: "\u21e7N", label: "Next clip" },
     { id: "nextCheck", keys: ["U"], badge: "U", label: "Next clip to check" },
+    { id: "courtToggle", keys: ["V"], badge: "V", label: "Show or hide the court" },
     { id: "playClip", keys: ["C"], badge: "C", label: "Play the clip" },
     { id: "extendStart", keys: ["Q"], badge: "Q", label: "Start 1 s earlier" },
     { id: "shrinkStart", keys: ["W"], badge: "W", label: "Start 1 s later" },
@@ -1145,6 +1161,156 @@
     else return;
     event.preventDefault();
   });
+
+
+  // ---- Court overlay: the court and net as saved in review/court.json, or a first guess, with draggable points.
+  // Points are in 1080p frame pixels; court positions are fractions (x across, y along, net at y = 0.5).
+  const courtLayer = document.getElementById("courtLayer");
+  const courtBar = document.getElementById("courtBar");
+  const SVG_NS = "http://www.w3.org/2000/svg";
+  const FRAME_W = 1920, FRAME_H = 1080;
+  const COURT_LIMITS = { minX: -0.4 * FRAME_W, maxX: 1.4 * FRAME_W, minY: -0.2 * FRAME_H, maxY: 1.4 * FRAME_H };
+  const CORNER_NAMES = ["near left corner", "near right corner", "far right corner", "far left corner"];
+  let courtMap = null;
+  let courtSaved = false;
+  let courtShown = false;
+
+  function squareToQuad(corners) {
+    // Projective map from the unit square to the four corners (near-left, near-right, far-right, far-left).
+    const [[x0, y0], [x1, y1], [x2, y2], [x3, y3]] = corners;
+    const dx1 = x1 - x2, dx2 = x3 - x2, dx3 = x0 - x1 + x2 - x3;
+    const dy1 = y1 - y2, dy2 = y3 - y2, dy3 = y0 - y1 + y2 - y3;
+    const det = dx1 * dy2 - dx2 * dy1;
+    const g = det === 0 ? 0 : (dx3 * dy2 - dx2 * dy3) / det;
+    const h = det === 0 ? 0 : (dx1 * dy3 - dx3 * dy1) / det;
+    return (u, v) => {
+      const w = g * u + h * v + 1;
+      return [((x1 - x0 + g * x1) * u + (x3 - x0 + h * x3) * v + x0) / w,
+              ((y1 - y0 + g * y1) * u + (y3 - y0 + h * y3) * v + y0) / w];
+    };
+  }
+
+  function svgElement(tag, attributes) {
+    const element = document.createElementNS(SVG_NS, tag);
+    for (const [name, value] of Object.entries(attributes)) element.setAttribute(name, value);
+    return element;
+  }
+
+  function placeCourtLayer() {
+    // The picture sits letterboxed inside the video box; the layer covers exactly the picture.
+    const boxWidth = video.clientWidth, boxHeight = video.clientHeight;
+    const scale = Math.min(boxWidth / FRAME_W, boxHeight / FRAME_H);
+    const width = FRAME_W * scale, height = FRAME_H * scale;
+    courtLayer.style.left = `${video.offsetLeft + (boxWidth - width) / 2}px`;
+    courtLayer.style.top = `${video.offsetTop + (boxHeight - height) / 2}px`;
+    courtLayer.style.width = `${width}px`;
+    courtLayer.style.height = `${height}px`;
+  }
+
+  function drawCourt() {
+    courtLayer.replaceChildren();
+    if (!courtMap) return;
+    const toImage = squareToQuad(courtMap.corners);
+    const line = (from, to, colour, extra = {}) => courtLayer.appendChild(svgElement("line", {
+      x1: from[0], y1: from[1], x2: to[0], y2: to[1], stroke: colour, "stroke-width": 5, ...extra }));
+    const outline = courtMap.corners.map((point) => point.join(",")).join(" ");
+    courtLayer.appendChild(svgElement("polygon", { points: outline, fill: "rgba(255,200,0,0.08)", stroke: "#ffc800", "stroke-width": 5 }));
+    const centreLeft = toImage(0, 0.5), centreRight = toImage(1, 0.5);
+    line(centreLeft, centreRight, "#ffc800", { "stroke-dasharray": "18 12" });
+    const [netLeft, netRight] = courtMap.net;
+    line(netLeft, netRight, "#4aa3ff");
+    line(netLeft, centreLeft, "#4aa3ff", { "stroke-dasharray": "8 8" });
+    line(netRight, centreRight, "#4aa3ff", { "stroke-dasharray": "8 8" });
+    courtMap.corners.forEach((point, index) => addCourtHandle(point, "#ffc800", CORNER_NAMES[index], (moved) => { courtMap.corners[index] = moved; }));
+    courtMap.net.forEach((point, index) => addCourtHandle(point, "#4aa3ff", index === 0 ? "top of the left net post" : "top of the right net post", (moved) => { courtMap.net[index] = moved; }));
+  }
+
+  function addCourtHandle(point, colour, name, place) {
+    const handle = svgElement("circle", { cx: point[0], cy: point[1], r: 18, fill: colour, stroke: "#15171a", "stroke-width": 4, class: "handle" });
+    handle.appendChild(svgElement("title", {})).textContent = `Drag the ${name}`;
+    handle.addEventListener("pointerdown", (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      handle.setPointerCapture(event.pointerId);
+      const move = (moveEvent) => {
+        const matrix = courtLayer.getScreenCTM().inverse();
+        const local = new DOMPoint(moveEvent.clientX, moveEvent.clientY).matrixTransform(matrix);
+        const x = Math.min(COURT_LIMITS.maxX, Math.max(COURT_LIMITS.minX, local.x));
+        const y = Math.min(COURT_LIMITS.maxY, Math.max(COURT_LIMITS.minY, local.y));
+        place([Math.round(x * 10) / 10, Math.round(y * 10) / 10]);
+        courtSaved = false;
+        showCourtNote();
+        drawCourt();
+      };
+      const stop = () => { handle.removeEventListener("pointermove", move); handle.removeEventListener("pointerup", stop); };
+      handle.addEventListener("pointermove", move);
+      handle.addEventListener("pointerup", stop);
+    });
+    handle.addEventListener("click", (event) => event.stopPropagation());
+    courtLayer.appendChild(handle);
+  }
+
+  function showCourtNote() {
+    document.getElementById("courtNote").textContent = courtSaved
+      ? "Court saved. Drag any point to adjust it."
+      : "Drag the four court corners and the two tops of the net posts. Corners can go off the edge of the video.";
+  }
+
+  function readSizeInput(id) {
+    const value = document.getElementById(id).value;
+    return value === "" ? null : Number(value);
+  }
+
+  async function loadCourt() {
+    const state = await (await fetch("/api/court")).json();
+    const first = state.maps[0];
+    courtMap = { ...first, corners: first.corners.map((p) => [...p]), net: first.net.map((p) => [...p]) };
+    courtSaved = state.saved;
+    document.getElementById("courtLength").value = first.length_m ?? "";
+    document.getElementById("courtWidth").value = first.width_m ?? "";
+    document.getElementById("netHeight").value = first.net_height_m ?? "";
+    showCourtNote();
+    drawCourt();
+  }
+
+  async function saveCourt() {
+    const map = { ...courtMap, source: "person", length_m: readSizeInput("courtLength"),
+                  width_m: readSizeInput("courtWidth"), net_height_m: readSizeInput("netHeight") };
+    const response = await fetch("/api/court", { method: "PUT", headers: { "Content-Type": "application/json" },
+                                                 body: JSON.stringify({ maps: [map] }) });
+    if (!response.ok) {
+      document.getElementById("courtNote").textContent = "Could not save: the corners must go round the court without crossing.";
+      return;
+    }
+    courtMap = map;
+    courtSaved = true;
+    showCourtNote();
+  }
+
+  async function toggleCourt() {
+    courtShown = !courtShown;
+    courtLayer.hidden = !courtShown;
+    courtBar.hidden = !courtShown;
+    player.classList.toggle("courtMode", courtShown);
+    document.getElementById("courtToggle").classList.toggle("on", courtShown);
+    if (!courtShown) return;
+    placeCourtLayer();
+    if (!courtMap) await loadCourt();
+  }
+
+  document.getElementById("courtToggle").addEventListener("click", toggleCourt);
+  document.getElementById("courtSave").addEventListener("click", saveCourt);
+  document.getElementById("courtGuess").addEventListener("click", async () => {
+    // A fresh guess ignores the saved court until the person saves again.
+    const state = await (await fetch("/api/court?guess=1")).json();
+    const first = state.maps[0];
+    courtMap = { ...first, corners: first.corners.map((p) => [...p]), net: first.net.map((p) => [...p]) };
+    courtSaved = false;
+    showCourtNote();
+    drawCourt();
+  });
+  window.addEventListener("resize", () => { if (courtShown) placeCourtLayer(); });
+  video.addEventListener("loadedmetadata", () => { if (courtShown) placeCourtLayer(); });
 
   // A clicked button keeps focus, and Space would press it again: drop focus after each click.
   document.addEventListener("click", (event) => {

@@ -24,6 +24,8 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 
 from vball_footage.ball import RallySettings, read_ball_track
+from vball_footage.court import read_court_maps
+from vball_footage.court_report import compare_courts, foot_points
 from vball_footage.dead_time import Span
 from vball_footage.leave_one_out import (
     candidate_settings,
@@ -110,10 +112,22 @@ def score_video(entry: dict, base: Path, settings: RallySettings, factors: list[
         if "held_out_from" in entry:
             held_out = (float(entry["held_out_from"]), window[1])
             lines.append("held out  " + compare(predicted, truth, held_out).summary())
+    if "court" in entry:
+        lines.append(court_line(entry["court"], base))
     if "spot_checks" in entry:
         checks = read_spot_checks(base / entry["spot_checks"], entry.get("video_id", entry["name"]))
         lines.append(score_spot_checks(predicted, checks).summary())
     return lines
+
+
+def court_line(court: dict, base: Path) -> str:
+    """Court guess against the court a person fitted: {"guess": ..., "person": ..., "tracks": ...} paths."""
+    guess = read_court_maps(base / court["guess"])
+    person = read_court_maps(base / court["person"])
+    if guess is None or person is None:
+        return "court: guess or fitted court missing or invalid"
+    feet = foot_points(base / court["tracks"]) if "tracks" in court else []
+    return compare_courts(guess[0], person, feet).summary()
 
 
 def ground_truth_reports(manifest: Path, settings: RallySettings, factors: list[Factor]) -> list[RallyReport]:

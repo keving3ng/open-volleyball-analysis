@@ -9,6 +9,12 @@ from pathlib import Path
 from typing import Protocol
 
 from vball_footage.ball import fast_ball_seconds, read_ball_track
+from vball_footage.court import (
+    COURT_FILE_NAME,
+    court_maps_from,
+    court_state,
+    write_court_maps,
+)
 from vball_footage.dead_time import Span
 from vball_footage.export import (
     ExportOptions,
@@ -143,6 +149,11 @@ def make_handler(session: EditorSession, port: int) -> type[BaseHTTPRequestHandl
         def _get_video_route(self, files: EditorFiles) -> None:
             if self.path == "/api/spans":
                 self._send_bytes(_read_state(files).encode(), "application/json")
+            elif self.path in ("/api/court", "/api/court?guess=1"):
+                trim = read_trim(files.trim_json)
+                fresh = self.path.endswith("?guess=1")
+                state = court_state(files.proxy, _court_path(files), trim[0] if trim else 0.0, fresh)
+                self._send_bytes(json.dumps(state).encode(), "application/json")
             elif self.path == "/video":
                 self._send_video(files.video)
             elif self.path == "/proxy":
@@ -155,6 +166,9 @@ def make_handler(session: EditorSession, port: int) -> type[BaseHTTPRequestHandl
                 self.send_error(403)
                 return
             files = session.files
+            if self.path == "/api/court" and files is not None:
+                self._put_court(files)
+                return
             if self.path != "/api/spans" or files is None:
                 self.send_error(404)
                 return
@@ -276,6 +290,14 @@ def make_handler(session: EditorSession, port: int) -> type[BaseHTTPRequestHandl
                 return None
             return payload if _valid_payload(payload) else None
 
+        def _put_court(self, files: EditorFiles) -> None:
+            maps = court_maps_from(self._read_json()) if self._is_json() else None
+            if maps is None:
+                self.send_error(400, "Bad court map")
+                return
+            write_court_maps(maps, _court_path(files))
+            self._send_bytes(b'{"saved": true}', "application/json")
+
         def _is_json(self) -> bool:
             """A cross-site page cannot send application/json without a CORS preflight, which this server refuses."""
             return self.headers.get("Content-Type", "").split(";")[0].strip() == "application/json"
@@ -364,6 +386,10 @@ def _byte_range(match: re.Match[str] | None, size: int) -> tuple[int, int]:
     start = int(start_text)
     end = int(end_text) if end_text else size - 1
     return start, min(end, size - 1)
+
+
+def _court_path(files: EditorFiles) -> Path:
+    return files.spans_json.parent / COURT_FILE_NAME
 
 
 def _read_state(files: EditorFiles) -> str:

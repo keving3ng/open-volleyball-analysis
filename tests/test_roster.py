@@ -35,6 +35,8 @@ VALID = {"players": [{"id": "p1", "name": "Sam", "groups": [3], "tracks": [12]}]
                      False, id="new track used twice"),
         pytest.param({"players": [], "not_named": [3]}, True, id="not named track"),
         pytest.param({"players": [], "not_named": ["3"]}, False, id="not named is not ids"),
+        pytest.param({"players": [], "skipped": [3, 4]}, True, id="skipped tracks"),
+        pytest.param({"players": [], "skipped": "3"}, False, id="skipped is not a list"),
         pytest.param({"players": "x"}, False, id="players not a list"),
         pytest.param([], False, id="not an object"),
     ],

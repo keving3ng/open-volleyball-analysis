@@ -2,10 +2,12 @@
 
 review/roster.json (names never leave the computer; work/ is git-ignored):
     {"players": [{"id": "p1", "name": "Sam", "groups": [3, 7], "tracks": [120]}],
-     "splits": [{"track": 12, "at": 431.5, "new_track": 3002}], "not_named": [44]}
+     "splits": [{"track": 12, "at": 431.5, "new_track": 3002}], "not_named": [44], "skipped": [51]}
 
 A player owns whole appearance groups (every track the tracker grouped together) and single tracks.
 A track named directly wins over its group; a track in `not_named` has no name even if its group has one.
+A track in `skipped` was looked at and left unnamed on purpose (someone unknown, or not playing): it has
+no name, and the editor's Next unnamed passes over it.
 A split cuts a track at a time: samples from then on become `new_track`, which can be named on its own.
 
 Track and group ids change whenever the tracker changes, so every save also writes the names box by box
@@ -45,6 +47,7 @@ class Roster:
     players: list[Player]
     splits: list[Split]
     not_named: list[int] = field(default_factory=list)
+    skipped: list[int] = field(default_factory=list)
 
 
 def _int_list(value: object) -> list[int] | None:
@@ -94,7 +97,8 @@ def roster_from(payload: object) -> Roster | None:
         return None
     raw_players, raw_splits = payload.get("players"), payload.get("splits", [])
     not_named = _int_list(payload.get("not_named", []))
-    if not_named is None:
+    skipped = _int_list(payload.get("skipped", []))
+    if not_named is None or skipped is None:
         return None
     if not isinstance(raw_players, list) or not isinstance(raw_splits, list) or len(raw_players) > MAX_PLAYERS:
         return None
@@ -108,7 +112,7 @@ def roster_from(payload: object) -> Roster | None:
     new_tracks = [split.new_track for split in splits if split is not None]
     if len(set(new_tracks)) != len(new_tracks):
         return None
-    return Roster(valid_players, [split for split in splits if split is not None], not_named)
+    return Roster(valid_players, [split for split in splits if split is not None], not_named, skipped)
 
 
 def read_roster(path: Path) -> Roster:

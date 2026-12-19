@@ -16,6 +16,7 @@
   .rosterRow { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; width: 100%; }
   .rosterRow[hidden] { display: none; }
   .rosterHint { color: #9aa0a6; font-size: 13px; }
+  .playerZoom { background: #000; border: 2px solid #ffffff; border-radius: 4px; }
   .rosterBar #playerName { width: 260px; font-size: 16px; padding: 6px 8px; }
   .rosterBar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 8px 0; padding: 8px 12px; background: #23262b; border-radius: 6px; font-size: 14px; }
   .rosterBar .rosterPlayer { padding: 4px 10px; border-radius: 4px; background: #2b4a3c; border: 1px solid #3ecf8e; color: #e8e8e8; cursor: pointer; margin-right: 4px; }
@@ -122,10 +123,12 @@
 <div class="rosterBar" id="rosterBar" hidden>
   <div class="rosterRow"><span id="rosterNote"></span></div>
   <div class="rosterRow" id="selectedPanel" hidden>
+    <canvas id="playerZoom" class="playerZoom" width="180" height="270" title="The selected person, close up"></canvas>
     <input id="playerName" list="playerNames" maxlength="60" autocomplete="off">
     <datalist id="playerNames"></datalist>
     <button id="nameButton">Name</button>
-    <span class="rosterHint">Enter names this stretch, Shift+Enter the whole shirt group, Esc cancels</span>
+    <button id="skipPerson" title="Leave this person unnamed (unknown or not playing); Next unnamed won't come back to them">Skip</button>
+    <span class="rosterHint">Enter names this stretch, Shift+Enter the whole shirt group, Enter on an empty box skips, Esc cancels</span>
   </div>
   <div class="rosterRow"><span id="rosterList"></span></div>
   <div class="rosterRow">
@@ -1566,8 +1569,9 @@
   const MAX_INTERPOLATE_GAP = 0.6;
   const HOLD_LAST_SECONDS = 0.3;
   const MAX_PLAYER_KEYS = 9;
+  const ZOOM_PAD = 0.25;
   let playerTracks = null;
-  let roster = { players: [], splits: [], not_named: [] };
+  let roster = { players: [], splits: [], not_named: [], skipped: [] };
   let playersShown = false;
   let selectedTrackId = null;
   let shownTracks = [];
@@ -1654,7 +1658,11 @@
     for (const { track, box } of boxesNow()) {
       const owner = ownerByTrack.get(track.id);
       const isSelected = track.id === selectedTrackId;
-      const colour = isSelected ? "#ffffff" : owner ? "#3ecf8e" : "#ffb020";
+      const skipped = roster.skipped.includes(track.id);
+      if (isSelected) drawZoom(box);
+      let colour = owner ? "#3ecf8e" : "#ffb020";
+      if (skipped) colour = "#8a8f96";
+      if (isSelected) colour = "#ffffff";
       const rect = svgElement("rect", { x: box[0], y: box[1], width: box[2] - box[0], height: box[3] - box[1],
         fill: isSelected ? "rgba(255,255,255,0.12)" : "rgba(0,0,0,0.01)", stroke: colour, "stroke-width": isSelected ? 8 : 4 });
       rect.addEventListener("pointerdown", (event) => { event.stopPropagation(); selectTrack(track.id); });
@@ -1663,7 +1671,9 @@
       const number = owner ? roster.players.indexOf(owner) + 1 : 0;
       const label = svgElement("text", { x: box[0] + 6, y: box[1] - 10, fill: colour, "font-size": 44, "font-weight": 700,
         stroke: "#000", "stroke-width": 8, "paint-order": "stroke", "pointer-events": "none" });
-      label.textContent = owner ? `${number <= MAX_PLAYER_KEYS ? number + " " : ""}${owner.name}` : "?";
+      let text = skipped ? "–" : "?";
+      if (owner) text = `${number <= MAX_PLAYER_KEYS ? number + " " : ""}${owner.name}`;
+      label.textContent = text;
       playersLayer.appendChild(label);
     }
   }
@@ -1712,7 +1722,7 @@
       const select = document.getElementById(id);
       select.replaceChildren(...roster.players.map((player) => new Option(player.name, player.id)));
     }
-    const unnamed = shownTracks.filter((track) => !ownerByTrack.has(track.id) && inClips(track)).length;
+    const unnamed = shownTracks.filter((track) => !ownerByTrack.has(track.id) && !roster.skipped.includes(track.id) && inClips(track)).length;
     document.getElementById("rosterNote").textContent = playerTracks
       ? `${roster.players.length} players named. ${unnamed} people-stretches in rallies still unnamed.`
       : "No player tracks for this video yet: process it with --track first.";
@@ -1740,6 +1750,7 @@
 
   function nameTrack(track, player) {
     unnameTrack(track);
+    roster.skipped = roster.skipped.filter((id) => id !== track.id);
     roster.not_named = roster.not_named.filter((id) => id !== track.id);
     player.tracks.push(track.id);
   }
@@ -1770,9 +1781,36 @@
     return player;
   }
 
+  function skipSelected() {
+    // Leave this person unnamed on purpose: someone unknown, or not playing.
+    const track = selectedTrack();
+    if (!track) { showSnackbar("Click a box first"); return; }
+    unnameTrack(track);
+    if (!roster.skipped.includes(track.id)) roster.skipped.push(track.id);
+    saveRoster();
+    if (document.getElementById("autoNext").checked) nextUnnamed(); else clearSelection();
+  }
+
+  function drawZoom(box) {
+    // The selected person close up, with some room around them, beside the name box.
+    const canvas = document.getElementById("playerZoom");
+    if (!video.videoWidth) return;
+    const scaleX = video.videoWidth / FRAME_W, scaleY = video.videoHeight / FRAME_H;
+    const width = box[2] - box[0], height = box[3] - box[1];
+    const pad = ZOOM_PAD * Math.max(width, height);
+    const sx = Math.max(0, (box[0] - pad) * scaleX), sy = Math.max(0, (box[1] - pad) * scaleY);
+    const sw = Math.min(video.videoWidth - sx, (width + 2 * pad) * scaleX);
+    const sh = Math.min(video.videoHeight - sy, (height + 2 * pad) * scaleY);
+    const context = canvas.getContext("2d");
+    context.fillStyle = "#000";
+    context.fillRect(0, 0, canvas.width, canvas.height);
+    const fit = Math.min(canvas.width / sw, canvas.height / sh);
+    context.drawImage(video, sx, sy, sw, sh, (canvas.width - sw * fit) / 2, (canvas.height - sh * fit) / 2, sw * fit, sh * fit);
+  }
+
   function nameFromInput(wholeGroup) {
     const name = nameInput.value.trim();
-    if (!name) return;
+    if (!name) { skipSelected(); return; }
     assignSelected(playerNamed(name), wholeGroup);
   }
 
@@ -1801,7 +1839,7 @@
     let best = null;
     let bestCount = 0;
     for (const track of shownTracks) {
-      if (ownerByTrack.has(track.id)) continue;
+      if (ownerByTrack.has(track.id) || roster.skipped.includes(track.id)) continue;
       const inside = track.samples.filter((sample) => autoSpans.some((span) => span.start <= sample.t && sample.t <= span.end));
       if (inside.length > bestCount) { best = { track, t: inside[Math.floor(inside.length / 2)].t }; bestCount = inside.length; }
     }
@@ -1821,6 +1859,7 @@
       playerTracks = response.ok ? (await response.json()).tracks : null;
       roster = await (await fetch("/api/roster")).json();
       roster.not_named = roster.not_named || [];
+      roster.skipped = roster.skipped || [];
       if (playerTracks) rebuildTracks();
     }
     drawRoster();
@@ -1841,6 +1880,7 @@
     }
   });
   document.getElementById("nameButton").addEventListener("click", () => nameFromInput(false));
+  document.getElementById("skipPerson").addEventListener("click", skipSelected);
   document.getElementById("splitTrack").addEventListener("click", splitSelected);
   document.getElementById("unnameBox").addEventListener("click", () => {
     const track = selectedTrack();

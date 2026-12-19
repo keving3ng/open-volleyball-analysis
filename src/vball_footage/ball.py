@@ -1,0 +1,204 @@
+"""Ball tracking with TrackNet, and rally detection from the ball track.
+
+A rally is time when the ball is seen high in the frame and moving fast. Short gaps are bridged,
+and each rally gets a little pre-roll so the serve toss is kept.
+"""
+
+import csv
+import subprocess
+from collections.abc import Iterator
+from dataclasses import dataclass
+from pathlib import Path
+
+import cv2
+import numpy as np
+
+from vball_footage.dead_time import Span
+
+INPUT_WIDTH = 512
+INPUT_HEIGHT = 288
+FRAMES_PER_STEP = 8
+HEAT_THRESHOLD = 0.5
+FRAME_WIDTH = 1920
+FRAME_HEIGHT = 1080
+BACKGROUND_SEGMENT_SECONDS = 120.0
+BACKGROUND_SAMPLE_FPS = 0.5
+MAX_LINK_FRAMES_FRACTION = 1 / 3
+BYTES_PER_PIXEL = 3
+
+
+@dataclass(frozen=True)
+class BallSample:
+    time: float
+    x: float
+    y: float
+    detected: bool
+
+
+@dataclass(frozen=True)
+class RallySettings:
+    """Defaults were tuned on one hand-labelled indoor recording (1080p frame coordinates)."""
+
+    min_speed: float = 150.0
+    max_y: float = 450.0
+    smooth_seconds: float = 1.0
+    min_density: float = 0.1
+    max_gap_seconds: float = 2.0
+    min_length_seconds: float = 1.5
+    pre_roll_seconds: float = 1.0
+    post_roll_seconds: float = 0.0
+
+
+def _frames(video: Path, start: float, end: float, fps_filter: str = "") -> Iterator[np.ndarray]:
+    """Decode frames between start and end, resized to the network's input size, as RGB arrays."""
+    command = ["ffmpeg", "-loglevel", "error", "-ss", f"{start:.3f}", "-to", f"{end:.3f}", "-i", str(video),
+               "-vf", f"{fps_filter}scale={INPUT_WIDTH}:{INPUT_HEIGHT}:flags=bilinear",
+               "-f", "rawvideo", "-pix_fmt", "rgb24", "-"]
+    frame_bytes = INPUT_WIDTH * INPUT_HEIGHT * BYTES_PER_PIXEL
+    with subprocess.Popen(command, stdout=subprocess.PIPE) as process:
+        if process.stdout is None:
+            raise OSError("ffmpeg produced no output stream")
+        while len(buffer := process.stdout.read(frame_bytes)) == frame_bytes:
+            yield np.frombuffer(buffer, np.uint8).reshape(INPUT_HEIGHT, INPUT_WIDTH, BYTES_PER_PIXEL)
+
+
+def background_image(video: Path, start: float, end: float) -> np.ndarray:
+    """Median of sparse frames: the empty-court background TrackNet compares against."""
+    frames = list(_frames(video, start, end, fps_filter=f"fps={BACKGROUND_SAMPLE_FPS},"))
+    if not frames:
+        raise ValueError(f"No frames decoded between {start:.1f}s and {end:.1f}s")
+    return np.median(np.stack(frames), axis=0).astype(np.uint8)
+
+
+def load_tracknet(weights: Path, device: str):  # noqa: ANN201 - torch types are imported lazily
+    """Load TrackNet weights safely: weights_only refuses checkpoints that would run code."""
+    import torch
+
+    from vball_footage.tracknet_model import TrackNet
+
+    checkpoint = torch.load(weights, map_location="cpu", weights_only=True)
+    model = TrackNet(in_dim=(FRAMES_PER_STEP + 1) * BYTES_PER_PIXEL, out_dim=FRAMES_PER_STEP)
+    model.load_state_dict(checkpoint["model"])
+    return model.eval().to(device)
+
+
+def _locate(heatmap: np.ndarray) -> tuple[float, float] | None:
+    """Centre of the largest above-threshold blob, in full-frame pixels."""
+    mask = (heatmap > HEAT_THRESHOLD).astype(np.uint8)
+    count, _, stats, centroids = cv2.connectedComponentsWithStats(mask)
+    if count <= 1:
+        return None
+    largest = 1 + int(np.argmax(stats[1:, cv2.CC_STAT_AREA]))
+    x, y = centroids[largest]
+    return x * FRAME_WIDTH / INPUT_WIDTH, y * FRAME_HEIGHT / INPUT_HEIGHT
+
+
+def _heatmaps(model, device: str, background: np.ndarray, frames: list[np.ndarray]) -> np.ndarray:  # noqa: ANN001
+    import torch
+
+    padded = frames + [frames[-1]] * (FRAMES_PER_STEP - len(frames))
+    stack = np.stack([background, *padded])
+    tensor = torch.from_numpy(stack).permute(0, 3, 1, 2).float().div(255)
+    batch = tensor.reshape(1, (FRAMES_PER_STEP + 1) * BYTES_PER_PIXEL, INPUT_HEIGHT, INPUT_WIDTH).to(device)
+    with torch.no_grad():
+        return model(batch)[0].cpu().numpy()
+
+
+def _track_segment(model, device: str, video: Path, start: float, end: float, fps: float) -> list[BallSample]:  # noqa: ANN001
+    background = background_image(video, start, end)
+    samples: list[BallSample] = []
+    pending: list[np.ndarray] = []
+    for frame in _frames(video, start, end):
+        pending.append(frame)
+        if len(pending) == FRAMES_PER_STEP:
+            samples.extend(_samples_for(model, device, background, pending, start + len(samples) / fps, fps))
+            pending = []
+    if pending:
+        samples.extend(_samples_for(model, device, background, pending, start + len(samples) / fps, fps))
+    return samples
+
+
+def _samples_for(model, device: str, background: np.ndarray, frames: list[np.ndarray],  # noqa: ANN001
+                 first_time: float, fps: float) -> list[BallSample]:
+    heatmaps = _heatmaps(model, device, background, frames)
+    samples: list[BallSample] = []
+    for index in range(len(frames)):
+        position = _locate(heatmaps[index])
+        time = first_time + index / fps
+        if position is None:
+            samples.append(BallSample(time, -1.0, -1.0, detected=False))
+        else:
+            samples.append(BallSample(time, position[0], position[1], detected=True))
+    return samples
+
+
+def track_ball(video: Path, window: tuple[float, float], weights: Path, device: str) -> list[BallSample]:
+    """Track the ball over the window. Each segment gets its own background, so camera bumps recover."""
+    capture = cv2.VideoCapture(str(video))
+    fps = capture.get(cv2.CAP_PROP_FPS) or 30.0
+    capture.release()
+    model = load_tracknet(weights, device)
+    samples: list[BallSample] = []
+    segment_start = window[0]
+    while segment_start < window[1]:
+        segment_end = min(window[1], segment_start + BACKGROUND_SEGMENT_SECONDS)
+        samples.extend(_track_segment(model, device, video, segment_start, segment_end, fps))
+        segment_start = segment_end
+    return samples
+
+
+def write_ball_track(samples: list[BallSample], out_path: Path) -> None:
+    with out_path.open("w", newline="") as handle:
+        writer = csv.writer(handle)
+        writer.writerow(["time", "x", "y", "detected"])
+        for sample in samples:
+            writer.writerow([f"{sample.time:.3f}", f"{sample.x:.1f}", f"{sample.y:.1f}", int(sample.detected)])
+
+
+def read_ball_track(path: Path) -> list[BallSample]:
+    with path.open() as handle:
+        return [
+            BallSample(float(row["time"]), float(row["x"]), float(row["y"]), row["detected"] == "1")
+            for row in csv.DictReader(handle)
+        ]
+
+
+def _fast_high_ball(samples: list[BallSample], settings: RallySettings, fps: float) -> np.ndarray:
+    """True where the ball is high in the frame and moved fast since its previous detection."""
+    active = np.zeros(len(samples), dtype=bool)
+    previous: int | None = None
+    for index, sample in enumerate(samples):
+        if not sample.detected:
+            continue
+        if previous is not None and index - previous <= fps * MAX_LINK_FRAMES_FRACTION:
+            earlier = samples[previous]
+            speed = float(np.hypot(sample.x - earlier.x, sample.y - earlier.y)) * fps / (index - previous)
+            active[index] = speed >= settings.min_speed and sample.y <= settings.max_y
+        previous = index
+    return active
+
+
+def rally_spans(samples: list[BallSample], fps: float, settings: RallySettings | None = None) -> list[Span]:
+    """Turn a per-frame ball track into rally spans."""
+    rules = settings or RallySettings()
+    if not samples:
+        return []
+    active = _fast_high_ball(samples, rules, fps).astype(float)
+    window = max(1, int(fps * rules.smooth_seconds))
+    density = np.convolve(active, np.ones(window) / window, mode="same")
+    times = [sample.time for sample, dense in zip(samples, density, strict=True) if dense >= rules.min_density]
+    return _group_times(times, rules)
+
+
+def _group_times(times: list[float], rules: RallySettings) -> list[Span]:
+    groups: list[list[float]] = []
+    for time in times:
+        if groups and time - groups[-1][1] <= rules.max_gap_seconds:
+            groups[-1][1] = time
+        else:
+            groups.append([time, time])
+    return [
+        Span(start - rules.pre_roll_seconds, end + rules.post_roll_seconds)
+        for start, end in groups
+        if end - start >= rules.min_length_seconds
+    ]

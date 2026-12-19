@@ -9,6 +9,7 @@ import json
 import sys
 from pathlib import Path
 
+from vball_footage.ball import rally_spans, read_ball_track, track_ball, write_ball_track
 from vball_footage.dead_time import (
     Span,
     active_spans,
@@ -27,10 +28,17 @@ from vball_footage.review import (
     write_spans_csv,
     write_spans_json,
 )
-from vball_footage.tracking import run_tracking
+from vball_footage.tracking import run_tracking, select_device
 
 DEFAULT_PORT = 8765
 PROXY_FILE_NAME = "scrub_proxy.mp4"
+BALL_TRACK_FILE_NAME = "ball_track.csv"
+DEFAULT_BALL_WEIGHTS = Path("work/models/tracknet_best.pt")
+WEIGHTS_HELP = (
+    "Ball weights not found at {path}. Download tracknet_best.pt from "
+    "https://huggingface.co/deadfast/beach-volley-vision-models into work/models/, "
+    "or pass --cutter motion."
+)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -43,6 +51,10 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--track", action="store_true",
                         help="after processing, detect and track people on the play spans")
     parser.add_argument("--port", type=int, default=DEFAULT_PORT, help="port for the trim editor")
+    parser.add_argument("--cutter", choices=["ball", "motion"], default="ball",
+                        help="how to find rallies: ball tracking (default) or whole-frame motion")
+    parser.add_argument("--ball-weights", type=Path, default=DEFAULT_BALL_WEIGHTS,
+                        help="TrackNet weights file for the ball cutter")
     return parser
 
 
@@ -73,21 +85,37 @@ def _editor_files(video: Path, work_dir: Path) -> EditorFiles:
     )
 
 
-def _cut_play_spans(video: Path, work_dir: Path) -> tuple[list[Span], float]:
-    """Dead-time cutting limited to the saved trim. Returns the spans and the window end."""
-    duration = video_duration(video)
-    window = read_trim(_review_dir(work_dir) / TRIM_FILE_NAME) or (0.0, duration)
-    window_start, window_end = window
-    scores, sample_seconds = motion_scores(video, window_start, window_end)
-    spans = active_spans(scores, sample_seconds, offset_seconds=window_start)
-    padded = pad_spans(spans, window_end, floor_seconds=window_start)
-    return merge_overlapping(padded), duration
+def _trim_window(video: Path, work_dir: Path) -> tuple[float, float]:
+    return read_trim(_review_dir(work_dir) / TRIM_FILE_NAME) or (0.0, video_duration(video))
 
 
-def _process(video: Path, work_dir: Path) -> None:
+def _motion_spans(video: Path, window: tuple[float, float]) -> list[Span]:
+    """Whole-frame motion cutter. Weak on real footage; kept as a fallback when ball weights are missing."""
+    scores, sample_seconds = motion_scores(video, window[0], window[1])
+    spans = active_spans(scores, sample_seconds, offset_seconds=window[0])
+    return merge_overlapping(pad_spans(spans, window[1], floor_seconds=window[0]))
+
+
+def _ball_spans(video: Path, window: tuple[float, float], work_dir: Path, weights: Path) -> list[Span]:
+    if not weights.exists():
+        raise FileNotFoundError(WEIGHTS_HELP.format(path=weights))
+    track_path = _review_dir(work_dir) / BALL_TRACK_FILE_NAME
+    samples = track_ball(video, window, weights, select_device())
+    write_ball_track(samples, track_path)
+    fps = len(samples) / (window[1] - window[0]) if window[1] > window[0] else 0.0
+    spans = rally_spans(read_ball_track(track_path), fps)
+    return [Span(max(window[0], span.start), min(window[1], span.end)) for span in spans]
+
+
+def _process(video: Path, work_dir: Path, cutter: str, weights: Path) -> None:
     review_dir = _review_dir(work_dir)
     review_dir.mkdir(parents=True, exist_ok=True)
-    spans, duration = _cut_play_spans(video, work_dir)
+    window = _trim_window(video, work_dir)
+    duration = video_duration(video)
+    if cutter == "ball":
+        spans = _ball_spans(video, window, work_dir, weights)
+    else:
+        spans = _motion_spans(video, window)
     write_spans_csv(spans, review_dir / "spans.csv")
     write_spans_json(spans, duration, review_dir / "spans.json")
     render_kept_video(video, spans, review_dir / "kept_spans.mp4")
@@ -114,7 +142,7 @@ def main(argv: list[str] | None = None) -> int:
     source = resolve_source(args.source, args.work_dir)
     print(f"intake ok: {source}", flush=True)
     analysis = _analysis_video(source, args.work_dir)
-    _process(analysis, args.work_dir)
+    _process(analysis, args.work_dir, args.cutter, args.ball_weights)
     if args.track:
         _run_tracking(analysis, args.work_dir)
     if args.edit:

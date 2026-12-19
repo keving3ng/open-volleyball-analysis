@@ -2,11 +2,13 @@
 
 Open-source tool for analysing volleyball match video, for players, coaches and fans.
 
-Planned pipeline:
+Pipeline:
 
-1. **Intake**: a local video file or a URL (via yt-dlp).
-2. **Dead-time cutting**: remove time between rallies.
-3. **Player tracking**: detect and track players across the match. Fragments are grouped by appearance. A person is labelled once by hand and the label carries through the session. One person may have several outfits. There is no face or real-name recognition.
+1. **Intake**: a local video file or a URL (via yt-dlp, with audio).
+2. **Preprocess**: a 1080p H.264 copy that every later stage reads.
+3. **Trim**: set the start and end of the match in the local editor. Later stages only process the trimmed range.
+4. **Rally cutting**: find rallies by tracking the ball (TrackNet). A whole-frame motion cutter remains as a fallback.
+5. **Player tracking** (experimental): detect and track players. Fragments are grouped by appearance. A person is labelled once by hand and the label carries through the session. There is no face or real-name recognition.
 
 ## Hardware
 
@@ -14,17 +16,42 @@ Run it on one machine. A GPU is recommended (CUDA, or Apple MPS). It falls back 
 
 ## Status
 
-Scaffold only. Intake works. Cutting and tracking are not implemented yet.
+Early proof of concept, tested on one indoor recording. On 15 hand-labelled rallies, the ball cutter kept no dead time and covered about 96% of rally time. It caught 12 of 15 serves; very short rallies can be missed.
 
-## Install and run
+## Install
 
 ```bash
-uv sync --extra dev
+uv sync --extra dev --extra tracking
+```
+
+### Ball model weights
+
+The ball cutter needs TrackNet weights. The defaults are the beach-volleyball fine-tune published at
+https://huggingface.co/deadfast/beach-volley-vision-models (`tracknet_best.pt`, about 130 MB). Download
+it into `work/models/tracknet_best.pt`, or pass `--ball-weights PATH`. Weights are loaded with PyTorch's
+`weights_only` mode, so a checkpoint cannot run code. Without weights, use `--cutter motion`.
+
+## Run
+
+```bash
+# 1. Trim: opens the editor at http://127.0.0.1:8765. Set the match start and end, then Save.
+uv run open-volleyball path/to/match.mp4 --edit-only
+
+# 2. Process: rally cutting on the trimmed range. Add --track for player tracking.
 uv run open-volleyball path/to/match.mp4
 ```
 
-Downloaded footage goes in `work/`, which is git-ignored.
+Outputs go in `work/review/`: `spans.csv` and `spans.json` (rallies), `kept_spans.mp4` (rallies only),
+`ball_track.csv` (per-frame ball position). Footage and outputs in `work/` are git-ignored.
+
+### Scoring against hand labels
+
+Put rallies in `work/review/labels.csv` (`start_seconds,end_seconds,note`, original video clock) and use
+`vball_footage.evaluate.score_spans` to compare. Scoring ignores 1.5 s around each labelled boundary,
+because hand timestamps are rough.
 
 ## Licence
 
-MIT. See [LICENSE](LICENSE). The tracking stage will use a permissively licensed detector (Apache-2.0, such as RT-DETR or YOLOX). It will not use Ultralytics YOLO, which is AGPL-3.0.
+MIT. See [LICENSE](LICENSE). Third-party code and model notices are in
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Player detection uses torchvision (BSD). It does not use
+Ultralytics YOLO, which is AGPL-3.0.

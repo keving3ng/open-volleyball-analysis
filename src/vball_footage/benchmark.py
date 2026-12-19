@@ -25,6 +25,12 @@ from pathlib import Path
 
 from vball_footage.ball import RallySettings, read_ball_track
 from vball_footage.dead_time import Span
+from vball_footage.leave_one_out import (
+    candidate_settings,
+    held_out_rows,
+    parse_grid,
+    verdict,
+)
 from vball_footage.pipeline import Factor, all_factors, cut_rallies, enabled_factors
 from vball_footage.rally_report import RallyReport, compare, read_ground_truth
 
@@ -128,6 +134,10 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("manifest", type=Path, help="JSON file listing labelled videos")
     parser.add_argument("--min-density", type=float, help="override RallySettings.min_density")
     parser.add_argument("--max-y", type=float, help="override RallySettings.max_y")
+    parser.add_argument("--leave-one-out", action="store_true",
+                        help="tune the --grid settings on all videos but one and score on that one, for each video")
+    parser.add_argument("--grid", action="append", default=[], metavar="SETTING=V1,V2",
+                        help="rally setting values to try with --leave-one-out, e.g. min_density=0.1,0.15,0.2")
     parser.add_argument("--ablate", action="store_true",
                         help="score every factor with and without it and print a scorecard")
     return parser
@@ -188,9 +198,37 @@ def _print_scores(manifest: Path, settings: RallySettings) -> None:
         print(f"== total: {fixes} fixes needed over {clips} clips")
 
 
+def fixes_by_video(manifest: Path, settings: RallySettings, factors: list[Factor]) -> dict[str, int]:
+    """Fixes needed per video, for every video with full ground truth."""
+    fixes = {}
+    for entry in json.loads(manifest.read_text())["videos"]:
+        if "ground_truth" not in entry:
+            continue
+        window = (float(entry["window"][0]), float(entry["window"][1]))
+        predicted = predicted_spans(manifest.parent / entry["ball_track"], window, settings, factors)
+        fixes[entry["name"]] = compare(predicted, read_ground_truth(manifest.parent / entry["ground_truth"]), window).fixes_needed
+    return fixes
+
+
+def _print_leave_one_out(manifest: Path, grid_specs: list[str], default: RallySettings) -> None:
+    candidates = candidate_settings(parse_grid(grid_specs), default)
+    factors = enabled_factors({})
+    by_settings = {settings: fixes_by_video(manifest, settings, factors) for settings in candidates}
+    videos = list(by_settings[default])
+    fixes = {video: {settings: by_settings[settings][video] for settings in candidates} for video in videos}
+    rows = held_out_rows(fixes, candidates, default)
+    print(f"{len(candidates)} settings tried on {len(videos)} videos with full ground truth")
+    for row in rows:
+        print(row.summary(default))
+    print(verdict(rows))
+
+
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     settings = settings_from(args)
+    if args.leave_one_out:
+        _print_leave_one_out(args.manifest, args.grid, settings)
+        return 0
     if not args.ablate:
         _print_scores(args.manifest, settings)
         return 0

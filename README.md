@@ -116,6 +116,13 @@ merged or split rallies, false clips), plus play and dead time kept in spot-chec
 that has been fixed in the editor is ground truth: copy its `spans.json` and list it in the manifest.
 `--min-density` and `--max-y` try other rule settings without re-tracking.
 
+To check that a setting change generalises, tune it on every labelled video but one and score it on that
+one, for each video in turn. A change is worth shipping only if no video gets worse:
+
+```bash
+open-volleyball-score work/benchmark.json --leave-one-out --grid min_density=0.1,0.15,0.2 --grid min_length_seconds=1,2
+```
+
 ### Steps and factors
 
 Processing runs as named steps (`track_ball`, `cut_rallies`, `render_kept`, and `track_players` with

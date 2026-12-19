@@ -109,7 +109,8 @@ def _ball_spans(video: Path, window: tuple[float, float], work_dir: Path, weight
     write_ball_track(samples, track_path)
     fps = len(samples) / (window[1] - window[0]) if window[1] > window[0] else 0.0
     spans = rally_spans(read_ball_track(track_path), fps)
-    return [Span(max(window[0], span.start), min(window[1], span.end)) for span in spans]
+    clamped = [Span(max(window[0], span.start), min(window[1], span.end)) for span in spans]
+    return merge_overlapping(clamped)
 
 
 def _process(video: Path, work_dir: Path, cutter: str, weights: Path) -> None:

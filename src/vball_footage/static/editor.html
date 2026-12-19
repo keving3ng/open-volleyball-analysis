@@ -17,6 +17,8 @@
   button:hover { background: #3a3e45; }
   #status { color: #9aa0a6; }
   .sep { color: #555; }
+  #snackbar { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); background: #e8e8e8; color: #15171a; padding: 10px 18px; border-radius: 6px; opacity: 0; transition: opacity 0.2s; pointer-events: none; }
+  #snackbar.visible { opacity: 1; }
   .hint { color: #9aa0a6; font-size: 13px; }
   .row { display: flex; }
   .legend span { display: inline-block; width: 12px; height: 12px; vertical-align: middle; margin-right: 4px; }
@@ -45,14 +47,14 @@
   <button id="pickStart">Start</button>
   <button id="pickEnd">End</button>
   <span class="sep">|</span>
-  <button id="stepBack">&#9664; frame</button>
-  <button id="stepForward">frame &#9654;</button>
+  <button id="stepBack">&#9664; 1 s</button>
+  <button id="stepForward">1 s &#9654;</button>
   <button id="setActive">Set</button>
   <span class="sep">|</span>
   <button id="save">Save</button>
   <button id="back">Back</button>
   <span>Active: <strong id="activeText">start</strong></span>
-  <span class="hint">Keys: &larr; &rarr; frame, Shift+&larr;/&rarr; 1 s, S set, Space play</span>
+  <span class="hint">Keys: &larr; &rarr; 1 s, Shift+&larr;/&rarr; 1 frame, S set, Space play</span>
 </div>
 <div class="row legend">
   <span style="background:#2f9e6b"></span> kept (between trim handles)
@@ -80,6 +82,15 @@
   const SECOND = 1;
 
   function setStatus(text) { statusLine.textContent = text; }
+
+  let snackbarTimer = null;
+  function showSnackbar(text) {
+    const bar = document.getElementById("snackbar");
+    bar.textContent = text;
+    bar.classList.add("visible");
+    clearTimeout(snackbarTimer);
+    snackbarTimer = setTimeout(() => bar.classList.remove("visible"), 2000);
+  }
 
   function pct(seconds) {
     return ((seconds - view.start) / (view.end - view.start)) * 100;
@@ -192,12 +203,14 @@
       trim.end = Math.max(video.currentTime, trim.start + MIN_TRIM_GAP);
       showEndZoom();
     }
+    showSnackbar(`${activeTrim === "start" ? "Trim start" : "Trim end"} set to ${video.currentTime.toFixed(1)}s`);
   }
 
   function setActive(which) {
     activeTrim = which;
     document.getElementById("activeText").textContent = which;
     if (which === "start") showStartZoom(); else showEndZoom();
+    requestSeek(which === "start" ? trim.start : trim.end);
   }
 
   function showPanel(trimMode) {
@@ -205,7 +218,7 @@
     document.getElementById("mainPanel").style.display = trimMode ? "none" : "flex";
   }
 
-  function stepFrames(seconds) {
+  function stepBy(seconds) {
     requestSeek(Math.min(duration, Math.max(0, video.currentTime + seconds)));
   }
 
@@ -217,13 +230,13 @@
   document.getElementById("pickStart").addEventListener("click", () => setActive("start"));
   document.getElementById("pickEnd").addEventListener("click", () => setActive("end"));
   document.getElementById("setActive").addEventListener("click", setActiveToPlayhead);
-  document.getElementById("stepBack").addEventListener("click", () => stepFrames(-FRAME_SECONDS));
-  document.getElementById("stepForward").addEventListener("click", () => stepFrames(FRAME_SECONDS));
+  document.getElementById("stepBack").addEventListener("click", () => stepBy(-SECOND));
+  document.getElementById("stepForward").addEventListener("click", () => stepBy(SECOND));
 
   document.addEventListener("keydown", (event) => {
     if (document.getElementById("trimPanel").style.display === "none") return;
-    if (event.key === "ArrowLeft") stepFrames(-(event.shiftKey ? SECOND : FRAME_SECONDS));
-    else if (event.key === "ArrowRight") stepFrames(event.shiftKey ? SECOND : FRAME_SECONDS);
+    if (event.key === "ArrowLeft") stepBy(-(event.shiftKey ? FRAME_SECONDS : SECOND));
+    else if (event.key === "ArrowRight") stepBy(event.shiftKey ? FRAME_SECONDS : SECOND);
     else if (event.key === "s" || event.key === "S") setActiveToPlayhead();
     else if (event.key === " ") { if (video.paused) video.play(); else video.pause(); }
     else return;
@@ -241,7 +254,9 @@
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ duration: duration, trim_start: trim.start, trim_end: trim.end, spans: autoSpans }),
     });
-    setStatus(response.ok ? "Saved trim to spans_edited.json." : "Save failed.");
+    const message = response.ok ? "Saved trim." : "Save failed.";
+    setStatus(message);
+    showSnackbar(message);
   });
 
   video.addEventListener("timeupdate", () => {
@@ -263,5 +278,6 @@
   }
   load();
 </script>
+<div id="snackbar"></div>
 </body>
 </html>

@@ -9,6 +9,7 @@ from pathlib import Path
 STATIC_DIR = Path(__file__).parent / "static"
 CHUNK_BYTES = 1024 * 1024
 RANGE_PATTERN = re.compile(r"bytes=(\d*)-(\d*)")
+MAX_BODY_BYTES = 1024 * 1024
 
 
 @dataclass(frozen=True)
@@ -18,9 +19,15 @@ class EditorFiles:
     edited_json: Path
 
 
-def make_handler(files: EditorFiles) -> type[BaseHTTPRequestHandler]:
+def make_handler(files: EditorFiles, port: int) -> type[BaseHTTPRequestHandler]:
+    allowed_hosts = {f"127.0.0.1:{port}", f"localhost:{port}"}
+    allowed_origins = {f"http://127.0.0.1:{port}", f"http://localhost:{port}"}
+
     class EditorHandler(BaseHTTPRequestHandler):
         def do_GET(self) -> None:  # noqa: N802 - http.server naming
+            if not self._host_allowed():
+                self.send_error(403)
+                return
             if self.path == "/":
                 self._send_bytes((STATIC_DIR / "editor.html").read_bytes(), "text/html; charset=utf-8")
             elif self.path == "/api/spans":
@@ -31,13 +38,35 @@ def make_handler(files: EditorFiles) -> type[BaseHTTPRequestHandler]:
                 self.send_error(404)
 
         def do_PUT(self) -> None:  # noqa: N802 - http.server naming
+            if not self._host_allowed() or not self._origin_allowed():
+                self.send_error(403)
+                return
             if self.path != "/api/spans":
                 self.send_error(404)
                 return
-            body = self.rfile.read(int(self.headers["Content-Length"]))
-            payload = json.loads(body)
+            payload = self._read_payload()
+            if payload is None:
+                self.send_error(400)
+                return
             files.edited_json.write_text(json.dumps(payload, indent=2) + "\n")
             self._send_bytes(b'{"saved": true}', "application/json")
+
+        def _read_payload(self) -> dict[str, object] | None:
+            length = int(self.headers.get("Content-Length", "0"))
+            if length <= 0 or length > MAX_BODY_BYTES:
+                return None
+            try:
+                payload = json.loads(self.rfile.read(length))
+            except json.JSONDecodeError:
+                return None
+            return payload if _valid_payload(payload) else None
+
+        def _host_allowed(self) -> bool:
+            return self.headers.get("Host") in allowed_hosts
+
+        def _origin_allowed(self) -> bool:
+            origin = self.headers.get("Origin")
+            return origin is None or origin in allowed_origins
 
         def _send_bytes(self, data: bytes, content_type: str) -> None:
             self.send_response(200)
@@ -72,6 +101,24 @@ def make_handler(files: EditorFiles) -> type[BaseHTTPRequestHandler]:
     return EditorHandler
 
 
+def _valid_payload(payload: object) -> bool:
+    """Accept only {"duration": number, "spans": [{"start": number, "end": number}, ...]}."""
+    if not isinstance(payload, dict) or not _is_number(payload.get("duration")):
+        return False
+    spans = payload.get("spans")
+    if not isinstance(spans, list):
+        return False
+    return all(_valid_span(span) for span in spans)
+
+
+def _valid_span(span: object) -> bool:
+    return isinstance(span, dict) and _is_number(span.get("start")) and _is_number(span.get("end"))
+
+
+def _is_number(value: object) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
 def _byte_range(match: re.Match[str] | None, size: int) -> tuple[int, int]:
     if match is None:
         return 0, size - 1
@@ -92,6 +139,6 @@ def _read_spans(files: EditorFiles) -> str:
 
 
 def serve(files: EditorFiles, port: int) -> None:
-    server = ThreadingHTTPServer(("127.0.0.1", port), make_handler(files))
+    server = ThreadingHTTPServer(("127.0.0.1", port), make_handler(files, port))
     print(f"Editor at http://127.0.0.1:{port}  (Ctrl-C to stop)", flush=True)
     server.serve_forever()

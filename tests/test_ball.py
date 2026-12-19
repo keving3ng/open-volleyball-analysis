@@ -19,7 +19,7 @@ def test_fast_high_ball_makes_one_rally_with_pre_roll() -> None:
     spans = rally_spans(samples, FPS, RallySettings())
     assert len(spans) == 1
     assert spans[0].start == pytest.approx(3.0, abs=0.6)
-    assert spans[0].end == pytest.approx(10.0, abs=0.6)
+    assert spans[0].end == pytest.approx(12.0, abs=0.6)
 
 
 @pytest.mark.parametrize(

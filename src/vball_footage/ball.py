@@ -46,7 +46,7 @@ class RallySettings:
     max_gap_seconds: float = 2.0
     min_length_seconds: float = 1.0
     pre_roll_seconds: float = 2.0
-    post_roll_seconds: float = 1.0
+    post_roll_seconds: float = 3.0
 
 
 def _frames(video: Path, start: float, end: float, fps_filter: str = "") -> Iterator[np.ndarray]:

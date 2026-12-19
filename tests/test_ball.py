@@ -1,6 +1,6 @@
 import pytest
 
-from vball_footage.ball import BallSample, RallySettings, rally_spans
+from vball_footage.ball import BallSample, RallySettings, background_segments, rally_spans
 
 FPS = 30.0
 
@@ -37,3 +37,15 @@ def test_ignored_ball_movement(y: float, pixels_per_frame: float) -> None:
 def test_short_gap_is_bridged() -> None:
     samples = _flight(0.0, 2.0, 200.0, 10.0) + _empty(2.0, 1.0) + _flight(3.0, 2.0, 200.0, 10.0)
     assert len(rally_spans(samples, FPS, RallySettings())) == 1
+
+
+@pytest.mark.parametrize(
+    ("window", "expected"),
+    [
+        pytest.param((0.0, 250.0), [(0.0, 120.0), (120.0, 240.0), (240.0, 250.0)], id="ten second tail kept"),
+        pytest.param((0.0, 240.033), [(0.0, 120.0), (120.0, 240.033)], id="sliver joins previous (regression: empty decode)"),
+        pytest.param((5.0, 8.0), [(5.0, 8.0)], id="short window"),
+    ],
+)
+def test_background_segments(window: tuple[float, float], expected: list[tuple[float, float]]) -> None:
+    assert background_segments(window) == expected

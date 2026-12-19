@@ -23,6 +23,7 @@ FRAME_WIDTH = 1920
 FRAME_HEIGHT = 1080
 BACKGROUND_SEGMENT_SECONDS = 120.0
 BACKGROUND_SAMPLE_FPS = 0.5
+MIN_SEGMENT_SECONDS = 10.0
 MAX_LINK_FRAMES_FRACTION = 1 / 3
 BYTES_PER_PIXEL = 3
 
@@ -139,12 +140,25 @@ def track_ball(video: Path, window: tuple[float, float], weights: Path, device: 
     capture.release()
     model = load_tracknet(weights, device)
     samples: list[BallSample] = []
-    segment_start = window[0]
-    while segment_start < window[1]:
-        segment_end = min(window[1], segment_start + BACKGROUND_SEGMENT_SECONDS)
+    for segment_start, segment_end in background_segments(window):
         samples.extend(_track_segment(model, device, video, segment_start, segment_end, fps))
-        segment_start = segment_end
     return samples
+
+
+def background_segments(window: tuple[float, float]) -> list[tuple[float, float]]:
+    """Split the window into stretches that each get their own background image.
+
+    A short leftover at the end joins the previous stretch: too few frames for a background median.
+    """
+    segments: list[tuple[float, float]] = []
+    start = window[0]
+    while start < window[1]:
+        end = min(window[1], start + BACKGROUND_SEGMENT_SECONDS)
+        if window[1] - end < MIN_SEGMENT_SECONDS:
+            end = window[1]
+        segments.append((start, end))
+        start = end
+    return segments
 
 
 def write_ball_track(samples: list[BallSample], out_path: Path) -> None:

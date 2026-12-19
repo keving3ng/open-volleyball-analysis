@@ -250,15 +250,24 @@
     if (event.key === "ArrowLeft") stepBy(-(event.shiftKey ? FRAME_SECONDS : SECOND));
     else if (event.key === "ArrowRight") stepBy(event.shiftKey ? FRAME_SECONDS : SECOND);
     else if (event.key === "s" || event.key === "S") setActiveToPlayhead();
-    else if (event.key === " ") { if (video.paused) video.play(); else video.pause(); }
+    else if (event.key === " ") togglePlay();
     else return;
     event.preventDefault();
   });
 
   document.getElementById("fullView").addEventListener("click", () => setView(0, duration));
-  document.getElementById("play").addEventListener("click", () => {
-    if (video.paused) video.play(); else video.pause();
-  });
+  // Playback stays inside the trimmed range: start from the trim start if before it, stop at the trim end.
+  function togglePlay() {
+    if (!video.paused) {
+      video.pause();
+      return;
+    }
+    if (video.currentTime < trim.start || video.currentTime >= trim.end) {
+      requestSeek(trim.start);
+    }
+    video.play();
+  }
+  document.getElementById("play").addEventListener("click", togglePlay);
 
   document.getElementById("save").addEventListener("click", async () => {
     const response = await fetch("/api/spans", {
@@ -272,6 +281,7 @@
   });
 
   video.addEventListener("timeupdate", () => {
+    if (!video.paused && video.currentTime >= trim.end) video.pause();
     document.getElementById("now").textContent = video.currentTime.toFixed(1);
     if (duration > 0) playhead.style.left = clampPct(pct(video.currentTime)) + "%";
   });

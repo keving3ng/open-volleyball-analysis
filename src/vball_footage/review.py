@@ -58,3 +58,19 @@ def render_scrub_proxy(video: Path, out_path: Path) -> None:
                "-g", str(SCRUB_KEYFRAME_SECONDS * 30), "-keyint_min", "30",
                "-movflags", "+faststart", str(out_path)]
     subprocess.run(command, check=True)
+
+
+TRIM_FILE_NAME = "trim.json"
+
+
+def write_trim_json(duration: float, trim_start: float, trim_end: float, out_path: Path) -> None:
+    payload = {"duration": duration, "trim_start": trim_start, "trim_end": trim_end}
+    out_path.write_text(json.dumps(payload, indent=2) + "\n")
+
+
+def read_trim(path: Path) -> tuple[float, float] | None:
+    """Return the saved (start, end) trim in seconds, or None when no trim has been saved."""
+    if not path.exists():
+        return None
+    payload = json.loads(path.read_text())
+    return float(payload["trim_start"]), float(payload["trim_end"])

@@ -7,7 +7,7 @@
   body { font-family: system-ui, sans-serif; margin: 16px; background: #15171a; color: #e8e8e8; }
   video { width: 100%; max-height: 60vh; background: #000; }
   .timeline { position: relative; height: 56px; margin: 16px 0 8px; background: #3a3d42; border-radius: 4px; user-select: none; cursor: pointer; }
-  .dimmed { position: absolute; top: 0; bottom: 0; background: #1f2124; }
+  .dimmed { position: absolute; top: 0; bottom: 0; background: #1f2124; color: #9aa0a6; font-size: 13px; overflow: hidden; white-space: nowrap; display: flex; align-items: center; justify-content: center; padding: 0 6px; box-sizing: border-box; }
   .kept { position: absolute; top: 0; bottom: 0; background: #2f9e6b; }
   .auto { position: absolute; top: 18px; bottom: 18px; background: #56c98e; opacity: 0.7; pointer-events: none; }
   .handle { position: absolute; top: -6px; bottom: -6px; width: 12px; margin-left: -6px; background: #fff; border-radius: 3px; cursor: ew-resize; }
@@ -148,11 +148,19 @@
     element.style.width = Math.max(0, right - left) + "%";
   }
 
+  function formatMinutesSeconds(seconds) {
+    return `${Math.floor(seconds / 60)}m${Math.round(seconds % 60)}s`;
+  }
+
   function render() {
     timeline.querySelectorAll(".auto").forEach((element) => element.remove());
-    placeBand(document.getElementById("dimLeft"), view.start, trim.start);
+    const dimLeft = document.getElementById("dimLeft");
+    const dimRight = document.getElementById("dimRight");
+    placeBand(dimLeft, view.start, trim.start);
     placeBand(document.getElementById("kept"), trim.start, trim.end);
-    placeBand(document.getElementById("dimRight"), trim.end, view.end);
+    placeBand(dimRight, trim.end, view.end);
+    dimLeft.textContent = trim.start >= 1 ? `trimmed first ${Math.round(trim.start)}s` : "";
+    dimRight.textContent = duration - trim.end >= 1 ? `trimmed last ${formatMinutesSeconds(duration - trim.end)}` : "";
     for (const which of ["start", "end"]) {
       const at = which === "start" ? trim.start : trim.end;
       const inView = at >= view.start && at <= view.end;

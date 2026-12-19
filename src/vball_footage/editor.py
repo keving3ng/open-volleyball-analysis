@@ -6,6 +6,8 @@ from dataclasses import dataclass
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+from vball_footage.review import read_trim, write_trim_json
+
 STATIC_DIR = Path(__file__).parent / "static"
 CHUNK_BYTES = 1024 * 1024
 RANGE_PATTERN = re.compile(r"bytes=(\d*)-(\d*)")
@@ -16,8 +18,9 @@ MAX_BODY_BYTES = 1024 * 1024
 class EditorFiles:
     video: Path
     proxy: Path
+    duration: float
     spans_json: Path
-    edited_json: Path
+    trim_json: Path
 
 
 def make_handler(files: EditorFiles, port: int) -> type[BaseHTTPRequestHandler]:
@@ -32,7 +35,7 @@ def make_handler(files: EditorFiles, port: int) -> type[BaseHTTPRequestHandler]:
             if self.path == "/":
                 self._send_bytes((STATIC_DIR / "editor.html").read_bytes(), "text/html; charset=utf-8")
             elif self.path == "/api/spans":
-                self._send_bytes(_read_spans(files).encode(), "application/json")
+                self._send_bytes(_read_state(files).encode(), "application/json")
             elif self.path == "/video":
                 self._send_video(files.video)
             elif self.path == "/proxy":
@@ -51,7 +54,8 @@ def make_handler(files: EditorFiles, port: int) -> type[BaseHTTPRequestHandler]:
             if payload is None:
                 self.send_error(400)
                 return
-            files.edited_json.write_text(json.dumps(payload, indent=2) + "\n")
+            write_trim_json(float(payload["duration"]), float(payload["trim_start"]),
+                            float(payload["trim_end"]), files.trim_json)
             self._send_bytes(b'{"saved": true}', "application/json")
 
         def _read_payload(self) -> dict[str, object] | None:
@@ -136,11 +140,16 @@ def _byte_range(match: re.Match[str] | None, size: int) -> tuple[int, int]:
     return start, min(end, size - 1)
 
 
-def _read_spans(files: EditorFiles) -> str:
-    """Prefer hand-edited spans when they exist, otherwise the cutter's output."""
-    if files.edited_json.exists():
-        return files.edited_json.read_text()
-    return files.spans_json.read_text()
+def _read_state(files: EditorFiles) -> str:
+    """Editor state: the source duration, the saved trim (or the full length), and any cutter spans."""
+    trim = read_trim(files.trim_json) or (0.0, files.duration)
+    spans = json.loads(files.spans_json.read_text())["spans"] if files.spans_json.exists() else []
+    return json.dumps({
+        "duration": files.duration,
+        "trim_start": trim[0],
+        "trim_end": trim[1],
+        "spans": spans,
+    })
 
 
 def serve(files: EditorFiles, port: int) -> None:

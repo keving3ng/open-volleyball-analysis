@@ -25,8 +25,22 @@ class Span:
     end: float
 
 
-def motion_scores(video: Path) -> tuple[list[float], float]:
-    """Return one motion score per sampled frame and the sample interval in seconds."""
+def video_duration(video: Path) -> float:
+    """Length of the video in seconds, from its frame count and frame rate."""
+    capture = cv2.VideoCapture(str(video))
+    if not capture.isOpened():
+        raise OSError(f"Cannot open video {video}")
+    fps = capture.get(cv2.CAP_PROP_FPS) or 30.0
+    frames = capture.get(cv2.CAP_PROP_FRAME_COUNT)
+    capture.release()
+    return frames / fps
+
+
+def motion_scores(video: Path, window_start: float = 0.0, window_end: float | None = None) -> tuple[list[float], float]:
+    """Return one motion score per sampled frame inside the time window, and the sample interval in seconds.
+
+    Sample times are taken from absolute frame indices, so scores line up with the source timeline.
+    """
     capture = cv2.VideoCapture(str(video))
     if not capture.isOpened():
         raise OSError(f"Cannot open video {video}")
@@ -39,10 +53,14 @@ def motion_scores(video: Path) -> tuple[list[float], float]:
         ok, frame = capture.read()
         if not ok:
             break
-        if index % step == 0:
-            scores.append(_motion_against(previous, frame))
-            previous = _prepare(frame)
+        time = index / native_fps
         index += 1
+        if window_end is not None and time > window_end:
+            break
+        if time < window_start or (index - 1) % step != 0:
+            continue
+        scores.append(_motion_against(previous, frame))
+        previous = _prepare(frame)
     capture.release()
     return scores, step / native_fps
 
@@ -60,23 +78,23 @@ def _motion_against(previous: np.ndarray | None, frame: np.ndarray) -> float:
     return float(np.mean(cv2.absdiff(previous, current)))
 
 
-def active_spans(scores: list[float], sample_seconds: float) -> list[Span]:
-    """Turn per-sample motion scores into merged spans of play."""
+def active_spans(scores: list[float], sample_seconds: float, offset_seconds: float = 0.0) -> list[Span]:
+    """Turn per-sample motion scores into merged spans of play, starting at offset_seconds."""
     spans: list[Span] = []
     run_start: int | None = None
     for index, score in enumerate(scores + [0.0]):
         if score >= MOTION_THRESHOLD and run_start is None:
             run_start = index
         elif score < MOTION_THRESHOLD and run_start is not None:
-            spans.append(Span(run_start * sample_seconds, index * sample_seconds))
+            spans.append(Span(offset_seconds + run_start * sample_seconds, offset_seconds + index * sample_seconds))
             run_start = None
     return _drop_short(_merge_close(spans))
 
 
-def pad_spans(spans: list[Span], total_seconds: float) -> list[Span]:
-    """Extend each span backwards to catch the serve and forwards to finish the rally."""
+def pad_spans(spans: list[Span], total_seconds: float, floor_seconds: float = 0.0) -> list[Span]:
+    """Extend each span backwards to catch the serve and forwards to finish the rally, within [floor, total]."""
     return [
-        Span(max(0.0, span.start - PRE_ROLL_SECONDS), min(total_seconds, span.end + POST_ROLL_SECONDS))
+        Span(max(floor_seconds, span.start - PRE_ROLL_SECONDS), min(total_seconds, span.end + POST_ROLL_SECONDS))
         for span in spans
     ]
 

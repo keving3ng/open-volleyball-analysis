@@ -9,8 +9,8 @@
   .player { position: relative; cursor: pointer; }
   /* Court mode shrinks the video inside a larger dark stage, so corners off the edge of the video can be
      seen and dragged. */
-  .player.courtMode { height: 92vh; background: #0b0c0e; overflow: hidden; cursor: default; }
-  .player.courtMode video { width: 56%; max-height: none; margin: 6vh auto 0; }
+  .player.courtMode { background: #0b0c0e; overflow: hidden; cursor: default; }
+  .player.courtMode video { position: absolute; max-height: none; }
   .playersLayer { position: absolute; overflow: visible; pointer-events: none; }
   .playersLayer rect { pointer-events: all; cursor: pointer; }
   .rosterRow { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; width: 100%; }
@@ -1205,6 +1205,9 @@
   const POST_GUESS_HEIGHT = 216;
   const HANDLE_SCREEN_RADIUS = 9;
   const STAGE_MARGIN = 12;
+  const VIEW_PAD = 0.12;  // room around the video and handles, in frame widths
+  const VIEW_EDGE = 0.06;  // a dragged handle this close to the stage edge grows the stage
+  const STAGE_MAX_HEIGHT = 0.88;  // of the window
   let courtFrameShown = false;
   const courtBar = document.getElementById("courtBar");
   const SVG_NS = "http://www.w3.org/2000/svg";
@@ -1235,6 +1238,55 @@
     const element = document.createElementNS(SVG_NS, tag);
     for (const [name, value] of Object.entries(attributes)) element.setAttribute(name, value);
     return element;
+  }
+
+  // The part of the frame plane shown in court mode, in frame pixels: the video plus every handle, with room
+  // around them. It only grows while dragging, so the picture doesn't jump under the pointer.
+  let courtView = null;
+
+  function courtPoints() {
+    return courtMap ? [...courtMap.corners, ...courtMap.net, ...courtMap.posts] : [];
+  }
+
+  function viewAround(points) {
+    const pad = VIEW_PAD * FRAME_W;
+    const xs = [0, FRAME_W, ...points.map((point) => point[0])];
+    const ys = [0, FRAME_H, ...points.map((point) => point[1])];
+    return { minX: Math.min(...xs) - pad, maxX: Math.max(...xs) + pad, minY: Math.min(...ys) - pad, maxY: Math.max(...ys) + pad };
+  }
+
+  function fitCourtView() {
+    courtView = viewAround(courtPoints());
+    layoutCourtStage();
+  }
+
+  function growCourtView(point) {
+    const edge = VIEW_EDGE * FRAME_W;
+    const nearEdge = point[0] - courtView.minX < edge || courtView.maxX - point[0] < edge
+      || point[1] - courtView.minY < edge || courtView.maxY - point[1] < edge;
+    if (!nearEdge) return;
+    const grown = viewAround([point]);
+    courtView = { minX: Math.min(courtView.minX, grown.minX), maxX: Math.max(courtView.maxX, grown.maxX),
+                  minY: Math.min(courtView.minY, grown.minY), maxY: Math.max(courtView.maxY, grown.maxY) };
+    layoutCourtStage();
+  }
+
+  function layoutCourtStage() {
+    // Scale the view to the player's width, capped by the window's height, and put the video in its place.
+    const viewWidth = courtView.maxX - courtView.minX, viewHeight = courtView.maxY - courtView.minY;
+    const available = player.clientWidth;
+    const scale = Math.min(available / viewWidth, (window.innerHeight * STAGE_MAX_HEIGHT) / viewHeight);
+    player.style.height = `${viewHeight * scale}px`;
+    video.style.left = `${(available - viewWidth * scale) / 2 - courtView.minX * scale}px`;
+    video.style.top = `${-courtView.minY * scale}px`;
+    video.style.width = `${FRAME_W * scale}px`;
+    video.style.height = `${FRAME_H * scale}px`;
+    placeCourtLayer();
+  }
+
+  function clearCourtStage() {
+    for (const property of ["height"]) player.style[property] = "";
+    for (const property of ["left", "top", "width", "height"]) video.style[property] = "";
   }
 
   function placeCourtLayer() {
@@ -1282,7 +1334,7 @@
       event.preventDefault();
       event.stopPropagation();
       const move = (moveEvent) => {
-        // Keep the handle on the dark stage, where it can still be grabbed.
+        // Keep the handle on the dark stage, where it can still be grabbed; the stage grows as it nears an edge.
         const stage = player.getBoundingClientRect();
         const clientX = Math.min(stage.right - STAGE_MARGIN, Math.max(stage.left + STAGE_MARGIN, moveEvent.clientX));
         const clientY = Math.min(stage.bottom - STAGE_MARGIN, Math.max(stage.top + STAGE_MARGIN, moveEvent.clientY));
@@ -1293,6 +1345,7 @@
         place([Math.round(x * 10) / 10, Math.round(y * 10) / 10]);
         courtSaved = false;
         showCourtNote();
+        growCourtView([x, y]);
         drawCourt();
       };
       const stop = () => {
@@ -1319,11 +1372,16 @@
     return value === "" ? null : Number(value);
   }
 
+  function editableCourt(saved) {
+    // A copy to drag around; maps saved before post feet existed get feet just below the post tops.
+    const posts = saved.posts || saved.net.map(([x, y]) => [x, y + POST_GUESS_HEIGHT]);
+    return { ...saved, corners: saved.corners.map((p) => [...p]), net: saved.net.map((p) => [...p]), posts: posts.map((p) => [...p]) };
+  }
+
   async function loadCourt() {
     const state = await (await fetch("/api/court")).json();
     const first = state.maps[0];
-    const posts = first.posts || first.net.map(([x, y]) => [x, y + POST_GUESS_HEIGHT]);
-    courtMap = { ...first, corners: first.corners.map((p) => [...p]), net: first.net.map((p) => [...p]), posts: posts.map((p) => [...p]) };
+    courtMap = editableCourt(first);
     courtSaved = state.saved;
     document.getElementById("courtLength").value = first.length_m ?? "";
     document.getElementById("courtWidth").value = first.width_m ?? "";
@@ -1351,12 +1409,14 @@
     courtLayer.hidden = !courtShown;
     courtBar.hidden = !courtShown;
     player.classList.toggle("courtMode", courtShown);
+    if (!courtShown) clearCourtStage();
     document.getElementById("courtToggle").classList.toggle("on", courtShown);
     if (playersShown) placeLayer(playersLayer);
     if (!courtShown) return;
     player.scrollIntoView({ block: "start" });
     placeCourtLayer();
     if (!courtMap) await loadCourt();
+    fitCourtView();
     if (!courtFrameShown) await showClearFrame();
   }
 
@@ -1383,13 +1443,13 @@
   document.getElementById("courtGuess").addEventListener("click", async () => {
     // A fresh guess ignores the saved court until the person saves again.
     const state = await (await fetch("/api/court?guess=1")).json();
-    const first = state.maps[0];
-    courtMap = { ...first, corners: first.corners.map((p) => [...p]), net: first.net.map((p) => [...p]) };
+    courtMap = editableCourt(state.maps[0]);
     courtSaved = false;
     showCourtNote();
+    fitCourtView();
     drawCourt();
   });
-  window.addEventListener("resize", () => { if (courtShown) placeCourtLayer(); });
+  window.addEventListener("resize", () => { if (courtShown && courtView) layoutCourtStage(); });
   video.addEventListener("loadedmetadata", () => { if (courtShown) placeCourtLayer(); });
 
 

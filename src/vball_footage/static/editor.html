@@ -20,6 +20,10 @@
   .rosterBar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 8px 0; padding: 8px 12px; background: #23262b; border-radius: 6px; font-size: 14px; }
   .rosterBar .rosterPlayer { padding: 4px 10px; border-radius: 4px; background: #2b4a3c; border: 1px solid #3ecf8e; color: #e8e8e8; cursor: pointer; margin-right: 4px; }
   .courtLayer { position: absolute; overflow: visible; pointer-events: none; }
+  /* Court mode shows a still frame and a shield over the player, so a stray click can't play or seek it. */
+  .courtStill { position: absolute; }
+  .courtShield { position: absolute; inset: 0; }
+  .player.courtMode video, .player.courtMode .overlay, .player.courtMode .bigIcon { visibility: hidden; }
   .courtLayer .handle { pointer-events: all; cursor: grab; touch-action: none; }
   .courtBar { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin: 8px 0; padding: 8px 12px; background: #23262b; border-radius: 6px; font-size: 14px; }
   .courtBar input { width: 64px; }
@@ -110,6 +114,8 @@
   <div class="bigIcon" id="bigIcon">&#9654;</div>
   <div class="gapBadge" id="gapBadge">Between clips</div>
   <div class="overlay"><span id="overlayIcon">&#9654;</span><span id="overlayTime">0:00 / 0:00</span></div>
+  <canvas id="courtStill" class="courtStill" hidden></canvas>
+  <div id="courtShield" class="courtShield" hidden></div>
   <svg id="courtLayer" class="courtLayer" viewBox="0 0 1920 1080" hidden></svg>
   <svg id="playersLayer" class="playersLayer" viewBox="0 0 1920 1080" hidden></svg>
 </div>
@@ -518,6 +524,7 @@
   }
 
   function togglePlay() {
+    if (courtShown) { showSnackbar("Close Court (V) to play; arrow keys still change the frame"); return; }
     if (!video.paused) {
       video.pause();
       return;
@@ -1204,6 +1211,10 @@
   // ---- Court overlay: the court and net as saved in review/court.json, or a first guess, with draggable points.
   // Points are in 1080p frame pixels; court positions are fractions (x across, y along, net at y = 0.5).
   const courtLayer = document.getElementById("courtLayer");
+  const courtStill = document.getElementById("courtStill");
+  const courtShield = document.getElementById("courtShield");
+  courtShield.addEventListener("click", (event) => event.stopPropagation());
+  courtShield.addEventListener("pointerdown", (event) => event.stopPropagation());
   const POST_GUESS_HEIGHT = 216;
   const HANDLE_SCREEN_RADIUS = 9;
   const STAGE_MARGIN = 12;
@@ -1295,6 +1306,16 @@
 
   function placeCourtLayer() {
     placeLayer(courtLayer);
+    placeLayer(courtStill);
+    drawCourtStill();
+  }
+
+  function drawCourtStill() {
+    // The frame the video is paused on, drawn once, so the court is fitted on a picture that can't move.
+    if (!courtShown || !video.videoWidth) return;
+    courtStill.width = video.videoWidth;
+    courtStill.height = video.videoHeight;
+    courtStill.getContext("2d").drawImage(video, 0, 0, video.videoWidth, video.videoHeight);
   }
 
   function placeLayer(layer) {
@@ -1481,6 +1502,9 @@
   async function toggleCourt() {
     courtShown = !courtShown;
     courtLayer.hidden = !courtShown;
+    courtStill.hidden = !courtShown;
+    courtShield.hidden = !courtShown;
+    if (courtShown) video.pause();
     courtBar.hidden = !courtShown;
     player.classList.toggle("courtMode", courtShown);
     if (!courtShown) clearCourtStage();
@@ -1529,6 +1553,7 @@
   });
   window.addEventListener("resize", () => { if (courtShown && courtView) layoutCourtStage(); });
   video.addEventListener("loadedmetadata", () => { if (courtShown) placeCourtLayer(); });
+  video.addEventListener("seeked", drawCourtStill);
 
 
   // ---- Players: boxes from review/tracks.json, names in review/roster.json. A name covers one track

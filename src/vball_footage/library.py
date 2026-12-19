@@ -2,6 +2,7 @@
 
 import json
 import subprocess
+import uuid
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
@@ -18,6 +19,7 @@ from vball_footage.review import (
 REVIEW_DIR_NAME = "review"
 SPANS_FILE_NAME = "spans.json"
 TITLE_FILE_NAME = "title.txt"
+VIDEO_ID_FILE_NAME = "video_id.txt"
 THUMBNAIL_NAME = "thumbnail.jpg"
 THUMBNAIL_WIDTH = 480
 THUMBNAIL_FALLBACK_SECONDS = 30.0
@@ -29,6 +31,7 @@ DOWNLOADS_DIR_NAME = "downloads"
 @dataclass(frozen=True)
 class LibraryEntry:
     name: str
+    video_id: str
     review_dir: Path
     clips: int
     kept_seconds: float
@@ -46,8 +49,19 @@ def find_videos(root: Path) -> list[LibraryEntry]:
         name = _title_for(review_dir, root)
         kept = sum(float(span["end"]) - float(span["start"]) for span in spans)
         first = float(spans[0]["start"]) if spans else None
-        entries.append(LibraryEntry(name, review_dir, len(spans), kept, first))
+        entries.append(LibraryEntry(name, video_id(review_dir), review_dir, len(spans), kept, first))
     return sorted(entries, key=lambda entry: entry.name)
+
+
+def video_id(review_dir: Path) -> str:
+    """A video's lasting id for links (review/video_id.txt), made the first time it is asked for. It stays the
+    same when folders are renamed or videos are added, unlike the video's place in the list."""
+    path = review_dir / VIDEO_ID_FILE_NAME
+    if path.exists() and path.read_text().strip():
+        return path.read_text().strip()
+    new_id = str(uuid.uuid4())
+    path.write_text(new_id + "\n")
+    return new_id
 
 
 def _title_for(review_dir: Path, root: Path) -> str:
@@ -125,7 +139,7 @@ class FolderLibrary:
     def listing(self) -> list[dict[str, object]]:
         self._entries = find_videos(self._root)
         return [
-            {"name": entry.name, "clips": entry.clips, "kept_seconds": round(entry.kept_seconds, 1),
+            {"id": entry.video_id, "name": entry.name, "clips": entry.clips, "kept_seconds": round(entry.kept_seconds, 1),
              "duration_seconds": round(self._duration(entry), 1)}
             for entry in self._entries
         ]

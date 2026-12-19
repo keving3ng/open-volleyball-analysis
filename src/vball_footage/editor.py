@@ -7,6 +7,7 @@ from dataclasses import asdict, dataclass
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Protocol
+from urllib.parse import parse_qs, quote, urlsplit
 
 from vball_footage.ball import fast_ball_seconds, read_ball_track
 from vball_footage.court import (
@@ -106,6 +107,22 @@ class EditorSession:
         """Start cutting a new video. None without a library; ValueError for a bad source."""
         return self._library.add(source) if self._library else None
 
+    def current_video_id(self) -> str | None:
+        if self._library is None or self._current_index is None:
+            return None
+        videos = self._library.listing()
+        return videos[self._current_index].get("id") if self._current_index < len(videos) else None
+
+    def open_by_id(self, video_id: str) -> bool:
+        """Switch to the library video with this id. True when it is open now, including when it already was."""
+        if self._library is None:
+            return False
+        ids = [video.get("id") for video in self._library.listing()]
+        if video_id not in ids:
+            return False
+        index = ids.index(video_id)
+        return index == self._current_index or self.open(index)
+
     def open(self, index: int) -> bool:
         """Switch to library video `index`. Refused (False) while a render is running or the index is unknown."""
         if self._library is None or not 0 <= index < len(self._library.listing()):
@@ -139,8 +156,11 @@ def make_handler(session: EditorSession, port: int) -> type[BaseHTTPRequestHandl
             if not self._host_allowed():
                 self.send_error(403)
                 return
-            if self.path == "/" and session.has_library:
+            route = urlsplit(self.path)
+            if route.path == "/" and session.has_library:
                 self._send_bytes((STATIC_DIR / "library.html").read_bytes(), "text/html; charset=utf-8")
+            elif route.path == "/edit" and session.has_library:
+                self._edit_library_video(parse_qs(route.query).get("video", [""])[0])
             elif self.path in ("/", "/edit"):
                 self._send_bytes((STATIC_DIR / "editor.html").read_bytes(), "text/html; charset=utf-8")
             elif self.path.startswith("/api/thumb/"):
@@ -344,6 +364,24 @@ def make_handler(session: EditorSession, port: int) -> type[BaseHTTPRequestHandl
         def _origin_allowed(self) -> bool:
             origin = self.headers.get("Origin")
             return origin is None or origin in allowed_origins
+
+        def _edit_library_video(self, video_id: str) -> None:
+            """/edit?video=<id> opens that video, so a reload or a saved link comes back to it. A bare /edit
+            moves to the open video's link; an unknown id, or a switch refused mid-render, goes home."""
+            if not video_id:
+                current = session.current_video_id()
+                self._redirect(f"/edit?video={quote(current)}" if current else "/")
+                return
+            if not session.open_by_id(video_id):
+                self._redirect("/?cannot_open=1")
+                return
+            self._send_bytes((STATIC_DIR / "editor.html").read_bytes(), "text/html; charset=utf-8")
+
+        def _redirect(self, location: str) -> None:
+            self.send_response(303)
+            self.send_header("Location", location)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
 
         def _send_bytes(self, data: bytes, content_type: str) -> None:
             self.send_response(200)

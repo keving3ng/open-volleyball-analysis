@@ -27,7 +27,7 @@ class _FakeLibrary:
         self._files = files
 
     def listing(self) -> list[dict[str, object]]:
-        return [{"name": f.proxy.parent.name} for f in self._files]
+        return [{"id": f"id-{f.proxy.parent.name}", "name": f.proxy.parent.name} for f in self._files]
 
     def files_for(self, index: int) -> EditorFiles:
         return self._files[index]
@@ -53,6 +53,24 @@ def test_session_opens_library_videos_by_index() -> None:
     assert session.open(1)
     assert session.files == _files("b")
     assert session.library_state()["current"] == 1
+
+
+def test_session_opens_library_videos_by_lasting_id() -> None:
+    session = EditorSession(None, _FakeLibrary([_files("a"), _files("b")]))
+    assert session.current_video_id() is None
+    assert session.open_by_id("id-b")
+    assert session.files == _files("b")
+    assert session.current_video_id() == "id-b"
+    assert session.open_by_id("id-b")  # already open
+    assert not session.open_by_id("id-missing")
+
+
+def test_video_id_is_made_once_and_kept(tmp_path: Path) -> None:
+    _processed(tmp_path / "game-a" / "review", [(1.0, 5.0)])
+    first = find_videos(tmp_path)[0].video_id
+    (tmp_path / "game-a").rename(tmp_path / "renamed")
+    assert find_videos(tmp_path)[0].video_id == first
+    assert len(first) == len("00000000-0000-0000-0000-000000000000")
 
 
 def test_session_refuses_unknown_index_and_single_video_mode() -> None:

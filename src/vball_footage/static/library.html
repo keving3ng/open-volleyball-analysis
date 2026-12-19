@@ -93,8 +93,8 @@
     const share = video.duration_seconds > 0 ? Math.round((video.kept_seconds / video.duration_seconds) * 100) : 0;
     card.append(thumb, element("div", "title", video.name),
       element("div", "meta", `${video.clips} ${video.clips === 1 ? "clip" : "clips"} \u00b7 ${clockText(video.kept_seconds)} kept (${share}%)`));
-    card.addEventListener("click", () => openVideo(index));
-    card.addEventListener("keydown", (event) => { if (event.key === "Enter") openVideo(index); });
+    card.addEventListener("click", () => openVideo(video));
+    card.addEventListener("keydown", (event) => { if (event.key === "Enter") openVideo(video); });
     return card;
   }
 
@@ -109,20 +109,15 @@
     return card;
   }
 
-  async function openVideo(index) {
-    const response = await fetch("/api/open", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ index }),
-    });
-    if (!response.ok) {
-      document.getElementById("message").textContent = "Couldn't open that video (a render may still be running).";
-      return;
-    }
-    window.location.href = "/edit";
+  function openVideo(video) {
+    // The video's id goes in the address, so reloading the editor stays on this video.
+    window.location.href = `/edit?video=${encodeURIComponent(video.id)}`;
   }
 
   async function load() {
+    if (new URLSearchParams(window.location.search).has("cannot_open")) {
+      document.getElementById("message").textContent = "Couldn't open that video: it isn't in the library any more, or a render is still running.";
+    }
     const state = await (await fetch("/api/library")).json();
     const grid = document.getElementById("grid");
     const cards = state.processing.map(processingCard)

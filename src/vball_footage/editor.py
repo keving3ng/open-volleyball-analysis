@@ -143,7 +143,7 @@ def make_handler(session: EditorSession, port: int) -> type[BaseHTTPRequestHandl
             if self.path != "/api/spans" or files is None:
                 self.send_error(404)
                 return
-            payload = self._read_payload()
+            payload = self._read_payload() if self._is_json() else None
             if payload is None:
                 self.send_error(400)
                 return
@@ -184,6 +184,9 @@ def make_handler(session: EditorSession, port: int) -> type[BaseHTTPRequestHandl
             self._send_bytes(path.read_bytes(), "image/jpeg")
 
         def _add_video(self) -> None:
+            if not self._is_json():
+                self.send_error(415)
+                return
             length = int(self.headers.get("Content-Length", "0"))
             if length <= 0 or length > MAX_BODY_BYTES:
                 self.send_error(400)
@@ -207,6 +210,9 @@ def make_handler(session: EditorSession, port: int) -> type[BaseHTTPRequestHandl
             self._send_bytes(json.dumps({"name": name}).encode(), "application/json")
 
         def _open_video(self) -> None:
+            if not self._is_json():
+                self.send_error(415)
+                return
             length = int(self.headers.get("Content-Length", "0"))
             if length <= 0 or length > MAX_BODY_BYTES:
                 self.send_error(400)
@@ -230,6 +236,10 @@ def make_handler(session: EditorSession, port: int) -> type[BaseHTTPRequestHandl
             except json.JSONDecodeError:
                 return None
             return payload if _valid_payload(payload) else None
+
+        def _is_json(self) -> bool:
+            """A cross-site page cannot send application/json without a CORS preflight, which this server refuses."""
+            return self.headers.get("Content-Type", "").split(";")[0].strip() == "application/json"
 
         def _host_allowed(self) -> bool:
             return self.headers.get("Host") in allowed_hosts

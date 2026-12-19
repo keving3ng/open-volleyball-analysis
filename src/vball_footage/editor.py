@@ -33,6 +33,7 @@ from vball_footage.roster import (
     BOXES_FILE_NAME,
     ROSTER_FILE_NAME,
     TRACKS_FILE_NAME,
+    known_names,
     read_roster,
     roster_from,
     write_named_boxes,
@@ -94,6 +95,13 @@ class EditorSession:
         return self._render_job
 
     @property
+    def roster_paths(self) -> list[Path]:
+        """Every video's roster file: the whole library's, or just this video's."""
+        if self._library is None:
+            return [self._files.spans_json.parent / ROSTER_FILE_NAME] if self._files else []
+        count = len(self._library.listing())
+        return [self._library.files_for(index).spans_json.parent / ROSTER_FILE_NAME for index in range(count)]
+
     def has_library(self) -> bool:
         return self._library is not None
 
@@ -184,6 +192,9 @@ def make_handler(session: EditorSession, port: int) -> type[BaseHTTPRequestHandl
                 self._send_bytes(_read_state(files).encode(), "application/json")
             elif self.path == "/api/tracks":
                 self._send_file_json(files.spans_json.parent / TRACKS_FILE_NAME)
+            elif self.path == "/api/known_names":
+                names = known_names(session.roster_paths())
+                self._send_bytes(json.dumps({"names": names}).encode(), "application/json")
             elif self.path == "/api/roster":
                 roster = read_roster(files.spans_json.parent / ROSTER_FILE_NAME)
                 self._send_bytes(json.dumps(asdict(roster)).encode(), "application/json")

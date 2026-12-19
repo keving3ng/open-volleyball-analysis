@@ -1647,6 +1647,9 @@
   const MAX_INTERPOLATE_GAP = 0.6;
   const HOLD_LAST_SECONDS = 0.3;
   const MAX_PLAYER_KEYS = 9;
+  const CONTINUE_SECONDS = 3;  // a lost person is picked up again within this long...
+  const CONTINUE_BODY_HEIGHTS = 1.5;  // ...and this many body heights away per second gone
+  let knownNames = [];
   const ZOOM_PAD = 0.25;
   const LETTERS = 26;
   const CHAR_A = 65;
@@ -1769,12 +1772,52 @@
     });
   }
 
+  function trackById(trackId) {
+    return shownTracks.find((track) => track.id === trackId);
+  }
+
+  function overlapsInTime(first, second) {
+    return first.samples[0].t <= second.samples.at(-1).t && second.samples[0].t <= first.samples.at(-1).t;
+  }
+
+  function boxCentre(box) {
+    return [(box[0] + box[2]) / 2, (box[1] + box[3]) / 2];
+  }
+
+  function continuationGap(earlier, later) {
+    // How far `later` is from picking up where `earlier` left off, in body heights; null if it can't be the same person.
+    const end = earlier.samples.at(-1), start = later.samples[0];
+    const seconds = start.t - end.t;
+    if (seconds < 0 || seconds > CONTINUE_SECONDS) return null;
+    const [endX, endY] = boxCentre(end.box), [startX, startY] = boxCentre(start.box);
+    const height = Math.max(1, end.box[3] - end.box[1]);
+    const distance = Math.hypot(startX - endX, startY - endY) / height;
+    return distance <= CONTINUE_BODY_HEIGHTS * Math.max(1, seconds) ? distance : null;
+  }
+
+  function guessName(track) {
+    // The tracker loses people when they cross or turn; the named stretch that ends just before
+    // this one starts (or starts just after it ends), close by, is most likely the same person.
+    let best = null;
+    for (const other of shownTracks) {
+      const owner = ownerByTrack.get(other.id);
+      if (!owner || other.id === track.id) continue;
+      const gap = continuationGap(other, track) ?? continuationGap(track, other);
+      if (gap === null || (best && best.gap <= gap)) continue;
+      const busy = shownTracks.some((mine) => ownerByTrack.get(mine.id) === owner && overlapsInTime(mine, track));
+      if (!busy) best = { gap, name: owner.name };
+    }
+    return best ? best.name : "";
+  }
+
   function selectTrack(trackId) {
     video.pause();
     selectedTrackId = trackId;
     const owner = ownerByTrack.get(trackId);
-    nameInput.value = "";
+    const guess = owner ? "" : guessName(trackById(trackId));
+    nameInput.value = guess;
     nameInput.placeholder = owner ? `${owner.name}: type to rename, Enter` : "Who is this? Type a name, Enter";
+    if (guess) nameInput.select();
     document.getElementById("selectedPanel").hidden = false;
     nameInput.focus();
     drawPlayers();
@@ -1797,7 +1840,9 @@
       chip.addEventListener("click", (event) => assignSelected(player, event.shiftKey));
       return chip;
     }));
-    document.getElementById("playerNames").replaceChildren(...roster.players.map((player) => new Option(player.name)));
+    // This video's names first, then names from other videos, so a returning player is one pick away.
+    const names = [...new Set([...roster.players.map((player) => player.name), ...knownNames])];
+    document.getElementById("playerNames").replaceChildren(...names.map((name) => new Option(name)));
     for (const id of ["mergeFrom", "mergeInto"]) {
       const select = document.getElementById(id);
       select.replaceChildren(...roster.players.map((player) => new Option(player.name, player.id)));
@@ -1946,6 +1991,8 @@
       roster = await (await fetch("/api/roster")).json();
       roster.not_named = roster.not_named || [];
       roster.skipped = roster.skipped || [];
+      const known = await fetch("/api/known_names");
+      knownNames = known.ok ? (await known.json()).names : [];
       if (playerTracks) rebuildTracks();
     }
     drawRoster();

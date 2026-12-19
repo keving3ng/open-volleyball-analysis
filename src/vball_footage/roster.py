@@ -16,6 +16,8 @@ Track and group ids change whenever the tracker changes, so every save also writ
 
 import json
 import math
+import re
+from collections import Counter
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
@@ -25,6 +27,8 @@ BOXES_FILE_NAME = "player_boxes.json"
 MAX_NAME_LENGTH = 60
 MAX_ID_LENGTH = 32
 MAX_PLAYERS = 200
+# Skip in the editor names unknown people A, B, ... Z, AA, AB...: those mean nothing outside their own video.
+PLACEHOLDER_NAME = re.compile(r"[A-Z]{1,2}")
 
 
 @dataclass(frozen=True)
@@ -172,3 +176,16 @@ def named_boxes(tracks: list[dict], roster: Roster) -> list[dict]:
 def write_named_boxes(tracks_path: Path, roster: Roster, out_path: Path) -> None:
     tracks = json.loads(tracks_path.read_text())["tracks"] if tracks_path.exists() else []
     out_path.write_text(json.dumps({"boxes": named_boxes(tracks, roster)}) + "\n")
+
+
+def known_names(roster_paths: list[Path]) -> list[str]:
+    """Real names used in any of these rosters, the ones in most videos first, for the editor to suggest."""
+    counts: Counter[str] = Counter()
+    for path in roster_paths:
+        if not path.exists():
+            continue
+        roster = roster_from(json.loads(path.read_text()))
+        if roster is None:
+            continue
+        counts.update({player.name for player in roster.players if not PLACEHOLDER_NAME.fullmatch(player.name)})
+    return sorted(counts, key=lambda name: (-counts[name], name.lower()))

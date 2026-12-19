@@ -1,3 +1,4 @@
+import json
 from pathlib import Path
 
 import pytest
@@ -8,6 +9,7 @@ from vball_footage.roster import (
     Roster,
     Split,
     apply_splits,
+    known_names,
     named_boxes,
     player_for,
     read_roster,
@@ -106,3 +108,10 @@ LABELS = [_label(1.0, 0, "a"), _label(2.0, 0, "a"), _label(1.0, 100, "b"), _labe
 def test_score_counts_naming_actions_against_labelled_boxes(tracks: list[dict], corrections: int, wrong: int) -> None:
     score = score_players(tracks, LABELS)
     assert (score.corrections, score.wrong_group_boxes, score.matched_boxes) == (corrections, wrong, 4)
+
+
+def test_known_names_puts_names_from_most_videos_first_and_leaves_out_placeholders(tmp_path: Path) -> None:
+    first, second = tmp_path / "one.json", tmp_path / "two.json"
+    first.write_text(json.dumps({"players": [{"id": "p1", "name": "Sam"}, {"id": "p2", "name": "A"}]}))
+    second.write_text(json.dumps({"players": [{"id": "p1", "name": "Ali"}, {"id": "p2", "name": "Sam"}]}))
+    assert known_names([first, second, tmp_path / "missing.json"]) == ["Sam", "Ali"]

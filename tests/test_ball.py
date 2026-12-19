@@ -1,6 +1,6 @@
 import pytest
 
-from vball_footage.ball import BallSample, RallySettings, background_segments, rally_spans
+from vball_footage.ball import BallSample, RallySettings, background_segments, rally_spans, tracking_fps
 
 FPS = 30.0
 
@@ -49,3 +49,15 @@ def test_short_gap_is_bridged() -> None:
 )
 def test_background_segments(window: tuple[float, float], expected: list[tuple[float, float]]) -> None:
     assert background_segments(window) == expected
+
+
+@pytest.mark.parametrize(
+    ("video_fps", "expected"),
+    [
+        pytest.param(59.94, 30000 / 1001, id="60 fps tracked at 30"),
+        pytest.param(30000 / 1001, 30000 / 1001, id="30 fps unchanged"),
+        pytest.param(25.0, 25.0, id="25 fps unchanged"),
+    ],
+)
+def test_tracking_fps(video_fps: float, expected: float) -> None:
+    assert tracking_fps(video_fps) == pytest.approx(expected)

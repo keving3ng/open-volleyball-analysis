@@ -25,6 +25,7 @@ BACKGROUND_SEGMENT_SECONDS = 120.0
 BACKGROUND_SAMPLE_FPS = 0.5
 MIN_SEGMENT_SECONDS = 10.0
 MAX_LINK_FRAMES_FRACTION = 1 / 3
+MAX_TRACKING_FPS = 30000 / 1001  # TrackNet was trained on ~30 fps; at 60 fps the ball barely moves between frames
 BYTES_PER_PIXEL = 3
 
 
@@ -109,7 +110,8 @@ def _track_segment(model, device: str, video: Path, start: float, end: float, fp
     background = background_image(video, start, end)
     samples: list[BallSample] = []
     pending: list[np.ndarray] = []
-    for frame in _frames(video, start, end):
+    fps_filter = f"fps={fps}," if fps < source_fps(video) else ""
+    for frame in _frames(video, start, end, fps_filter=fps_filter):
         pending.append(frame)
         if len(pending) == FRAMES_PER_STEP:
             samples.extend(_samples_for(model, device, background, pending, start + len(samples) / fps, fps))
@@ -135,14 +137,24 @@ def _samples_for(model, device: str, background: np.ndarray, frames: list[np.nda
 
 def track_ball(video: Path, window: tuple[float, float], weights: Path, device: str) -> list[BallSample]:
     """Track the ball over the window. Each segment gets its own background, so camera bumps recover."""
-    capture = cv2.VideoCapture(str(video))
-    fps = capture.get(cv2.CAP_PROP_FPS) or 30.0
-    capture.release()
+    fps = tracking_fps(source_fps(video))
     model = load_tracknet(weights, device)
     samples: list[BallSample] = []
     for segment_start, segment_end in background_segments(window):
         samples.extend(_track_segment(model, device, video, segment_start, segment_end, fps))
     return samples
+
+
+def source_fps(video: Path) -> float:
+    capture = cv2.VideoCapture(str(video))
+    fps = capture.get(cv2.CAP_PROP_FPS) or MAX_TRACKING_FPS
+    capture.release()
+    return fps
+
+
+def tracking_fps(video_fps: float) -> float:
+    """High-frame-rate video is tracked at about 30 fps, the rate the network expects."""
+    return min(video_fps, MAX_TRACKING_FPS)
 
 
 def background_segments(window: tuple[float, float]) -> list[tuple[float, float]]:

@@ -5,11 +5,12 @@ from pathlib import Path
 
 
 def fetch_url(url: str, dest_dir: Path) -> Path:
-    """Download a video with yt-dlp and return the path of the downloaded file."""
+    """Download a video with its audio track (merged to MP4) and return the downloaded file path."""
     dest_dir.mkdir(parents=True, exist_ok=True)
     template = str(dest_dir / "%(id)s.%(ext)s")
     result = subprocess.run(
-        ["yt-dlp", "--no-playlist", "-f", "mp4/best", "-o", template, "--print", "after_move:filepath", url],
+        ["yt-dlp", "--no-playlist", "-f", "bv*+ba/b", "--merge-output-format", "mp4",
+         "-o", template, "--print", "after_move:filepath", url],
         check=True,
         capture_output=True,
         text=True,

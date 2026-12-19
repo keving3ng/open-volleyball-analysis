@@ -61,6 +61,7 @@
 <div class="trimInfo"><span id="infoLeft"></span><span id="infoRight"></span></div>
 <div class="row" id="mainPanel">
   <button id="play">Play / pause</button>
+  <button id="playFromStart" title="Play from the trim start (Home)">&#9198; Play from start</button>
   <button id="openTrim">Trim start/end</button>
   <button id="fullView">Full timeline</button>
   <label title="While playing, speed through time outside clips (G toggles)">
@@ -89,7 +90,7 @@
     <button id="extendEnd" title="End the clip 1 s later (E)">+1 s end</button>
     <button id="openAdjust" title="Open the clip adjustment panel (A)">Adjust&hellip;</button>
     <button id="rejectClip" title="Remove it: not gameplay (X). U undoes.">Not a clip</button>
-    <span class="hint">Keys: N / P next / previous clip, Q +1 s start, E +1 s end, A adjust, X not a clip, U undo, G fast-forward between clips. Click a clip on the timeline to select it.</span>
+    <span class="hint">Keys: N / P next / previous clip, Q +1 s start, E +1 s end, A adjust, X not a clip, U undo, G fast-forward between clips, Home play from start. Click a clip on the timeline to select it.</span>
   </div>
 </div>
 <div class="card" id="adjustPanel" style="display:none">
@@ -369,6 +370,13 @@
   }
   document.getElementById("play").addEventListener("click", togglePlay);
 
+  function playFromStart() {
+    playRange = null;
+    requestSeek(trim.start);
+    video.play();
+  }
+  document.getElementById("playFromStart").addEventListener("click", playFromStart);
+
   async function saveAll(successMessage) {
     const response = await fetch("/api/spans", {
       method: "PUT",
@@ -449,6 +457,7 @@
     else if (key === "a") openAdjust();
     else if (key === "x") rejectSelected();
     else if (key === "u") undoReject();
+    else if (event.key === "Home") playFromStart();
     else if (key === "g") {
       ffwdToggle.checked = !ffwdToggle.checked;
       ffwdToggle.dispatchEvent(new Event("change"));

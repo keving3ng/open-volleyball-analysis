@@ -15,3 +15,19 @@ from vball_footage.dead_time import Span, active_spans
 )
 def test_active_spans(scores: list[float], expected: list[Span]) -> None:
     assert active_spans(scores, sample_seconds=1.0) == expected
+
+
+def test_pad_spans_extends_both_ends_and_clamps() -> None:
+    from vball_footage.dead_time import pad_spans
+
+    padded = pad_spans([Span(1.0, 5.0), Span(40.0, 50.0)], total_seconds=51.0)
+    assert padded == [Span(0.0, 6.0), Span(37.0, 51.0)]
+
+
+def test_merge_overlapping_joins_padded_spans() -> None:
+    from vball_footage.dead_time import merge_overlapping
+
+    assert merge_overlapping([Span(0.0, 6.0), Span(5.0, 9.0), Span(20.0, 21.0)]) == [
+        Span(0.0, 9.0),
+        Span(20.0, 21.0),
+    ]

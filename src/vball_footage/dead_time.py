@@ -15,6 +15,8 @@ FRAME_WIDTH = 160
 MOTION_THRESHOLD = 4.0
 MIN_GAP_SECONDS = 4.0
 MIN_PLAY_SECONDS = 3.0
+PRE_ROLL_SECONDS = 3.0
+POST_ROLL_SECONDS = 1.0
 
 
 @dataclass(frozen=True)
@@ -69,6 +71,25 @@ def active_spans(scores: list[float], sample_seconds: float) -> list[Span]:
             spans.append(Span(run_start * sample_seconds, index * sample_seconds))
             run_start = None
     return _drop_short(_merge_close(spans))
+
+
+def pad_spans(spans: list[Span], total_seconds: float) -> list[Span]:
+    """Extend each span backwards to catch the serve and forwards to finish the rally."""
+    return [
+        Span(max(0.0, span.start - PRE_ROLL_SECONDS), min(total_seconds, span.end + POST_ROLL_SECONDS))
+        for span in spans
+    ]
+
+
+def merge_overlapping(spans: list[Span]) -> list[Span]:
+    """Join spans that overlap after padding."""
+    merged: list[Span] = []
+    for span in sorted(spans, key=lambda item: item.start):
+        if merged and span.start <= merged[-1].end:
+            merged[-1] = Span(merged[-1].start, max(merged[-1].end, span.end))
+        else:
+            merged.append(span)
+    return merged
 
 
 def _merge_close(spans: list[Span]) -> list[Span]:

@@ -84,8 +84,10 @@ With several matches, process each into its own `--work-dir` under one folder, t
 uv run open-volleyball --library work
 ```
 
-The start page lists every processed video with its clip count and kept time; click one to edit it, and
-use **All videos** to go back.
+The home page shows every processed video as a card with a thumbnail, its length, clip count and kept
+time; click one to edit it, and use **All videos** to go back. **Add video** takes a link or a file path
+on this computer and cuts it in the background into a new folder under the library, showing progress
+on its card.
 
 Outputs go in `work/review/`: `spans.csv` and `spans.json` (rallies), `kept_spans.mp4` (rallies only),
 `ball_track.csv` (per-frame ball position). Footage and outputs in `work/` are git-ignored.

@@ -1,15 +1,21 @@
 """Find processed videos under a folder, so the editor can list them and open any one."""
 
 import json
-from dataclasses import dataclass
+import subprocess
+from dataclasses import asdict, dataclass
 from pathlib import Path
 
+from vball_footage.add_video import ProcessingJob, folder_name_for, unused_folder
 from vball_footage.dead_time import video_duration
 from vball_footage.editor import EditorFiles
 from vball_footage.review import BALL_TRACK_FILE_NAME, PROXY_FILE_NAME, TRIM_FILE_NAME
 
 REVIEW_DIR_NAME = "review"
 SPANS_FILE_NAME = "spans.json"
+THUMBNAIL_NAME = "thumbnail.jpg"
+THUMBNAIL_WIDTH = 480
+THUMBNAIL_FALLBACK_SECONDS = 30.0
+THUMBNAIL_INTO_CLIP_SECONDS = 2.0
 
 
 @dataclass(frozen=True)
@@ -18,6 +24,7 @@ class LibraryEntry:
     review_dir: Path
     clips: int
     kept_seconds: float
+    first_clip_start: float | None
 
 
 def find_videos(root: Path) -> list[LibraryEntry]:
@@ -30,7 +37,8 @@ def find_videos(root: Path) -> list[LibraryEntry]:
         spans = json.loads(spans_path.read_text()).get("spans", [])
         name = str(review_dir.parent.relative_to(root)) if review_dir.parent != root else root.name
         kept = sum(float(span["end"]) - float(span["start"]) for span in spans)
-        entries.append(LibraryEntry(name, review_dir, len(spans), kept))
+        first = float(spans[0]["start"]) if spans else None
+        entries.append(LibraryEntry(name, review_dir, len(spans), kept, first))
     return entries
 
 
@@ -47,19 +55,61 @@ def editor_files_for(entry: LibraryEntry) -> EditorFiles:
     )
 
 
+def thumbnail_for(entry: LibraryEntry) -> Path:
+    """A small still from early in the first clip, made once and kept beside the clips."""
+    path = entry.review_dir / THUMBNAIL_NAME
+    if path.exists():
+        return path
+    if entry.first_clip_start is None:
+        at = THUMBNAIL_FALLBACK_SECONDS
+    else:
+        at = entry.first_clip_start + THUMBNAIL_INTO_CLIP_SECONDS
+    subprocess.run(
+        ["ffmpeg", "-v", "error", "-y", "-ss", f"{at:.2f}", "-i", str(entry.review_dir / PROXY_FILE_NAME),
+         "-frames:v", "1", "-vf", f"scale={THUMBNAIL_WIDTH}:-2", str(path)],
+        check=True,
+    )
+    return path
+
+
 class FolderLibrary:
     """Processed videos under a folder, rescanned on every listing so newly cut videos appear."""
 
     def __init__(self, root: Path) -> None:
         self._root = root
         self._entries = find_videos(root)
+        self._jobs: list[ProcessingJob] = []
+        self._durations: dict[Path, float] = {}
 
     def listing(self) -> list[dict[str, object]]:
         self._entries = find_videos(self._root)
         return [
-            {"name": entry.name, "clips": entry.clips, "kept_seconds": round(entry.kept_seconds, 1)}
+            {"name": entry.name, "clips": entry.clips, "kept_seconds": round(entry.kept_seconds, 1),
+             "duration_seconds": round(self._duration(entry), 1)}
             for entry in self._entries
         ]
 
+    def _duration(self, entry: LibraryEntry) -> float:
+        if entry.review_dir not in self._durations:
+            self._durations[entry.review_dir] = video_duration(entry.review_dir / PROXY_FILE_NAME)
+        return self._durations[entry.review_dir]
+
     def files_for(self, index: int) -> EditorFiles:
         return editor_files_for(self._entries[index])
+
+    def thumbnail(self, index: int) -> Path | None:
+        if not 0 <= index < len(self._entries):
+            return None
+        return thumbnail_for(self._entries[index])
+
+    def add(self, source: str) -> str:
+        """Start cutting a video (a link or a local file path) into a new folder; returns the folder name."""
+        if not source.startswith(("http://", "https://")) and not Path(source).expanduser().is_file():
+            raise ValueError(f"Not a link or a video file: {source}")
+        folder = unused_folder(self._root, folder_name_for(source))
+        self._jobs.append(ProcessingJob(source, folder))
+        return folder.name
+
+    def jobs(self) -> list[dict[str, object]]:
+        """Videos being cut, and ones that failed. Finished ones show up in the listing instead."""
+        return [asdict(job.status()) for job in self._jobs if job.status().state != "done"]

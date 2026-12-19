@@ -40,6 +40,12 @@ class VideoLibrary(Protocol):
 
     def files_for(self, index: int) -> EditorFiles: ...
 
+    def thumbnail(self, index: int) -> Path | None: ...
+
+    def add(self, source: str) -> str: ...
+
+    def jobs(self) -> list[dict[str, object]]: ...
+
 
 class EditorSession:
     """The video being edited. With a library, the editor can switch to another processed video."""
@@ -66,8 +72,17 @@ class EditorSession:
         return self._library is not None
 
     def library_state(self) -> dict[str, object]:
-        videos = self._library.listing() if self._library else []
-        return {"library": self.has_library, "current": self._current_index, "videos": videos}
+        if self._library is None:
+            return {"library": False, "current": None, "videos": [], "processing": []}
+        return {"library": True, "current": self._current_index, "videos": self._library.listing(),
+                "processing": self._library.jobs()}
+
+    def thumbnail(self, index: int) -> Path | None:
+        return self._library.thumbnail(index) if self._library else None
+
+    def add(self, source: str) -> str | None:
+        """Start cutting a new video. None without a library; ValueError for a bad source."""
+        return self._library.add(source) if self._library else None
 
     def open(self, index: int) -> bool:
         """Switch to library video `index`. Refused (False) while a render is running or the index is unknown."""
@@ -99,6 +114,8 @@ def make_handler(session: EditorSession, port: int) -> type[BaseHTTPRequestHandl
                 self._send_bytes((STATIC_DIR / "library.html").read_bytes(), "text/html; charset=utf-8")
             elif self.path in ("/", "/edit"):
                 self._send_bytes((STATIC_DIR / "editor.html").read_bytes(), "text/html; charset=utf-8")
+            elif self.path.startswith("/api/thumb/"):
+                self._send_thumbnail(self.path.removeprefix("/api/thumb/").split("?")[0])
             elif self.path == "/api/library":
                 self._send_bytes(json.dumps(session.library_state()).encode(), "application/json")
             elif session.files is None or session.render_job is None:
@@ -144,6 +161,9 @@ def make_handler(session: EditorSession, port: int) -> type[BaseHTTPRequestHandl
             if self.path == "/api/open":
                 self._open_video()
                 return
+            if self.path == "/api/add":
+                self._add_video()
+                return
             files, render_job = session.files, session.render_job
             if self.path != "/api/render" or files is None or render_job is None:
                 self.send_error(404)
@@ -155,6 +175,36 @@ def make_handler(session: EditorSession, port: int) -> type[BaseHTTPRequestHandl
                 return
             started = render_job.start(spans)
             self._send_bytes(json.dumps({"started": started}).encode(), "application/json")
+
+        def _send_thumbnail(self, index_text: str) -> None:
+            path = session.thumbnail(int(index_text)) if index_text.isdigit() else None
+            if path is None:
+                self.send_error(404)
+                return
+            self._send_bytes(path.read_bytes(), "image/jpeg")
+
+        def _add_video(self) -> None:
+            length = int(self.headers.get("Content-Length", "0"))
+            if length <= 0 or length > MAX_BODY_BYTES:
+                self.send_error(400)
+                return
+            try:
+                source = json.loads(self.rfile.read(length)).get("source")
+            except (json.JSONDecodeError, AttributeError):
+                self.send_error(400)
+                return
+            if not isinstance(source, str) or not source.strip():
+                self.send_error(400, "Give a link or a file path")
+                return
+            try:
+                name = session.add(source.strip())
+            except ValueError as error:
+                self.send_error(400, str(error))
+                return
+            if name is None:
+                self.send_error(404)
+                return
+            self._send_bytes(json.dumps({"name": name}).encode(), "application/json")
 
         def _open_video(self) -> None:
             length = int(self.headers.get("Content-Length", "0"))

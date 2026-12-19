@@ -142,6 +142,8 @@ def track_ball(video: Path, window: tuple[float, float], weights: Path, device: 
     samples: list[BallSample] = []
     for segment_start, segment_end in background_segments(window):
         samples.extend(_track_segment(model, device, video, segment_start, segment_end, fps))
+        done, total = segment_end - window[0], window[1] - window[0]
+        print(f"tracking the ball: {done / total:.0%} of {total / 60:.0f} min", flush=True)
     return samples
 
 

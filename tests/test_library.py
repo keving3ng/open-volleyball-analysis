@@ -1,9 +1,11 @@
 import json
 from pathlib import Path
 
+import pytest
+
 from vball_footage.ball import BallSample, write_ball_track
 from vball_footage.editor import EditorFiles, EditorSession, clips_to_check
-from vball_footage.library import find_videos
+from vball_footage.library import FolderLibrary, find_videos
 
 
 def _processed(review_dir: Path, spans: list[tuple[float, float]], with_proxy: bool = True) -> None:
@@ -30,6 +32,15 @@ class _FakeLibrary:
     def files_for(self, index: int) -> EditorFiles:
         return self._files[index]
 
+    def thumbnail(self, index: int) -> Path | None:
+        return None
+
+    def add(self, source: str) -> str:
+        return source
+
+    def jobs(self) -> list[dict[str, object]]:
+        return []
+
 
 def _files(name: str) -> EditorFiles:
     review = Path("/videos") / name
@@ -49,7 +60,7 @@ def test_session_refuses_unknown_index_and_single_video_mode() -> None:
     assert not library_session.open(5)
     single = EditorSession(_files("a"))
     assert not single.open(0)
-    assert single.library_state() == {"library": False, "current": None, "videos": []}
+    assert single.library_state() == {"library": False, "current": None, "videos": [], "processing": []}
 
 
 def test_clips_to_check_is_empty_without_a_ball_track(tmp_path: Path) -> None:
@@ -64,3 +75,9 @@ def test_clips_to_check_skips_reviewed_clips(tmp_path: Path) -> None:
     quiet_a, quiet_b = {"start": 1.0, "end": 7.0}, {"start": 10.0, "end": 16.0}
     assert clips_to_check(track, [quiet_a, quiet_b], []) == [quiet_a, quiet_b]
     assert clips_to_check(track, [quiet_a, quiet_b], [quiet_a]) == [quiet_b]
+
+
+def test_add_refuses_a_source_that_is_neither_link_nor_file(tmp_path: Path) -> None:
+    with pytest.raises(ValueError, match="Not a link or a video file"):
+        FolderLibrary(tmp_path).add(str(tmp_path / "missing.mp4"))
+    assert list(tmp_path.iterdir()) == []

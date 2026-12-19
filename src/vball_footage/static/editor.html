@@ -1847,14 +1847,19 @@
       const select = document.getElementById(id);
       select.replaceChildren(...roster.players.map((player) => new Option(player.name, player.id)));
     }
-    const unnamed = shownTracks.filter((track) => !ownerByTrack.has(track.id) && !roster.skipped.includes(track.id) && inClips(track)).length;
-    document.getElementById("rosterNote").textContent = playerTracks
-      ? `${roster.players.length} players named. ${unnamed} people-stretches in rallies still unnamed.`
-      : "No player tracks for this video yet: process it with --track first.";
+    showRallyCount();
   }
 
-  function inClips(track) {
-    return track.samples.some((sample) => autoSpans.some((span) => span.start <= sample.t && sample.t <= span.end));
+  function showRallyCount() {
+    // Counted per rally: everyone gets a new stretch each rally, so a whole-video total says nothing useful.
+    const note = document.getElementById("rosterNote");
+    if (!playerTracks) { note.textContent = "No player tracks for this video yet: process it with --track first."; return; }
+    const span = autoSpans.find((clip) => clip.start <= video.currentTime && video.currentTime <= clip.end);
+    const named = `${roster.players.length} players named.`;
+    if (!span) { note.textContent = `${named} Go to a rally to name the people in it.`; return; }
+    const unnamed = shownTracks.filter((track) => !ownerByTrack.has(track.id) && !roster.skipped.includes(track.id)
+      && track.samples.some((sample) => span.start <= sample.t && sample.t <= span.end)).length;
+    note.textContent = `${named} This rally: ${unnamed === 0 ? "everyone named" : `${unnamed} still unnamed`}.`;
   }
 
   function saveRoster() {
@@ -2027,6 +2032,7 @@
   video.addEventListener("seeked", scheduleDraw);
   video.addEventListener("timeupdate", scheduleDraw);
   window.addEventListener("resize", () => { if (playersShown) placeLayer(playersLayer); });
+  video.addEventListener("seeked", () => { if (playersShown) showRallyCount(); });
 
   function handlePlayerNumber(event) {
     // While Players is on, 1-9 name the selected box as that roster player; Shift names its whole shirt group.

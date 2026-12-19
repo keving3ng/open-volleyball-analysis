@@ -132,8 +132,8 @@
     <input id="playerName" list="playerNames" maxlength="60" autocomplete="off">
     <datalist id="playerNames"></datalist>
     <button id="nameButton">Name</button>
-    <button id="skipPerson" title="Leave this person unnamed (unknown or not playing); Next unnamed won't come back to them">Skip</button>
-    <span class="rosterHint">Enter names this stretch, Shift+Enter the whole shirt group, Enter on an empty box skips, Esc cancels</span>
+    <button id="skipPerson" title="Don't know them: name them A, B, C... for now (rename later with Merge)">Skip</button>
+    <span class="rosterHint">Enter names this stretch, Shift+Enter the whole shirt group, Enter on an empty box names them A, B, C..., Esc cancels</span>
   </div>
   <div class="rosterRow"><span id="rosterList"></span></div>
   <div class="rosterRow">
@@ -1628,6 +1628,8 @@
   const HOLD_LAST_SECONDS = 0.3;
   const MAX_PLAYER_KEYS = 9;
   const ZOOM_PAD = 0.25;
+  const LETTERS = 26;
+  const CHAR_A = 65;
   let playerTracks = null;
   let roster = { players: [], splits: [], not_named: [], skipped: [] };
   let playersShown = false;
@@ -1839,14 +1841,20 @@
     return player;
   }
 
+  function nextGenericName() {
+    // A, B, ... Z, then AA, AB, ...: the first label no player has yet.
+    const taken = new Set(roster.players.map((player) => player.name));
+    for (let index = 0; ; index += 1) {
+      let label = "";
+      for (let rest = index; rest >= 0; rest = Math.floor(rest / LETTERS) - 1) label = String.fromCharCode(CHAR_A + (rest % LETTERS)) + label;
+      if (!taken.has(label)) return label;
+    }
+  }
+
   function skipSelected() {
-    // Leave this person unnamed on purpose: someone unknown, or not playing.
-    const track = selectedTrack();
-    if (!track) { showSnackbar("Click a box first"); return; }
-    unnameTrack(track);
-    if (!roster.skipped.includes(track.id)) roster.skipped.push(track.id);
-    saveRoster();
-    if (document.getElementById("autoNext").checked) nextUnnamed(); else clearSelection();
+    // Someone unknown: give them a placeholder name (A, B, C...) so they can be told apart and renamed later.
+    if (!selectedTrack()) { showSnackbar("Click a box first"); return; }
+    assignSelected(playerNamed(nextGenericName()), false);
   }
 
   function drawZoom(box) {

@@ -9,7 +9,12 @@ import json
 import sys
 from pathlib import Path
 
-from vball_footage.ball import rally_spans, read_ball_track, track_ball, write_ball_track
+from vball_footage.ball import (
+    rally_spans,
+    read_ball_track,
+    track_ball,
+    write_ball_track,
+)
 from vball_footage.dead_time import (
     Span,
     active_spans,

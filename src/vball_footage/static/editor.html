@@ -227,7 +227,7 @@
     inTrimMode = trimMode;
     document.getElementById("trimPanel").style.display = trimMode ? "flex" : "none";
     document.getElementById("mainPanel").style.display = trimMode ? "none" : "flex";
-    if (!trimMode) setView(0, duration);
+    if (!trimMode) setView(trim.start, trim.end);
   }
 
   function stepBy(seconds) {

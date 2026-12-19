@@ -129,7 +129,7 @@
   </div>
 </div>
 <div class="courtBar" id="courtBar" hidden>
-  <span id="courtNote">Drag the four court corners and the two tops of the net posts. Corners can go off the edge of the video.</span>
+  <span id="courtNote">Drag the yellow court corners onto the court lines, and the blue net post tops and white post feet onto the posts. Corners can go off the edge of the video.</span>
   <label title="Optional: lets distances show in metres">Court length m <input type="number" id="courtLength" min="0" step="0.1"></label>
   <label>width m <input type="number" id="courtWidth" min="0" step="0.1"></label>
   <label>net height m <input type="number" id="netHeight" min="0" step="0.01"></label>
@@ -1199,6 +1199,8 @@
   // ---- Court overlay: the court and net as saved in review/court.json, or a first guess, with draggable points.
   // Points are in 1080p frame pixels; court positions are fractions (x across, y along, net at y = 0.5).
   const courtLayer = document.getElementById("courtLayer");
+  const POST_GUESS_HEIGHT = 216;
+  let courtFrameShown = false;
   const courtBar = document.getElementById("courtBar");
   const SVG_NS = "http://www.w3.org/2000/svg";
   const FRAME_W = 1920, FRAME_H = 1080;
@@ -1254,16 +1256,17 @@
     courtLayer.appendChild(svgElement("polygon", { points: outline, fill: "rgba(255,200,0,0.08)", stroke: "#ffc800", "stroke-width": 5 }));
     const centreLeft = toImage(0, 0.5), centreRight = toImage(1, 0.5);
     line(centreLeft, centreRight, "#ffc800", { "stroke-dasharray": "18 12" });
+    // The net is fitted on its own: its posts stand outside the sidelines, so nothing ties it to the court.
     const [netLeft, netRight] = courtMap.net;
-    line(netLeft, netRight, "#4aa3ff");
-    line(netLeft, centreLeft, "#4aa3ff", { "stroke-dasharray": "8 8" });
-    line(netRight, centreRight, "#4aa3ff", { "stroke-dasharray": "8 8" });
+    line(netLeft, netRight, "#4aa3ff", { "stroke-width": 6 });
+    courtMap.posts.forEach((foot, index) => line(courtMap.net[index], foot, "#4aa3ff", { "stroke-width": 6 }));
     courtMap.corners.forEach((point, index) => addCourtHandle(point, "#ffc800", CORNER_NAMES[index], (moved) => { courtMap.corners[index] = moved; }));
-    courtMap.net.forEach((point, index) => addCourtHandle(point, "#4aa3ff", index === 0 ? "top of the left net post" : "top of the right net post", (moved) => { courtMap.net[index] = moved; }));
+    courtMap.net.forEach((point, index) => addCourtHandle(point, "#4aa3ff", `top of the ${index === 0 ? "left" : "right"} net post`, (moved) => { courtMap.net[index] = moved; }));
+    courtMap.posts.forEach((point, index) => addCourtHandle(point, "#ffffff", `foot of the ${index === 0 ? "left" : "right"} net post`, (moved) => { courtMap.posts[index] = moved; }, "#4aa3ff"));
   }
 
-  function addCourtHandle(point, colour, name, place) {
-    const handle = svgElement("circle", { cx: point[0], cy: point[1], r: 18, fill: colour, stroke: "#15171a", "stroke-width": 4, class: "handle" });
+  function addCourtHandle(point, colour, name, place, ring = "#15171a") {
+    const handle = svgElement("circle", { cx: point[0], cy: point[1], r: 18, fill: colour, stroke: ring, "stroke-width": 5, class: "handle" });
     handle.appendChild(svgElement("title", {})).textContent = `Drag the ${name}`;
     handle.addEventListener("pointerdown", (event) => {
       // Listen on the window: every move redraws the court, which replaces this handle element.
@@ -1295,7 +1298,7 @@
   function showCourtNote() {
     document.getElementById("courtNote").textContent = courtSaved
       ? "Court saved. Drag any point to adjust it."
-      : "Drag the four court corners and the two tops of the net posts. Corners can go off the edge of the video.";
+      : "Drag the yellow court corners onto the court lines, and the blue net post tops and white post feet onto the posts. Corners can go off the edge of the video.";
   }
 
   function readSizeInput(id) {
@@ -1306,7 +1309,8 @@
   async function loadCourt() {
     const state = await (await fetch("/api/court")).json();
     const first = state.maps[0];
-    courtMap = { ...first, corners: first.corners.map((p) => [...p]), net: first.net.map((p) => [...p]) };
+    const posts = first.posts || first.net.map(([x, y]) => [x, y + POST_GUESS_HEIGHT]);
+    courtMap = { ...first, corners: first.corners.map((p) => [...p]), net: first.net.map((p) => [...p]), posts: posts.map((p) => [...p]) };
     courtSaved = state.saved;
     document.getElementById("courtLength").value = first.length_m ?? "";
     document.getElementById("courtWidth").value = first.width_m ?? "";
@@ -1338,6 +1342,25 @@
     if (!courtShown) return;
     placeCourtLayer();
     if (!courtMap) await loadCourt();
+    if (!courtFrameShown) await showClearFrame();
+  }
+
+  async function showClearFrame() {
+    // Jump to a moment with few people in view, so the lines are easy to see. Found once per video.
+    courtFrameShown = true;
+    const note = document.getElementById("courtNote");
+    const before = note.textContent;
+    note.textContent = "Finding a moment with nobody in the way…";
+    const response = await fetch("/api/court/frame");
+    note.textContent = before;
+    if (!response.ok) return;
+    const found = await response.json();
+    video.pause();
+    video.currentTime = found.time;
+    let who = "";
+    if (found.people === 0) who = " with nobody in view";
+    else if (found.people !== null) who = ` with ${found.people} people in view`;
+    showSnackbar(`Showing ${clock(found.time)}${who}, the clearest view found`);
   }
 
   document.getElementById("courtToggle").addEventListener("click", toggleCourt);

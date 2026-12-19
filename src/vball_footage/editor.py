@@ -15,6 +15,7 @@ from vball_footage.court import (
     court_state,
     write_court_maps,
 )
+from vball_footage.court_frame import FRAME_FILE_NAME, court_frame
 from vball_footage.dead_time import Span
 from vball_footage.export import (
     ExportOptions,
@@ -163,6 +164,8 @@ def make_handler(session: EditorSession, port: int) -> type[BaseHTTPRequestHandl
             elif self.path == "/api/roster":
                 roster = read_roster(files.spans_json.parent / ROSTER_FILE_NAME)
                 self._send_bytes(json.dumps(asdict(roster)).encode(), "application/json")
+            elif self.path == "/api/court/frame":
+                self._send_bytes(json.dumps(_court_frame(files)).encode(), "application/json")
             elif self.path in ("/api/court", "/api/court?guess=1"):
                 trim = read_trim(files.trim_json)
                 fresh = self.path.endswith("?guess=1")
@@ -419,6 +422,13 @@ def _byte_range(match: re.Match[str] | None, size: int) -> tuple[int, int]:
     start = int(start_text)
     end = int(end_text) if end_text else size - 1
     return start, min(end, size - 1)
+
+
+def _court_frame(files: EditorFiles) -> dict[str, object]:
+    saved = json.loads(files.spans_json.read_text()) if files.spans_json.exists() else {"spans": []}
+    spans = [(float(span["start"]), float(span["end"])) for span in saved.get("spans", [])]
+    cache = files.spans_json.parent / FRAME_FILE_NAME
+    return court_frame(files.proxy, read_trim(files.trim_json), spans, cache)
 
 
 def _court_path(files: EditorFiles) -> Path:

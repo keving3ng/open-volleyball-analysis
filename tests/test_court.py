@@ -9,6 +9,7 @@ from vball_footage.court import (
     CourtMap,
     court_map_from,
     court_maps_from,
+    court_payload,
     court_state,
     find_net_top,
     guess_court,
@@ -117,8 +118,9 @@ def test_find_net_top_ignores_a_steep_line() -> None:
 @pytest.mark.parametrize("frame", [_frame_with_net(), np.zeros((540, 960, 3), dtype=np.uint8)], ids=["net", "blank half size"])
 def test_guess_court_is_always_a_usable_map(frame: np.ndarray) -> None:
     guess = guess_court(frame)
-    payload = {"corners": [list(p) for p in guess.corners], "net": [list(p) for p in guess.net], "source": "guess"}
-    assert court_map_from(payload) == guess
+    assert court_map_from(court_payload([guess], saved=False)["maps"][0]) == guess
+    assert guess.posts is not None
+    assert all(foot[1] > top[1] for foot, top in zip(guess.posts, guess.net, strict=True))  # feet below the tops
 
 
 def test_court_state_prefers_the_saved_court_unless_a_fresh_guess_is_asked(tmp_path: Path) -> None:
@@ -129,3 +131,17 @@ def test_court_state_prefers_the_saved_court_unless_a_fresh_guess_is_asked(tmp_p
     fresh = court_state(missing_video, path, 0.0, fresh_guess=True)
     assert fresh["saved"] is False
     assert json.loads(json.dumps(fresh))["maps"][0]["source"] == "guess"
+
+
+@pytest.mark.parametrize(
+    ("posts", "valid"),
+    [
+        pytest.param(None, True, id="no posts (older maps)"),
+        pytest.param([[100, 700], [1800, 700]], True, id="two feet"),
+        pytest.param([[100, 700]], False, id="one foot"),
+        pytest.param([[100, 700], [99999, 700]], False, id="foot far off frame"),
+    ],
+)
+def test_net_post_feet_are_optional_but_checked(posts: object, valid: bool) -> None:
+    payload = court_payload([COURT], saved=True)["maps"][0] | {"posts": posts}
+    assert (court_map_from(payload) is not None) is valid

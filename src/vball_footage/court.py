@@ -9,6 +9,7 @@ review/court.json holds one map per camera position, so a moved camera gets its 
     {"maps": [{"valid_from": 0, "valid_to": null,
                "corners": [[x, y], [x, y], [x, y], [x, y]],   # near-left, near-right, far-right, far-left
                "net": [[x, y], [x, y]],                        # top of the net at the left and right posts
+               "posts": [[x, y], [x, y]] | null,               # foot of each net post on the floor
                "length_m": null, "width_m": null, "net_height_m": null, "source": "guess" | "person"}]}
 """
 
@@ -45,6 +46,9 @@ class CourtMap:
     width_m: float | None = None
     net_height_m: float | None = None
     source: str = "guess"
+    # Where each net post meets the floor. Posts stand outside the sidelines, so these are fitted on their
+    # own, not taken from the court corners. Optional: older maps have none.
+    posts: tuple[Point, Point] | None = None
 
 
 def homography(court: CourtMap) -> np.ndarray:
@@ -119,7 +123,8 @@ def court_map_from(item: object) -> CourtMap | None:
     numbers = {key: _optional_number(item, key) for key in ("valid_to", "length_m", "width_m", "net_height_m")}
     valid_from = _optional_number(item, "valid_from")
     source = item.get("source", "person")
-    if corners is None or net is None or not valid_from[0] or not all(ok for ok, _ in numbers.values()):
+    posts = _points(item["posts"], NET_POINT_COUNT) if item.get("posts") is not None else []
+    if corners is None or net is None or posts is None or not valid_from[0] or not all(ok for ok, _ in numbers.values()):
         return None
     if source not in SOURCES or not _is_convex(corners):
         return None
@@ -132,6 +137,7 @@ def court_map_from(item: object) -> CourtMap | None:
         width_m=numbers["width_m"][1],
         net_height_m=numbers["net_height_m"][1],
         source=source,
+        posts=(posts[0], posts[1]) if posts else None,
     )
 
 
@@ -228,13 +234,16 @@ def guess_court(frame_bgr: np.ndarray) -> CourtMap:
         corners=(to_1080p(corners[0]), to_1080p(corners[1]), to_1080p(corners[2]), to_1080p(corners[3])),
         net=(to_1080p(net[0]), to_1080p(net[1])),
         source="guess",
+        posts=(to_1080p((lx, ly + height * GUESS_CENTRE_DEPTH)), to_1080p((rx, ry + height * GUESS_CENTRE_DEPTH))),
     )
 
 
 def court_payload(maps: list[CourtMap], saved: bool) -> dict[str, object]:
     """What the editor reads: the maps, and whether a person saved them (False means a fresh guess)."""
     return {"saved": saved, "maps": [{**asdict(court), "corners": [list(p) for p in court.corners],
-                                       "net": [list(p) for p in court.net]} for court in maps]}
+                                       "net": [list(p) for p in court.net],
+                                       "posts": [list(p) for p in court.posts] if court.posts else None}
+                                      for court in maps]}
 
 
 GUESS_SECONDS_INTO_MATCH = 30.0

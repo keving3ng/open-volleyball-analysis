@@ -64,8 +64,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--cutter", choices=["ball", "motion"], default="ball",
                         help="how to find rallies: ball tracking (default) or whole-frame motion")
     parser.add_argument("--max-y", type=float, default=RallySettings().max_y,
-                        help="the ball counts as in play only above this height in 1080p pixels (default "
-                             "%(default)s); raise it for a camera mounted low, lower it for one mounted high")
+                        help="the ball counts as in play only above this line, in 1080p pixels from the top "
+                             "(default %(default)s, about 100 px below the net top in the tested gym)")
     parser.add_argument("--ball-weights", type=Path, default=DEFAULT_BALL_WEIGHTS,
                         help="TrackNet weights file for the ball cutter")
     return parser

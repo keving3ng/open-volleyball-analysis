@@ -10,6 +10,10 @@
   /* Court mode shrinks the video inside a larger dark stage, so corners off the edge of the video can be
      seen and dragged. */
   .player.courtMode { background: #0b0c0e; overflow: hidden; cursor: default; }
+  /* Court fitting is a full-window space: the picture fills the window, its controls sit along the bottom. */
+  body.courtOpen { overflow: hidden; }
+  body.courtOpen .player.courtMode { position: fixed; left: 0; right: 0; top: 0; bottom: var(--courtBarHeight, 120px); z-index: 50; }
+  body.courtOpen .courtBar { position: fixed; left: 0; right: 0; bottom: 0; margin: 0; border-radius: 0; z-index: 51; border-top: 1px solid #3a3e45; }
   .player.courtMode video { position: absolute; max-height: none; }
   .playersLayer { position: absolute; overflow: visible; pointer-events: none; }
   .playersLayer rect { pointer-events: all; cursor: pointer; }
@@ -154,6 +158,7 @@
   <button id="courtGuess" title="Throw away the dragged points and start from a fresh guess">Start again from a guess</button>
   <label title="Show the painted lines found in the frame, and snap court corners to where they cross"><input type="checkbox" id="courtSnap" checked> Lines and snapping</label>
   <button id="courtLines" title="Find the painted lines in the frame showing now; corners snap where they cross (hold Alt to place freely)">Find lines in this frame</button>
+  <button id="courtDone" title="Close court fitting (V or Esc)">Done</button>
 </div>
 <div class="timeline" id="timeline">
   <div class="dimmed" id="dimLeft"></div>
@@ -1205,6 +1210,7 @@
       return;
     }
     if (!keysOverlay.hidden) return;
+    if (event.key === "Escape" && courtShown) { event.preventDefault(); toggleCourt(); return; }
     const name = keyName(event);
     const shortcut = SHORTCUTS.find((entry) => entry.keys.includes(name) && isVisible(document.getElementById(entry.id)));
     if (handlePlayerNumber(event)) { event.preventDefault(); return; }
@@ -1234,7 +1240,6 @@
   const MIN_CROSSING_SINE = 0.17;  // lines closer than about 10 degrees are treated as parallel
   const VIEW_PAD = 0.12;  // room around the video and handles, in frame widths
   const VIEW_EDGE = 0.06;  // a dragged handle this close to the stage edge grows the stage
-  const STAGE_MAX_HEIGHT = 0.88;  // of the window
   let courtFrameShown = false;
   const courtBar = document.getElementById("courtBar");
   const SVG_NS = "http://www.w3.org/2000/svg";
@@ -1301,18 +1306,16 @@
   function layoutCourtStage() {
     // Scale the view to the player's width, capped by the window's height, and put the video in its place.
     const viewWidth = courtView.maxX - courtView.minX, viewHeight = courtView.maxY - courtView.minY;
-    const available = player.clientWidth;
-    const scale = Math.min(available / viewWidth, (window.innerHeight * STAGE_MAX_HEIGHT) / viewHeight);
-    player.style.height = `${viewHeight * scale}px`;
+    const available = player.clientWidth, availableHeight = player.clientHeight;
+    const scale = Math.min(available / viewWidth, availableHeight / viewHeight);
     video.style.left = `${(available - viewWidth * scale) / 2 - courtView.minX * scale}px`;
-    video.style.top = `${-courtView.minY * scale}px`;
+    video.style.top = `${(availableHeight - viewHeight * scale) / 2 - courtView.minY * scale}px`;
     video.style.width = `${FRAME_W * scale}px`;
     video.style.height = `${FRAME_H * scale}px`;
     placeCourtLayer();
   }
 
   function clearCourtStage() {
-    for (const property of ["height"]) player.style[property] = "";
     for (const property of ["left", "top", "width", "height"]) video.style[property] = "";
   }
 
@@ -1561,12 +1564,13 @@
     courtShield.hidden = !courtShown;
     if (courtShown) video.pause();
     courtBar.hidden = !courtShown;
+    document.body.classList.toggle("courtOpen", courtShown);
     player.classList.toggle("courtMode", courtShown);
+    fitCourtBar();
     if (!courtShown) clearCourtStage();
     document.getElementById("courtToggle").classList.toggle("on", courtShown);
     if (playersShown) placeLayer(playersLayer);
     if (!courtShown) return;
-    player.scrollIntoView({ block: "start" });
     placeCourtLayer();
     if (!courtMap) await loadCourt();
     fitCourtView();
@@ -1612,7 +1616,23 @@
     fitCourtView();
     drawCourt();
   });
-  window.addEventListener("resize", () => { if (courtShown && courtView) layoutCourtStage(); });
+  function fitCourtBar() {
+    // The picture stops where the controls along the bottom begin.
+    document.body.style.setProperty("--courtBarHeight", `${courtShown ? courtBar.offsetHeight : 0}px`);
+  }
+
+  window.addEventListener("resize", () => {
+    if (!courtShown) return;
+    fitCourtBar();
+    if (courtView) layoutCourtStage();
+  });
+  document.getElementById("courtDone").addEventListener("click", toggleCourt);
+  // The bar's height changes with its note; keep the picture right above it.
+  new ResizeObserver(() => {
+    if (!courtShown) return;
+    fitCourtBar();
+    if (courtView) layoutCourtStage();
+  }).observe(courtBar);
   video.addEventListener("loadedmetadata", () => { if (courtShown) placeCourtLayer(); });
   video.addEventListener("seeked", drawCourtStill);
 

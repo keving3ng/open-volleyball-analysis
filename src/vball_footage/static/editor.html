@@ -98,7 +98,7 @@
     <button id="splitClip" title="Cut the clip in two at the playhead">Split at playhead</button>
     <button id="openAdjust" title="Open the clip adjustment panel">Adjust&hellip;</button>
     <button id="rejectClip" title="Remove it from the cut: not gameplay">Not a clip</button>
-    <button id="undoReject" title="Bring back the last clip marked not a clip">Undo not a clip</button>
+    <button id="undo" title="Nothing to undo" disabled>Undo</button>
     <span class="hint">Click a clip on the timeline to select it.</span>
   </div>
 </div>
@@ -390,7 +390,35 @@
   document.getElementById("frameForward").addEventListener("click", () => stepFrame(1));
   document.getElementById("forward5").addEventListener("click", () => skipBy(MAIN_STEP_SECONDS));
 
-  async function saveAll(successMessage) {
+  // Global undo: every save first records the state as it was at the previous save.
+  const undoHistory = [];
+  const MAX_UNDO = 100;
+  let lastSaved = null;
+
+  function snapshot(label) {
+    return {
+      label: label,
+      trim: { ...trim },
+      spans: autoSpans.map((span) => ({ ...span })),
+      rejected: rejectedSpans.map((span) => ({ ...span })),
+      selected: selected,
+    };
+  }
+
+  function renderUndo() {
+    const button = document.getElementById("undo");
+    const last = undoHistory[undoHistory.length - 1];
+    button.disabled = !last;
+    button.title = last ? `Undo: ${last.label}` : "Nothing to undo";
+  }
+
+  async function saveAll(successMessage, recordUndo = true) {
+    if (recordUndo && lastSaved) {
+      undoHistory.push({ ...lastSaved, label: successMessage.split(". ")[0].replace(/\.$/, "") });
+      if (undoHistory.length > MAX_UNDO) undoHistory.shift();
+    }
+    lastSaved = snapshot("");
+    renderUndo();
     const response = await fetch("/api/spans", {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
@@ -574,21 +602,23 @@
     selected = Math.min(selected, autoSpans.length - 1);
     if (selected >= 0) requestSeek(autoSpans[selected].start);
     render();
-    saveAll(`Clip ${number} marked not a clip. Use Undo not a clip to bring it back.`);
+    saveAll(`Clip ${number} marked not a clip. Undo brings it back.`);
   }
 
-  function undoReject() {
-    const span = rejectedSpans.pop();
-    if (!span) {
+  function undoLast() {
+    const previous = undoHistory.pop();
+    if (!previous) {
       showSnackbar("Nothing to undo.");
       return;
     }
-    autoSpans.push(span);
-    autoSpans.sort((a, b) => a.start - b.start);
-    selected = autoSpans.indexOf(span);
-    requestSeek(span.start);
+    if (adjusting) closeAdjustWithoutMessage();
+    trim = { ...previous.trim };
+    autoSpans = previous.spans;
+    rejectedSpans = previous.rejected;
+    selected = Math.min(previous.selected, autoSpans.length - 1);
+    if (selected >= 0) requestSeek(autoSpans[selected].start);
     render();
-    saveAll(`Clip ${selected + 1} restored.`);
+    saveAll(`Undone: ${previous.label}.`, false);
   }
 
   function playSelectedClip() {
@@ -636,7 +666,7 @@
     document.getElementById("clipBar").style.display = "block";
     document.getElementById("mainPanel").style.display = "flex";
     setView(trim.start, trim.end);
-    if (save) saveAll(`Clip ${selected + 1} saved.`);
+    if (save) saveAll(`Clip ${selected + 1} adjusted. Saved.`);
     else showSnackbar("Changes cancelled.");
   }
 
@@ -675,7 +705,7 @@
   document.getElementById("rejectClip").addEventListener("click", rejectSelected);
   document.getElementById("splitClip").addEventListener("click", splitAtPlayhead);
   document.getElementById("adjustSplit").addEventListener("click", splitAtPlayhead);
-  document.getElementById("undoReject").addEventListener("click", undoReject);
+  document.getElementById("undo").addEventListener("click", undoLast);
   document.getElementById("adjustReject").addEventListener("click", rejectSelected);
   document.getElementById("startEarlier").addEventListener("click", () => nudge("start", -SECOND));
   document.getElementById("startLater").addEventListener("click", () => nudge("start", SECOND));
@@ -763,7 +793,7 @@
     { id: "splitClip", keys: ["S"], badge: "S" },
     { id: "adjustSplit", keys: ["S"], badge: "S" },
     { id: "rejectClip", keys: ["X"], badge: "X" },
-    { id: "undoReject", keys: ["Z"], badge: "Z" },
+    { id: "undo", keys: ["Z"], badge: "Z" },
     { id: "startEarlier", keys: ["Q"], badge: "Q" },
     { id: "startLater", keys: ["W"], badge: "W" },
     { id: "endLater", keys: ["E"], badge: "E" },
@@ -804,6 +834,11 @@
   }
 
   document.addEventListener("keydown", (event) => {
+    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "z" && !event.shiftKey) {
+      event.preventDefault();
+      undoLast();
+      return;
+    }
     if (event.ctrlKey || event.metaKey || event.altKey) return;
     if (event.target.tagName === "SELECT" || event.target.tagName === "TEXTAREA") return;
     const name = keyName(event);
@@ -827,6 +862,7 @@
     duration = data.duration;
     autoSpans = data.spans;
     rejectedSpans = data.rejected || [];
+    lastSaved = snapshot("");
     trim = {
       start: typeof data.trim_start === "number" ? data.trim_start : 0,
       end: typeof data.trim_end === "number" ? data.trim_end : duration,

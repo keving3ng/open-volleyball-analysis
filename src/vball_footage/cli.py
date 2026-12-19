@@ -1,9 +1,11 @@
 """Command-line entry point. Processing runs intake, then dead-time cutting, then writes review files."""
 
 import argparse
+import json
 import sys
 from pathlib import Path
 
+from vball_footage.tracking import run_tracking
 from vball_footage.dead_time import Span, active_spans, merge_overlapping, motion_scores, pad_spans
 from vball_footage.editor import EditorFiles, serve
 from vball_footage.intake import resolve_source
@@ -20,6 +22,8 @@ def build_parser() -> argparse.ArgumentParser:
                         help="skip processing and open the span editor on existing results")
     parser.add_argument("--edit", action="store_true", help="after processing, open the span editor")
     parser.add_argument("--port", type=int, default=DEFAULT_PORT, help="port for the span editor")
+    parser.add_argument("--track", action="store_true",
+                        help="after processing, detect and track people on the play spans")
     return parser
 
 
@@ -62,6 +66,12 @@ def main(argv: list[str] | None = None) -> int:
         serve(_editor_files(video, args.work_dir), args.port)
         return 0
     video = _process(args.source, args.work_dir)
+    if args.track:
+        review_dir = args.work_dir / "review"
+        spans_payload = json.loads((review_dir / "spans.json").read_text())
+        spans = [(span["start"], span["end"]) for span in spans_payload["spans"]]
+        count = run_tracking(video, spans, review_dir / "tracks.json")
+        print(f"{count} tracks written to {review_dir / 'tracks.json'}", file=sys.stdout)
     if args.edit:
         serve(_editor_files(video, args.work_dir), args.port)
     return 0

@@ -10,6 +10,10 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = ["pytest>=8"]
+tracking = [
+    "torch>=2.3",
+    "torchvision>=0.18",
+]
 
 [project.scripts]
 open-volleyball = "vball_footage.cli:main"

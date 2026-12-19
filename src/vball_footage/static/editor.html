@@ -22,6 +22,7 @@
   .kept { position: absolute; top: 0; bottom: 0; background: #2c3f36; }
   .clip { position: absolute; top: 14px; bottom: 14px; background: #56c98e; opacity: 0.75; border-radius: 2px; cursor: pointer; }
   .clip:hover { opacity: 1; }
+  .rejected { position: absolute; top: 24px; bottom: 24px; background: #e5484d; opacity: 0.6; pointer-events: none; }
   .clip.selected { background: #ffd166; opacity: 1; top: 8px; bottom: 8px; }
   .handle.clipHandle { background: #ffd166; }
   .card { background: #1d2024; border: 1px solid #3a3d42; border-radius: 8px; padding: 10px 14px; margin: 8px 0; }
@@ -79,7 +80,8 @@
     <button id="extendStart" title="Start the clip 1 s earlier (Q)">+1 s start</button>
     <button id="extendEnd" title="End the clip 1 s later (E)">+1 s end</button>
     <button id="openAdjust" title="Open the clip adjustment panel (A)">Adjust&hellip;</button>
-    <span class="hint">Keys: N / P next / previous clip, Q +1 s start, E +1 s end, A adjust. Click a clip on the timeline to select it.</span>
+    <button id="rejectClip" title="Remove it: not gameplay (X). U undoes.">Not a clip</button>
+    <span class="hint">Keys: N / P next / previous clip, Q +1 s start, E +1 s end, A adjust, X not a clip, U undo. Click a clip on the timeline to select it.</span>
   </div>
 </div>
 <div class="card" id="adjustPanel" style="display:none">
@@ -96,6 +98,7 @@
     <button id="adjustPlay">Play clip</button>
     <button id="adjustSave">Save</button>
     <button id="adjustCancel">Cancel</button>
+    <button id="adjustReject">Not a clip</button>
     <span>Clip: <strong id="adjustText"></strong></span>
   </div>
   <div class="hint">Drag the yellow handles on the timeline above; the video follows. Esc cancels, Enter saves.</div>
@@ -118,6 +121,7 @@
   <span style="background:#1f2124"></span> trimmed away
   <span style="background:#56c98e"></span> rally clips
   <span style="background:#ffd166"></span> selected clip
+  <span style="background:#e5484d"></span> marked not a clip
 </div>
 <script>
   const video = document.getElementById("video");
@@ -138,6 +142,7 @@
   let seekInFlight = false;
   let activeTrim = "start";
   let selected = -1;
+  let rejectedSpans = [];
   let adjusting = false;
   let adjustBackup = null;
   const clipHandles = { start: document.getElementById("clipHandleStart"), end: document.getElementById("clipHandleEnd") };
@@ -220,7 +225,13 @@
   }
 
   function render() {
-    timeline.querySelectorAll(".clip").forEach((element) => element.remove());
+    timeline.querySelectorAll(".clip, .rejected").forEach((element) => element.remove());
+    rejectedSpans.forEach((span) => {
+      const mark = document.createElement("div");
+      mark.className = "rejected";
+      placeBand(mark, span.start, span.end);
+      timeline.insertBefore(mark, playhead);
+    });
     document.getElementById("dimLeft").style.display = "none";
     document.getElementById("dimRight").style.display = "none";
     placeBand(document.getElementById("kept"), trim.start, trim.end);
@@ -354,7 +365,9 @@
     const response = await fetch("/api/spans", {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ duration: duration, trim_start: trim.start, trim_end: trim.end, spans: autoSpans }),
+      body: JSON.stringify({
+        duration: duration, trim_start: trim.start, trim_end: trim.end, spans: autoSpans, rejected: rejectedSpans,
+      }),
     });
     const message = response.ok ? successMessage : "Save failed. Your change is not saved.";
     setStatus(message);
@@ -425,6 +438,8 @@
     else if (key === "q") extendSelected("start");
     else if (key === "e") extendSelected("end");
     else if (key === "a") openAdjust();
+    else if (key === "x") rejectSelected();
+    else if (key === "u") undoReject();
     else if (event.key === " ") togglePlay();
     else if (event.key === "ArrowLeft") requestSeek(Math.max(trim.start, video.currentTime - MAIN_STEP_SECONDS));
     else if (event.key === "ArrowRight") requestSeek(Math.min(trim.end, video.currentTime + MAIN_STEP_SECONDS));
@@ -462,7 +477,7 @@
   function renderClipText() {
     const text = document.getElementById("clipText");
     const hasClip = selected >= 0 && selected < autoSpans.length;
-    ["playClip", "extendStart", "extendEnd", "openAdjust", "prevClip", "nextClip"].forEach((id) => {
+    ["playClip", "extendStart", "extendEnd", "openAdjust", "rejectClip", "prevClip", "nextClip"].forEach((id) => {
       document.getElementById(id).disabled = !hasClip;
     });
     if (!hasClip) {
@@ -508,6 +523,33 @@
     saveAll(`Clip ${selected + 1}: ${which} +${Math.abs(applied).toFixed(1)} s. Saved.`);
   }
 
+  // "Not a clip": remove it from the cut but keep it as a labelled non-gameplay example.
+  function rejectSelected() {
+    if (selected < 0) return;
+    if (adjusting) closeAdjustWithoutMessage();
+    const number = selected + 1;
+    const [span] = autoSpans.splice(selected, 1);
+    rejectedSpans.push(span);
+    selected = Math.min(selected, autoSpans.length - 1);
+    if (selected >= 0) requestSeek(autoSpans[selected].start);
+    render();
+    saveAll(`Clip ${number} marked not a clip. Press U to undo.`);
+  }
+
+  function undoReject() {
+    const span = rejectedSpans.pop();
+    if (!span) {
+      showSnackbar("Nothing to undo.");
+      return;
+    }
+    autoSpans.push(span);
+    autoSpans.sort((a, b) => a.start - b.start);
+    selected = autoSpans.indexOf(span);
+    requestSeek(span.start);
+    render();
+    saveAll(`Clip ${selected + 1} restored.`);
+  }
+
   function playSelectedClip() {
     if (selected < 0) return;
     playRange = { ...autoSpans[selected] };
@@ -528,6 +570,18 @@
     document.getElementById("adjustTitle").textContent = `Adjust clip ${selected + 1}`;
     setView(span.start - pad, span.end + pad);
     requestSeek(span.start);
+  }
+
+  function closeAdjustWithoutMessage() {
+    if (adjustBackup) Object.assign(autoSpans[selected], adjustBackup);
+    adjusting = false;
+    adjustBackup = null;
+    playRange = null;
+    video.pause();
+    document.getElementById("adjustPanel").style.display = "none";
+    document.getElementById("clipBar").style.display = "block";
+    document.getElementById("mainPanel").style.display = "flex";
+    setView(trim.start, trim.end);
   }
 
   function closeAdjust(save) {
@@ -575,6 +629,8 @@
   document.getElementById("extendStart").addEventListener("click", () => extendSelected("start"));
   document.getElementById("extendEnd").addEventListener("click", () => extendSelected("end"));
   document.getElementById("openAdjust").addEventListener("click", openAdjust);
+  document.getElementById("rejectClip").addEventListener("click", rejectSelected);
+  document.getElementById("adjustReject").addEventListener("click", rejectSelected);
   document.getElementById("startEarlier").addEventListener("click", () => nudge("start", -SECOND));
   document.getElementById("startLater").addEventListener("click", () => nudge("start", SECOND));
   document.getElementById("endEarlier").addEventListener("click", () => nudge("end", -SECOND));
@@ -598,6 +654,7 @@
     const data = await (await fetch("/api/spans")).json();
     duration = data.duration;
     autoSpans = data.spans;
+    rejectedSpans = data.rejected || [];
     trim = {
       start: typeof data.trim_start === "number" ? data.trim_start : 0,
       end: typeof data.trim_end === "number" ? data.trim_end : duration,

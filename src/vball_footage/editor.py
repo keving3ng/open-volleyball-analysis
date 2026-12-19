@@ -57,7 +57,8 @@ def make_handler(files: EditorFiles, port: int) -> type[BaseHTTPRequestHandler]:
                 return
             duration = float(payload["duration"])
             write_trim_json(duration, float(payload["trim_start"]), float(payload["trim_end"]), files.trim_json)
-            write_spans_json(_spans_from(payload), duration, files.spans_json)
+            write_spans_json(_spans_from(payload, "spans"), duration, files.spans_json,
+                             rejected=_spans_from(payload, "rejected"))
             self._send_bytes(b'{"saved": true}', "application/json")
 
         def _read_payload(self) -> dict[str, object] | None:
@@ -117,9 +118,10 @@ def _valid_payload(payload: object) -> bool:
     if not _is_number(payload.get("trim_start", 0)) or not _is_number(payload.get("trim_end", 0)):
         return False
     spans = payload.get("spans")
-    if not isinstance(spans, list):
+    rejected = payload.get("rejected", [])
+    if not isinstance(spans, list) or not isinstance(rejected, list):
         return False
-    return all(_valid_span(span) for span in spans)
+    return all(_valid_span(span) for span in spans + rejected)
 
 
 def _valid_span(span: object) -> bool:
@@ -130,10 +132,10 @@ def _valid_span(span: object) -> bool:
     return _is_number(start) and _is_number(end) and 0 <= start < end
 
 
-def _spans_from(payload: dict[str, object]) -> list[Span]:
-    raw = payload["spans"]
+def _spans_from(payload: dict[str, object], key: str) -> list[Span]:
+    raw = payload.get(key, [])
     if not isinstance(raw, list):
-        raise TypeError("spans must be a list")
+        raise TypeError(f"{key} must be a list")
     spans = [Span(float(item["start"]), float(item["end"])) for item in raw]
     return sorted(spans, key=lambda span: span.start)
 
@@ -157,12 +159,13 @@ def _byte_range(match: re.Match[str] | None, size: int) -> tuple[int, int]:
 def _read_state(files: EditorFiles) -> str:
     """Editor state: the source duration, the saved trim (or the full length), and any cutter spans."""
     trim = read_trim(files.trim_json) or (0.0, files.duration)
-    spans = json.loads(files.spans_json.read_text())["spans"] if files.spans_json.exists() else []
+    saved = json.loads(files.spans_json.read_text()) if files.spans_json.exists() else {}
     return json.dumps({
         "duration": files.duration,
         "trim_start": trim[0],
         "trim_end": trim[1],
-        "spans": spans,
+        "spans": saved.get("spans", []),
+        "rejected": saved.get("rejected", []),
     })
 
 

@@ -19,11 +19,13 @@ Manifest (paths relative to the manifest file):
 
 import argparse
 import json
+import time
 from dataclasses import dataclass, replace
 from pathlib import Path
 
-from vball_footage.ball import RallySettings, rally_spans, read_ball_track, track_fps
-from vball_footage.dead_time import Span, merge_overlapping
+from vball_footage.ball import RallySettings, read_ball_track
+from vball_footage.dead_time import Span
+from vball_footage.pipeline import Factor, all_factors, cut_rallies, enabled_factors
 from vball_footage.rally_report import RallyReport, compare, read_ground_truth
 
 SPOT_CHECK_SECONDS = 16.0
@@ -53,16 +55,10 @@ class SpotCheckScore:
         )
 
 
-def predicted_spans(track_path: Path, window: tuple[float, float], settings: RallySettings) -> list[Span]:
-    """Rally spans from a saved ball track, clipped to the window, overlaps merged (as the cutter does)."""
-    track = read_ball_track(track_path)
-    if not track:
-        return []
-    fps = track_fps(track)
-    low, high = window
-    clipped = [Span(max(low, s.start), min(high, s.end)) for s in rally_spans(track, fps, settings)
-               if s.end > low and s.start < high]
-    return merge_overlapping(clipped)
+def predicted_spans(track_path: Path, window: tuple[float, float], settings: RallySettings,
+                    factors: list[Factor]) -> list[Span]:
+    """Rally spans from a saved ball track, cut exactly as processing cuts them."""
+    return cut_rallies(read_ball_track(track_path), window, settings, factors)
 
 
 def read_spot_checks(path: Path, video_id: str) -> list[SpotCheck]:
@@ -98,9 +94,9 @@ def score_spot_checks(predicted: list[Span], checks: list[SpotCheck]) -> SpotChe
     return SpotCheckScore(len(checks), play_seconds, play_kept, dead_kept, missed)
 
 
-def score_video(entry: dict, base: Path, settings: RallySettings) -> list[str]:
+def score_video(entry: dict, base: Path, settings: RallySettings, factors: list[Factor]) -> list[str]:
     window = (float(entry["window"][0]), float(entry["window"][1]))
-    predicted = predicted_spans(base / entry["ball_track"], window, settings)
+    predicted = predicted_spans(base / entry["ball_track"], window, settings, factors)
     lines = []
     if "ground_truth" in entry:
         truth = read_ground_truth(base / entry["ground_truth"])
@@ -114,7 +110,7 @@ def score_video(entry: dict, base: Path, settings: RallySettings) -> list[str]:
     return lines
 
 
-def ground_truth_reports(manifest: Path, settings: RallySettings) -> list[RallyReport]:
+def ground_truth_reports(manifest: Path, settings: RallySettings, factors: list[Factor]) -> list[RallyReport]:
     """Whole-window reports for every video with full ground truth (for totals)."""
     entries = json.loads(manifest.read_text())["videos"]
     reports = []
@@ -122,7 +118,7 @@ def ground_truth_reports(manifest: Path, settings: RallySettings) -> list[RallyR
         if "ground_truth" not in entry:
             continue
         window = (float(entry["window"][0]), float(entry["window"][1]))
-        predicted = predicted_spans(manifest.parent / entry["ball_track"], window, settings)
+        predicted = predicted_spans(manifest.parent / entry["ball_track"], window, settings, factors)
         reports.append(compare(predicted, read_ground_truth(manifest.parent / entry["ground_truth"]), window))
     return reports
 
@@ -132,6 +128,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("manifest", type=Path, help="JSON file listing labelled videos")
     parser.add_argument("--min-density", type=float, help="override RallySettings.min_density")
     parser.add_argument("--max-y", type=float, help="override RallySettings.max_y")
+    parser.add_argument("--ablate", action="store_true",
+                        help="score every factor with and without it and print a scorecard")
     return parser
 
 
@@ -144,16 +142,61 @@ def settings_from(args: argparse.Namespace) -> RallySettings:
     return replace(RallySettings(), **overrides)
 
 
-def main(argv: list[str] | None = None) -> int:
-    args = build_parser().parse_args(argv)
-    settings = settings_from(args)
-    for entry in json.loads(args.manifest.read_text())["videos"]:
+@dataclass(frozen=True)
+class AblationRow:
+    factor: str
+    default_on: bool
+    fixes_default: int
+    fixes_flipped: int
+    seconds: float
+
+    def summary(self) -> str:
+        state = "on" if self.default_on else "off"
+        flipped = "off" if self.default_on else "on"
+        change = self.fixes_flipped - self.fixes_default
+        return (f"{self.factor:<24} default {state:<3} fixes {self.fixes_default} -> {self.fixes_flipped} "
+                f"when {flipped} ({change:+d}), scored in {self.seconds:.1f}s")
+
+
+def ablation_rows(manifest: Path, settings: RallySettings) -> list[AblationRow]:
+    """For each registered factor: total fixes needed with the defaults, and with that one factor flipped."""
+    defaults = enabled_factors({})
+    baseline = _total_fixes(manifest, settings, defaults)
+    rows = []
+    for factor in all_factors():
+        flipped = enabled_factors({factor.name: not factor.default_on})
+        started = time.monotonic()
+        fixes = _total_fixes(manifest, settings, flipped)
+        rows.append(AblationRow(factor.name, factor.default_on, baseline, fixes, time.monotonic() - started))
+    return rows
+
+
+def _total_fixes(manifest: Path, settings: RallySettings, factors: list[Factor]) -> int:
+    return sum(report.fixes_needed for report in ground_truth_reports(manifest, settings, factors))
+
+
+def _print_scores(manifest: Path, settings: RallySettings) -> None:
+    factors = enabled_factors({})
+    for entry in json.loads(manifest.read_text())["videos"]:
         print(f"== {entry['name']}")
-        for line in score_video(entry, args.manifest.parent, settings):
+        for line in score_video(entry, manifest.parent, settings, factors):
             print("   " + line)
-    reports = ground_truth_reports(args.manifest, settings)
+    reports = ground_truth_reports(manifest, settings, factors)
     if reports:
         fixes = sum(r.fixes_needed for r in reports)
         clips = sum(r.clips for r in reports)
         print(f"== total: {fixes} fixes needed over {clips} clips")
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = build_parser().parse_args(argv)
+    settings = settings_from(args)
+    if not args.ablate:
+        _print_scores(args.manifest, settings)
+        return 0
+    rows = ablation_rows(args.manifest, settings)
+    if not rows:
+        print("no optional factors registered")
+    for row in rows:
+        print(row.summary())
     return 0

@@ -11,7 +11,6 @@ from pathlib import Path
 
 from vball_footage.ball import (
     RallySettings,
-    rally_spans,
     read_ball_track,
     track_ball,
     write_ball_track,
@@ -27,6 +26,14 @@ from vball_footage.dead_time import (
 from vball_footage.editor import EditorFiles, EditorSession, serve
 from vball_footage.intake import resolve_source
 from vball_footage.library import FolderLibrary
+from vball_footage.pipeline import (
+    Step,
+    cut_rallies,
+    enabled_factors,
+    read_factor_overrides,
+    run_steps,
+    video_minutes,
+)
 from vball_footage.review import (
     BALL_TRACK_FILE_NAME,
     PROXY_FILE_NAME,
@@ -111,32 +118,53 @@ def _motion_spans(video: Path, window: tuple[float, float]) -> list[Span]:
     return merge_overlapping(pad_spans(spans, window[1], floor_seconds=window[0]))
 
 
-def _ball_spans(video: Path, window: tuple[float, float], work_dir: Path, weights: Path,
-                settings: RallySettings) -> list[Span]:
+def _track_ball_step(video: Path, window: tuple[float, float], work_dir: Path, weights: Path) -> None:
     if not weights.exists():
         raise FileNotFoundError(WEIGHTS_HELP.format(path=weights))
-    track_path = _review_dir(work_dir) / BALL_TRACK_FILE_NAME
     samples = track_ball(video, window, weights, select_device())
-    write_ball_track(samples, track_path)
-    fps = len(samples) / (window[1] - window[0]) if window[1] > window[0] else 0.0
-    spans = rally_spans(read_ball_track(track_path), fps, settings)
-    clamped = [Span(max(window[0], span.start), min(window[1], span.end)) for span in spans]
-    return merge_overlapping(clamped)
+    write_ball_track(samples, _review_dir(work_dir) / BALL_TRACK_FILE_NAME)
 
 
-def _process(video: Path, work_dir: Path, cutter: str, weights: Path, settings: RallySettings) -> None:
+def _cut_step(video: Path, window: tuple[float, float], work_dir: Path, cutter: str, settings: RallySettings) -> None:
     review_dir = _review_dir(work_dir)
-    review_dir.mkdir(parents=True, exist_ok=True)
-    window = _trim_window(video, work_dir)
-    duration = video_duration(video)
     if cutter == "ball":
-        spans = _ball_spans(video, window, work_dir, weights, settings)
+        factors = enabled_factors(read_factor_overrides(review_dir))
+        spans = cut_rallies(read_ball_track(review_dir / BALL_TRACK_FILE_NAME), window, settings, factors)
     else:
         spans = _motion_spans(video, window)
     write_spans_csv(spans, review_dir / "spans.csv")
-    write_spans_json(spans, duration, review_dir / "spans.json")
-    render_kept_video(video, spans, review_dir / "kept_spans.mp4")
+    write_spans_json(spans, video_duration(video), review_dir / "spans.json")
     print(f"{len(spans)} play spans written to {review_dir}", flush=True)
+
+
+def _render_step(video: Path, work_dir: Path) -> None:
+    review_dir = _review_dir(work_dir)
+    saved = json.loads((review_dir / "spans.json").read_text())
+    spans = [Span(float(item["start"]), float(item["end"])) for item in saved["spans"]]
+    render_kept_video(video, spans, review_dir / "kept_spans.mp4")
+
+
+def _processing_steps(video: Path, work_dir: Path, options: argparse.Namespace) -> list[Step]:
+    window = _trim_window(video, work_dir)
+    settings = RallySettings(max_y=options.max_y)
+    steps = [
+        Step("cut_rallies", (BALL_TRACK_FILE_NAME,) if options.cutter == "ball" else (), ("spans.json", "spans.csv"),
+             lambda: _cut_step(video, window, work_dir, options.cutter, settings)),
+        Step("render_kept", ("spans.json",), ("kept_spans.mp4",), lambda: _render_step(video, work_dir)),
+    ]
+    if options.cutter == "ball":
+        steps.append(Step("track_ball", (), (BALL_TRACK_FILE_NAME,),
+                          lambda: _track_ball_step(video, window, work_dir, options.ball_weights)))
+    if options.track:
+        steps.append(Step("track_players", ("spans.json",), ("tracks.json",), lambda: _run_tracking(video, work_dir)))
+    return steps
+
+
+def _process(video: Path, work_dir: Path, options: argparse.Namespace) -> None:
+    review_dir = _review_dir(work_dir)
+    review_dir.mkdir(parents=True, exist_ok=True)
+    minutes = video_minutes(_trim_window(video, work_dir))
+    run_steps(_processing_steps(video, work_dir, options), set(), review_dir, minutes)
 
 
 def _run_tracking(video: Path, work_dir: Path) -> None:
@@ -180,9 +208,7 @@ def main(argv: list[str] | None = None) -> int:
     _review_dir(args.work_dir).mkdir(parents=True, exist_ok=True)
     (_review_dir(args.work_dir) / SOURCE_FILE_NAME).write_text(f"{source}\n")
     analysis = _analysis_video(source, args.work_dir)
-    _process(analysis, args.work_dir, args.cutter, args.ball_weights, RallySettings(max_y=args.max_y))
-    if args.track:
-        _run_tracking(analysis, args.work_dir)
+    _process(analysis, args.work_dir, args)
     if args.edit:
         serve(EditorSession(_editor_files(source, args.work_dir)), args.port)
     return 0

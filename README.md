@@ -116,6 +116,20 @@ merged or split rallies, false clips), plus play and dead time kept in spot-chec
 that has been fixed in the editor is ground truth: copy its `spans.json` and list it in the manifest.
 `--min-density` and `--max-y` try other rule settings without re-tracking.
 
+### Steps and factors
+
+Processing runs as named steps (`track_ball`, `cut_rallies`, `render_kept`, and `track_players` with
+`--track`). Each run writes `review/timings.json` with the seconds each step took per minute of video.
+
+The rally decision is a chain of optional **factors**, defined in `src/vball_footage/pipeline.py`: a factor
+either filters ball samples before the rally rule or adjusts clips after it. Switch factors per video in
+`review/pipeline.json`, for example `{"factors": {"distractor_mask": false}}`. To see whether each factor
+earns its place, score every factor with and without it:
+
+```bash
+open-volleyball-score work/benchmark.json --ablate
+```
+
 ## Licence
 
 MIT. See [LICENSE](LICENSE). Third-party code and model notices are in

@@ -22,6 +22,8 @@
   .rosterBar .rosterPlayer { padding: 4px 10px; border-radius: 4px; background: #2b4a3c; border: 1px solid #3ecf8e; color: #e8e8e8; cursor: pointer; margin-right: 4px; }
   .courtLayer { position: absolute; overflow: visible; pointer-events: none; }
   /* Court mode shows a still frame and a shield over the player, so a stray click can't play or seek it. */
+  /* SVG elements ignore the hidden attribute unless told to, so the court stayed on screen after closing. */
+  .courtLayer[hidden], .playersLayer[hidden], .courtStill[hidden], .courtShield[hidden] { display: none; }
   .courtStill { position: absolute; }
   .courtShield { position: absolute; inset: 0; }
   .player.courtMode video, .player.courtMode .overlay, .player.courtMode .bigIcon { visibility: hidden; }

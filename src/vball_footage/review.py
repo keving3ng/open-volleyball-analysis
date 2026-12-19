@@ -46,7 +46,7 @@ def write_spans_json(spans: list[Span], total_seconds: float, out_path: Path) ->
     out_path.write_text(json.dumps(payload, indent=2) + "\n")
 
 
-SCRUB_WIDTH = 640
+SCRUB_WIDTH = 1920
 SCRUB_KEYFRAME_SECONDS = 1
 
 

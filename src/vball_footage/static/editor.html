@@ -10,6 +10,7 @@
   .overlay { position: absolute; left: 0; right: 0; bottom: 0; padding: 28px 14px 10px; display: flex; gap: 12px; align-items: center; background: linear-gradient(transparent, rgba(0,0,0,0.75)); opacity: 0; transition: opacity 0.2s; pointer-events: none; font-variant-numeric: tabular-nums; }
   .player:hover .overlay, .player.paused .overlay { opacity: 1; }
   .bigIcon { position: absolute; left: 50%; top: 50%; width: 72px; height: 72px; margin: -36px 0 0 -36px; border-radius: 50%; background: rgba(0,0,0,0.55); color: #fff; font-size: 30px; display: flex; align-items: center; justify-content: center; opacity: 0; transform: scale(0.8); transition: opacity 0.25s, transform 0.25s; pointer-events: none; }
+  .gapBadge { position: absolute; left: 12px; top: 12px; padding: 4px 10px; border-radius: 4px; background: rgba(229,72,77,0.85); color: #fff; font-size: 13px; pointer-events: none; display: none; }
   .bigIcon.flash { opacity: 1; transform: scale(1); }
   .hoverLine { position: absolute; top: 0; bottom: 0; width: 1px; background: rgba(255,255,255,0.6); pointer-events: none; display: none; }
   .hoverTip { position: absolute; top: -30px; transform: translateX(-50%); background: #e8e8e8; color: #15171a; font-size: 12px; padding: 3px 7px; border-radius: 4px; pointer-events: none; white-space: nowrap; display: none; font-variant-numeric: tabular-nums; }
@@ -45,6 +46,7 @@
 <div class="player paused" id="player">
   <video id="video" src="/proxy" preload="auto"></video>
   <div class="bigIcon" id="bigIcon">&#9654;</div>
+  <div class="gapBadge" id="gapBadge">Between clips</div>
   <div class="overlay"><span id="overlayIcon">&#9654;</span><span id="overlayTime">0:00 / 0:00</span></div>
 </div>
 <div class="timeline" id="timeline">
@@ -95,6 +97,8 @@
     <button id="shrinkStart" title="Start the clip 1 s later">&minus;1 s start</button>
     <button id="extendEnd" title="End the clip 1 s later">+1 s end</button>
     <button id="shrinkEnd" title="End the clip 1 s earlier">&minus;1 s end</button>
+    <button id="startHere" title="Set the selected clip's start to the playhead">Start here</button>
+    <button id="endHere" title="Set the selected clip's end to the playhead">End here</button>
     <button id="splitClip" title="Cut the clip in two at the playhead">Split at playhead</button>
     <button id="openAdjust" title="Open the clip adjustment panel">Adjust&hellip;</button>
     <button id="rejectClip" title="Remove it from the cut: not gameplay">Not a clip</button>
@@ -516,7 +520,7 @@
   function renderClipText() {
     const text = document.getElementById("clipText");
     const hasClip = selected >= 0 && selected < autoSpans.length;
-    ["playClip", "splitClip", "extendStart", "shrinkStart", "extendEnd", "shrinkEnd", "openAdjust", "rejectClip", "prevClip", "nextClip"].forEach((id) => {
+    ["playClip", "startHere", "endHere", "splitClip", "extendStart", "shrinkStart", "extendEnd", "shrinkEnd", "openAdjust", "rejectClip", "prevClip", "nextClip"].forEach((id) => {
       document.getElementById(id).disabled = !hasClip;
     });
     if (!hasClip) {
@@ -563,7 +567,7 @@
       showSnackbar(`Clip ${selected + 1} is already at ${limit}.`);
       return;
     }
-    requestSeek(autoSpans[selected][which]);
+    reviewEdge(which);
     const sign = grow ? "+" : "\u2212";
     saveAll(`Clip ${selected + 1}: ${which} ${sign}${Math.abs(applied).toFixed(1)} s. Saved.`);
   }
@@ -591,6 +595,71 @@
     render();
     saveAll(`Clip ${index + 1} split into clips ${index + 1} and ${index + 2}. Saved.`);
   }
+
+  const REVIEW_SECONDS = 2;
+
+  // After an edge moves, show it: a new end plays its last 2 s and stops on the end frame; a new start plays
+  // from the start. The clip stays selected, so further edits keep applying to it.
+  function reviewEdge(which) {
+    const span = autoSpans[selected];
+    if (which === "start") {
+      if (!adjusting) playRange = null;
+      requestSeek(span.start);
+      video.play();
+      return;
+    }
+    if (!adjusting) playRange = { start: span.start, end: span.end };
+    requestSeek(Math.max(span.start, span.end - REVIEW_SECONDS));
+    video.play();
+  }
+
+  // Stop exactly on a range end (timeupdate alone can overshoot by a quarter second).
+  function enforcePlayRange() {
+    if (video.paused || !playRange || video.currentTime < playRange.end) return;
+    video.pause();
+    requestSeek(playRange.end - FRAME_SECONDS);
+    if (!adjusting) playRange = null;
+  }
+
+  // Set the selected clip's start or end to the playhead: watch past the end, then mark where it should stop.
+  // The clip an edge mark applies to: the clip under the playhead, otherwise the clip just before the
+  // playhead (for an end) or just after it (for a start).
+  function clipForEdge(which, seconds) {
+    const inside = autoSpans.findIndex((span) => seconds >= span.start && seconds <= span.end);
+    if (inside >= 0) return inside;
+    if (which === "end") {
+      let previous = -1;
+      autoSpans.forEach((span, index) => { if (span.end <= seconds) previous = index; });
+      return previous;
+    }
+    return autoSpans.findIndex((span) => span.start >= seconds);
+  }
+
+  function setEdgeHere(which) {
+    const target = clipForEdge(which, video.currentTime);
+    if (target < 0) {
+      showSnackbar(`No clip ${which === "end" ? "before" : "after"} the playhead.`);
+      return;
+    }
+    selected = target;
+    const before = autoSpans[selected][which];
+    const applied = moveEdge(which, video.currentTime - before);
+    render();
+    if (Math.abs(applied) < 0.01) {
+      showSnackbar(`Clip ${selected + 1} ${which} can't move there (another clip, the trim, or too short).`);
+      return;
+    }
+    if (which === "end") video.pause();
+    saveAll(`Clip ${selected + 1}: ${which} set to ${clock(autoSpans[selected][which])}. Saved.`);
+  }
+
+  function renderGapBadge() {
+    const t = video.currentTime;
+    const outside = autoSpans.length > 0 && t >= trim.start && t < trim.end && !insideClip(t);
+    document.getElementById("gapBadge").style.display = outside ? "block" : "none";
+  }
+  video.addEventListener("timeupdate", renderGapBadge);
+  video.addEventListener("seeked", renderGapBadge);
 
   // "Not a clip": remove it from the cut but keep it as a labelled non-gameplay example.
   function rejectSelected() {
@@ -674,7 +743,7 @@
     moveEdge(which, delta);
     playRange = autoSpans[selected];
     render();
-    requestSeek(autoSpans[selected][which]);
+    reviewEdge(which);
   }
 
   function dragClipHandle(which) {
@@ -704,6 +773,8 @@
   document.getElementById("openAdjust").addEventListener("click", openAdjust);
   document.getElementById("rejectClip").addEventListener("click", rejectSelected);
   document.getElementById("splitClip").addEventListener("click", splitAtPlayhead);
+  document.getElementById("startHere").addEventListener("click", () => setEdgeHere("start"));
+  document.getElementById("endHere").addEventListener("click", () => setEdgeHere("end"));
   document.getElementById("adjustSplit").addEventListener("click", splitAtPlayhead);
   document.getElementById("undo").addEventListener("click", undoLast);
   document.getElementById("adjustReject").addEventListener("click", rejectSelected);
@@ -768,7 +839,10 @@
   loadFastForwardSettings();
   // timeupdate fires only about 4 times a second; check more often so fast playback stops near the clip start.
   const FFWD_CHECK_MS = 50;
-  setInterval(applyFastForward, FFWD_CHECK_MS);
+  setInterval(() => {
+    enforcePlayRange();
+    applyFastForward();
+  }, FFWD_CHECK_MS);
 
   // ---- Keyboard shortcuts ----
   // One table drives both the key handling and the key badge shown on each button, so they cannot disagree.
@@ -791,6 +865,8 @@
     { id: "shrinkEnd", keys: ["R"], badge: "R" },
     { id: "openAdjust", keys: ["A"], badge: "A" },
     { id: "splitClip", keys: ["S"], badge: "S" },
+    { id: "startHere", keys: ["I"], badge: "I" },
+    { id: "endHere", keys: ["O"], badge: "O" },
     { id: "adjustSplit", keys: ["S"], badge: "S" },
     { id: "rejectClip", keys: ["X"], badge: "X" },
     { id: "undo", keys: ["Z"], badge: "Z" },

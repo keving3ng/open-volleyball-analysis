@@ -25,6 +25,8 @@
   /* SVG elements ignore the hidden attribute unless told to, so the court stayed on screen after closing. */
   .courtLayer[hidden], .playersLayer[hidden], .courtStill[hidden], .courtShield[hidden] { display: none; }
   .courtStill { position: absolute; }
+  .courtLoupe { position: fixed; z-index: 20; border: 3px solid #ffc800; border-radius: 50%; pointer-events: none; box-shadow: 0 4px 16px rgba(0,0,0,0.6); }
+  .courtLoupe[hidden] { display: none; }
   .courtShield { position: absolute; inset: 0; }
   .player.courtMode video, .player.courtMode .overlay, .player.courtMode .bigIcon { visibility: hidden; }
   .courtLayer .handle { pointer-events: all; cursor: grab; touch-action: none; }
@@ -118,6 +120,7 @@
   <div class="gapBadge" id="gapBadge">Between clips</div>
   <div class="overlay"><span id="overlayIcon">&#9654;</span><span id="overlayTime">0:00 / 0:00</span></div>
   <canvas id="courtStill" class="courtStill" hidden></canvas>
+  <canvas id="courtLoupe" class="courtLoupe" width="220" height="220" hidden></canvas>
   <div id="courtShield" class="courtShield" hidden></div>
   <svg id="courtLayer" class="courtLayer" viewBox="0 0 1920 1080" hidden></svg>
   <svg id="playersLayer" class="playersLayer" viewBox="0 0 1920 1080" hidden></svg>
@@ -149,6 +152,7 @@
   <label>net height m <input type="number" id="netHeight" min="0" step="0.01"></label>
   <button id="courtSave">Save court</button>
   <button id="courtGuess" title="Throw away the dragged points and start from a fresh guess">Start again from a guess</button>
+  <label title="Show the painted lines found in the frame, and snap court corners to where they cross"><input type="checkbox" id="courtSnap" checked> Lines and snapping</label>
   <button id="courtLines" title="Find the painted lines in the frame showing now; corners snap where they cross (hold Alt to place freely)">Find lines in this frame</button>
 </div>
 <div class="timeline" id="timeline">
@@ -1224,6 +1228,9 @@
   const HANDLE_SCREEN_RADIUS = 9;
   const STAGE_MARGIN = 12;
   const SNAP_SCREEN_PIXELS = 16;
+  const LOUPE_ZOOM = 3;
+  const LOUPE_GAP = 40;
+  const COURT_SNAP_KEY = "courtSnap";
   const MIN_CROSSING_SINE = 0.17;  // lines closer than about 10 degrees are treated as parallel
   const VIEW_PAD = 0.12;  // room around the video and handles, in frame widths
   const VIEW_EDGE = 0.06;  // a dragged handle this close to the stage edge grows the stage
@@ -1349,12 +1356,13 @@
     line(netLeft, netRight, "#4aa3ff", { "stroke-width": 6 });
     courtMap.posts.forEach((foot, index) => line(courtMap.net[index], foot, "#4aa3ff", { "stroke-width": 6 }));
     drawFloorLines();
-    courtMap.corners.forEach((point, index) => addCourtHandle(point, "#ffc800", CORNER_NAMES[index], (moved) => { courtMap.corners[index] = moved; }, undefined, true));
-    courtMap.net.forEach((point, index) => addCourtHandle(point, "#4aa3ff", `top of the ${index === 0 ? "left" : "right"} net post`, (moved) => { courtMap.net[index] = moved; }));
-    courtMap.posts.forEach((point, index) => addCourtHandle(point, "#ffffff", `foot of the ${index === 0 ? "left" : "right"} net post`, (moved) => { courtMap.posts[index] = moved; }, "#4aa3ff"));
+    // Only court corners snap to painted lines; net post tops and feet never do.
+    courtMap.corners.forEach((point, index) => addCourtHandle(point, "#ffc800", CORNER_NAMES[index], (moved) => { courtMap.corners[index] = moved; }, "#15171a", true));
+    courtMap.net.forEach((point, index) => addCourtHandle(point, "#4aa3ff", `top of the ${index === 0 ? "left" : "right"} net post`, (moved) => { courtMap.net[index] = moved; }, "#15171a", false));
+    courtMap.posts.forEach((point, index) => addCourtHandle(point, "#ffffff", `foot of the ${index === 0 ? "left" : "right"} net post`, (moved) => { courtMap.posts[index] = moved; }, "#4aa3ff", false));
   }
 
-  function addCourtHandle(point, colour, name, place, ring = "#15171a", snaps = false) {
+  function addCourtHandle(point, colour, name, place, ring, snaps) {
     // Same size on screen however small the video is drawn: frame pixels per screen pixel.
     const framePerScreen = FRAME_W / Math.max(1, courtLayer.getBoundingClientRect().width);
     const handle = svgElement("circle", { cx: point[0], cy: point[1], r: HANDLE_SCREEN_RADIUS * framePerScreen, fill: colour,
@@ -1364,6 +1372,9 @@
       // Listen on the window: every move redraws the court, which replaces this handle element.
       event.preventDefault();
       event.stopPropagation();
+      // Keep where in the handle it was grabbed, so the point doesn't jump to the pointer.
+      const grabbed = new DOMPoint(event.clientX, event.clientY).matrixTransform(courtLayer.getScreenCTM().inverse());
+      const offset = [point[0] - grabbed.x, point[1] - grabbed.y];
       const move = (moveEvent) => {
         // Keep the handle on the dark stage, where it can still be grabbed; the stage grows as it nears an edge.
         const stage = player.getBoundingClientRect();
@@ -1371,8 +1382,10 @@
         const clientY = Math.min(stage.bottom - STAGE_MARGIN, Math.max(stage.top + STAGE_MARGIN, moveEvent.clientY));
         const matrix = courtLayer.getScreenCTM().inverse();
         const local = new DOMPoint(clientX, clientY).matrixTransform(matrix);
-        const free = [local.x, local.y];
-        const [snappedX, snappedY] = snaps && !moveEvent.altKey ? snapToLines(free, framePerScreen) : free;
+        const free = [local.x + offset[0], local.y + offset[1]];
+        const snapping = snaps && courtLinesOn() && !moveEvent.altKey;
+        const scale = FRAME_W / Math.max(1, courtLayer.getBoundingClientRect().width);
+        const [snappedX, snappedY] = snapping ? snapToLines(free, scale) : free;
         const x = Math.min(COURT_LIMITS.maxX, Math.max(COURT_LIMITS.minX, snappedX));
         const y = Math.min(COURT_LIMITS.maxY, Math.max(COURT_LIMITS.minY, snappedY));
         place([Math.round(x * 10) / 10, Math.round(y * 10) / 10]);
@@ -1380,8 +1393,10 @@
         showCourtNote();
         growCourtView([x, y]);
         drawCourt();
+        showLoupe([x, y], moveEvent.clientX, moveEvent.clientY);
       };
       const stop = () => {
+        hideLoupe();
         window.removeEventListener("pointermove", move);
         window.removeEventListener("pointerup", stop);
         window.removeEventListener("pointercancel", stop);
@@ -1451,7 +1466,12 @@
     return onLines.length ? onLines[0] : point;
   }
 
+  function courtLinesOn() {
+    return document.getElementById("courtSnap").checked;
+  }
+
   function drawFloorLines() {
+    if (!courtLinesOn()) return;
     for (const line of floorLines) {
       const [dx, dy] = lineDirection(line);
       const far = 3 * FRAME_W;
@@ -1470,6 +1490,36 @@
     findCrossings();
     drawCourt();
     showSnackbar(`${floorLines.length} painted lines found. Corners snap where they cross; hold Alt to place freely.`);
+  }
+
+  // ---- Magnifier: while a point is dragged, a close-up of the still frame around it, with a cross at the point.
+  const loupe = document.getElementById("courtLoupe");
+
+  function showLoupe(point, clientX, clientY) {
+    const size = loupe.width;
+    const scaleX = courtStill.width / FRAME_W, scaleY = courtStill.height / FRAME_H;
+    const source = size / LOUPE_ZOOM;
+    const context = loupe.getContext("2d");
+    context.fillStyle = "#000";
+    context.fillRect(0, 0, size, size);
+    context.imageSmoothingEnabled = false;
+    context.drawImage(courtStill, point[0] * scaleX - source / 2, point[1] * scaleY - source / 2, source, source, 0, 0, size, size);
+    context.strokeStyle = "#ff4fd8";
+    context.lineWidth = 1;
+    context.beginPath();
+    context.moveTo(size / 2, 0); context.lineTo(size / 2, size);
+    context.moveTo(0, size / 2); context.lineTo(size, size / 2);
+    context.stroke();
+    // Up and to the left of the pointer, so the hand doesn't cover it; flipped near the window's edge.
+    const left = clientX - size - LOUPE_GAP < 0 ? clientX + LOUPE_GAP : clientX - size - LOUPE_GAP;
+    const top = clientY - size - LOUPE_GAP < 0 ? clientY + LOUPE_GAP : clientY - size - LOUPE_GAP;
+    loupe.style.left = `${left}px`;
+    loupe.style.top = `${top}px`;
+    loupe.hidden = false;
+  }
+
+  function hideLoupe() {
+    loupe.hidden = true;
   }
 
   function editableCourt(saved) {
@@ -1506,7 +1556,7 @@
 
   async function toggleCourt() {
     courtShown = !courtShown;
-    courtLayer.hidden = !courtShown;
+    courtLayer.toggleAttribute("hidden", !courtShown);  // SVG elements have no .hidden property
     courtStill.hidden = !courtShown;
     courtShield.hidden = !courtShown;
     if (courtShown) video.pause();
@@ -1547,6 +1597,12 @@
   document.getElementById("courtToggle").addEventListener("click", toggleCourt);
   document.getElementById("courtSave").addEventListener("click", saveCourt);
   document.getElementById("courtLines").addEventListener("click", loadFloorLines);
+  const courtSnapBox = document.getElementById("courtSnap");
+  courtSnapBox.checked = localStorage.getItem(COURT_SNAP_KEY) !== "off";
+  courtSnapBox.addEventListener("change", () => {
+    localStorage.setItem(COURT_SNAP_KEY, courtSnapBox.checked ? "on" : "off");
+    drawCourt();
+  });
   document.getElementById("courtGuess").addEventListener("click", async () => {
     // A fresh guess ignores the saved court until the person saves again.
     const state = await (await fetch("/api/court?guess=1")).json();
@@ -1852,7 +1908,7 @@
 
   async function togglePlayers() {
     playersShown = !playersShown;
-    playersLayer.hidden = !playersShown;
+    playersLayer.toggleAttribute("hidden", !playersShown);  // SVG elements have no .hidden property
     rosterBar.hidden = !playersShown;
     if (!playersShown) { clearSelection(); return; }
     placeLayer(playersLayer);

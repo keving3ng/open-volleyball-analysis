@@ -16,6 +16,9 @@
   button { background: #2b2e33; color: #e8e8e8; border: 1px solid #555; padding: 6px 12px; border-radius: 4px; cursor: pointer; }
   button:hover { background: #3a3e45; }
   #status { color: #9aa0a6; }
+  .sep { color: #555; }
+  .hint { color: #9aa0a6; font-size: 13px; }
+  .row { display: flex; }
   .legend span { display: inline-block; width: 12px; height: 12px; vertical-align: middle; margin-right: 4px; }
 </style>
 </head>
@@ -29,16 +32,27 @@
   <div class="handle" id="handleEnd" title="Trim end"></div>
   <div class="playhead" id="playhead"></div>
 </div>
-<div class="row">
-  <button id="setStart">Set trim start to now</button>
-  <button id="setEnd">Set trim end to now</button>
+<div class="row" id="mainPanel">
   <button id="play">Play / pause</button>
+  <button id="openTrim">Trim start/end</button>
   <button id="fullView">Full timeline</button>
+  <span>Time: <strong id="now">0.0</strong>s</span>
   <span>Trim: <strong id="trimText"></strong></span>
   <span>Showing: <strong id="viewText"></strong></span>
-  <span>Time: <strong id="now">0.0</strong>s</span>
-  <button id="save">Save</button>
   <span id="status"></span>
+</div>
+<div class="row" id="trimPanel" style="display:none">
+  <button id="pickStart">Start</button>
+  <button id="pickEnd">End</button>
+  <span class="sep">|</span>
+  <button id="stepBack">&#9664; frame</button>
+  <button id="stepForward">frame &#9654;</button>
+  <button id="setActive">Set</button>
+  <span class="sep">|</span>
+  <button id="save">Save</button>
+  <button id="back">Back</button>
+  <span>Active: <strong id="activeText">start</strong></span>
+  <span class="hint">Keys: &larr; &rarr; frame, Shift+&larr;/&rarr; 1 s, S set, Space play</span>
 </div>
 <div class="row legend">
   <span style="background:#2f9e6b"></span> kept (between trim handles)
@@ -61,6 +75,9 @@
   let view = { start: 0, end: 0 };
   let pendingSeek = null;
   let seekInFlight = false;
+  let activeTrim = "start";
+  const FRAME_SECONDS = 1 / 29.97;
+  const SECOND = 1;
 
   function setStatus(text) { statusLine.textContent = text; }
 
@@ -167,14 +184,52 @@
     requestSeek(secondsFromClientX(event.clientX));
   });
 
-  document.getElementById("setStart").addEventListener("click", () => {
-    trim.start = Math.min(video.currentTime, trim.end - MIN_TRIM_GAP);
-    showStartZoom();
+  function setActiveToPlayhead() {
+    if (activeTrim === "start") {
+      trim.start = Math.min(video.currentTime, trim.end - MIN_TRIM_GAP);
+      showStartZoom();
+    } else {
+      trim.end = Math.max(video.currentTime, trim.start + MIN_TRIM_GAP);
+      showEndZoom();
+    }
+  }
+
+  function setActive(which) {
+    activeTrim = which;
+    document.getElementById("activeText").textContent = which;
+    if (which === "start") showStartZoom(); else showEndZoom();
+  }
+
+  function showPanel(trimMode) {
+    document.getElementById("trimPanel").style.display = trimMode ? "flex" : "none";
+    document.getElementById("mainPanel").style.display = trimMode ? "none" : "flex";
+  }
+
+  function stepFrames(seconds) {
+    requestSeek(Math.min(duration, Math.max(0, video.currentTime + seconds)));
+  }
+
+  document.getElementById("openTrim").addEventListener("click", () => {
+    showPanel(true);
+    setActive(activeTrim);
   });
-  document.getElementById("setEnd").addEventListener("click", () => {
-    trim.end = Math.max(video.currentTime, trim.start + MIN_TRIM_GAP);
-    showEndZoom();
+  document.getElementById("back").addEventListener("click", () => showPanel(false));
+  document.getElementById("pickStart").addEventListener("click", () => setActive("start"));
+  document.getElementById("pickEnd").addEventListener("click", () => setActive("end"));
+  document.getElementById("setActive").addEventListener("click", setActiveToPlayhead);
+  document.getElementById("stepBack").addEventListener("click", () => stepFrames(-FRAME_SECONDS));
+  document.getElementById("stepForward").addEventListener("click", () => stepFrames(FRAME_SECONDS));
+
+  document.addEventListener("keydown", (event) => {
+    if (document.getElementById("trimPanel").style.display === "none") return;
+    if (event.key === "ArrowLeft") stepFrames(-(event.shiftKey ? SECOND : FRAME_SECONDS));
+    else if (event.key === "ArrowRight") stepFrames(event.shiftKey ? SECOND : FRAME_SECONDS);
+    else if (event.key === "s" || event.key === "S") setActiveToPlayhead();
+    else if (event.key === " ") { if (video.paused) video.play(); else video.pause(); }
+    else return;
+    event.preventDefault();
   });
+
   document.getElementById("fullView").addEventListener("click", () => setView(0, duration));
   document.getElementById("play").addEventListener("click", () => {
     if (video.paused) video.play(); else video.pause();
@@ -203,6 +258,7 @@
       end: typeof data.trim_end === "number" ? data.trim_end : duration,
     };
     showStartZoom();
+    showPanel(false);
     setStatus(`${autoSpans.length} auto-detected play spans, shown in green bands.`);
   }
   load();

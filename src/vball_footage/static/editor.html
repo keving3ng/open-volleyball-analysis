@@ -40,6 +40,16 @@
   .sep { color: #555; }
   #snackbar { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); background: #e8e8e8; color: #15171a; padding: 10px 18px; border-radius: 6px; opacity: 0; transition: opacity 0.2s; pointer-events: none; }
   #snackbar.visible { opacity: 1; }
+  .keysButton { margin-left: auto; }
+  .keysOverlay { position: fixed; inset: 0; background: rgba(0,0,0,0.6); display: flex; align-items: center; justify-content: center; z-index: 10; }
+  .keysOverlay[hidden] { display: none; }
+  .keysSheet { background: #1d2024; border: 1px solid #3a3d42; border-radius: 8px; padding: 16px 20px; max-height: 80vh; overflow: auto; min-width: 420px; }
+  .keysSheet h3 { margin: 0 0 10px; font-size: 16px; }
+  .keysSheet h4 { margin: 12px 0 4px; font-size: 13px; color: #9aa0a6; font-weight: 500; }
+  .keysSheet table { border-collapse: collapse; width: 100%; }
+  .keysSheet td { padding: 3px 8px 3px 0; font-size: 13px; }
+  .keysSheet td:first-child { white-space: nowrap; width: 1%; }
+  .keysHint { color: #9aa0a6; font-size: 12px; margin: 12px 0 0; }
   .hint { color: #9aa0a6; font-size: 13px; }
   .row { display: flex; }
   .layout { display: grid; grid-template-columns: minmax(0, 1fr) 240px; gap: 16px; align-items: start; }
@@ -62,7 +72,7 @@
 </style>
 </head>
 <body>
-<header><a id="libraryLink" href="/" hidden>&larr; All videos</a><h1>Rally editor <span id="videoName"></span></h1><span id="stats"></span></header>
+<header><a id="libraryLink" href="/" hidden>&larr; All videos</a><h1>Rally editor <span id="videoName"></span></h1><span id="stats"></span><button id="keysButton" class="keysButton" title="Keyboard shortcuts (key: ?)">Keys ?</button></header>
 <div class="layout">
 <main>
 <div class="player paused" id="player">
@@ -190,6 +200,13 @@
   <h2 id="clipListTitle">Clips</h2>
   <ol id="clipList"></ol>
 </aside>
+</div>
+<div id="keysOverlay" class="keysOverlay" hidden>
+  <div class="keysSheet" role="dialog" aria-label="Keyboard shortcuts">
+    <h3>Keyboard shortcuts</h3>
+    <div id="keysList"></div>
+    <p class="keysHint">A key only works while its button is on screen. Esc or ? closes this.</p>
+  </div>
 </div>
 <script>
   const video = document.getElementById("video");
@@ -934,39 +951,39 @@
   // Player keys follow YouTube: Space or K play/pause, arrows 5 s, comma/period one frame, 0 or Home to the
   // start, Shift+N / Shift+P next/previous, F fullscreen, M mute. A key only presses a button that is visible.
   const SHORTCUTS = [
-    { id: "play", keys: ["K", " "], badge: "K" },
-    { id: "back5", keys: ["ArrowLeft"], badge: "\u2190" },
-    { id: "forward5", keys: ["ArrowRight"], badge: "\u2192" },
-    { id: "frameBack", keys: [","], badge: "," },
-    { id: "frameForward", keys: ["."], badge: "." },
-    { id: "playFromStart", keys: ["0", "Home"], badge: "0" },
-    { id: "ffwdToggle", keys: ["G"], badge: "G", badgeOn: "ffwdLabel" },
-    { id: "prevClip", keys: ["Shift+P"], badge: "\u21e7P" },
-    { id: "nextClip", keys: ["Shift+N"], badge: "\u21e7N" },
-    { id: "playClip", keys: ["C"], badge: "C" },
-    { id: "extendStart", keys: ["Q"], badge: "Q" },
-    { id: "shrinkStart", keys: ["W"], badge: "W" },
-    { id: "extendEnd", keys: ["E"], badge: "E" },
-    { id: "shrinkEnd", keys: ["R"], badge: "R" },
-    { id: "openAdjust", keys: ["A"], badge: "A" },
-    { id: "splitClip", keys: ["S"], badge: "S" },
-    { id: "startHere", keys: ["I"], badge: "I" },
-    { id: "endHere", keys: ["O"], badge: "O" },
-    { id: "adjustSplit", keys: ["S"], badge: "S" },
-    { id: "rejectClip", keys: ["X"], badge: "X" },
-    { id: "undo", keys: ["Z"], badge: "Z" },
-    { id: "startEarlier", keys: ["Q"], badge: "Q" },
-    { id: "startLater", keys: ["W"], badge: "W" },
-    { id: "endLater", keys: ["E"], badge: "E" },
-    { id: "endEarlier", keys: ["R"], badge: "R" },
-    { id: "adjustPlay", keys: ["C"], badge: "C" },
-    { id: "adjustSave", keys: ["Enter"], badge: "Enter" },
-    { id: "adjustCancel", keys: ["Escape"], badge: "Esc" },
-    { id: "adjustReject", keys: ["X"], badge: "X" },
-    { id: "stepBack", keys: ["ArrowLeft"], badge: "\u2190" },
-    { id: "stepForward", keys: ["ArrowRight"], badge: "\u2192" },
-    { id: "setActive", keys: ["S"], badge: "S" },
-    { id: "back", keys: ["Escape"], badge: "Esc" },
+    { id: "play", keys: ["K", " "], badge: "K", label: "Play / pause" },
+    { id: "back5", keys: ["ArrowLeft"], badge: "\u2190", label: "Back 5 s" },
+    { id: "forward5", keys: ["ArrowRight"], badge: "\u2192", label: "Forward 5 s" },
+    { id: "frameBack", keys: [","], badge: ",", label: "Back one frame" },
+    { id: "frameForward", keys: ["."], badge: ".", label: "Forward one frame" },
+    { id: "playFromStart", keys: ["0", "Home"], badge: "0", label: "Play from the match start" },
+    { id: "ffwdToggle", keys: ["G"], badge: "G", label: "Fast-forward between clips", badgeOn: "ffwdLabel" },
+    { id: "prevClip", keys: ["Shift+P"], badge: "\u21e7P", label: "Previous clip" },
+    { id: "nextClip", keys: ["Shift+N"], badge: "\u21e7N", label: "Next clip" },
+    { id: "playClip", keys: ["C"], badge: "C", label: "Play the clip" },
+    { id: "extendStart", keys: ["Q"], badge: "Q", label: "Start 1 s earlier" },
+    { id: "shrinkStart", keys: ["W"], badge: "W", label: "Start 1 s later" },
+    { id: "extendEnd", keys: ["E"], badge: "E", label: "End 1 s later" },
+    { id: "shrinkEnd", keys: ["R"], badge: "R", label: "End 1 s earlier" },
+    { id: "openAdjust", keys: ["A"], badge: "A", label: "Open the zoomed adjust panel" },
+    { id: "splitClip", keys: ["S"], badge: "S", label: "Split the clip at the playhead" },
+    { id: "startHere", keys: ["I"], badge: "I", label: "Start the clip here" },
+    { id: "endHere", keys: ["O"], badge: "O", label: "End the clip here" },
+    { id: "adjustSplit", keys: ["S"], badge: "S", label: "Split at the playhead" },
+    { id: "rejectClip", keys: ["X"], badge: "X", label: "Not a clip" },
+    { id: "undo", keys: ["Z"], badge: "Z", label: "Undo" },
+    { id: "startEarlier", keys: ["Q"], badge: "Q", label: "Start 1 s earlier" },
+    { id: "startLater", keys: ["W"], badge: "W", label: "Start 1 s later" },
+    { id: "endLater", keys: ["E"], badge: "E", label: "End 1 s later" },
+    { id: "endEarlier", keys: ["R"], badge: "R", label: "End 1 s earlier" },
+    { id: "adjustPlay", keys: ["C"], badge: "C", label: "Play the clip" },
+    { id: "adjustSave", keys: ["Enter"], badge: "Enter", label: "Save" },
+    { id: "adjustCancel", keys: ["Escape"], badge: "Esc", label: "Cancel" },
+    { id: "adjustReject", keys: ["X"], badge: "X", label: "Not a clip" },
+    { id: "stepBack", keys: ["ArrowLeft"], badge: "\u2190", label: "Back 1 s" },
+    { id: "stepForward", keys: ["ArrowRight"], badge: "\u2192", label: "Forward 1 s" },
+    { id: "setActive", keys: ["S"], badge: "S", label: "Set the selected edge here" },
+    { id: "back", keys: ["Escape"], badge: "Esc", label: "Close the trim panel" },
   ];
 
   function keyName(event) {
@@ -1002,6 +1019,12 @@
     }
     if (event.ctrlKey || event.metaKey || event.altKey) return;
     if (event.target.tagName === "SELECT" || event.target.tagName === "TEXTAREA") return;
+    if (event.key === "?" || (event.key === "Escape" && !keysOverlay.hidden)) {
+      event.preventDefault();
+      toggleKeysSheet();
+      return;
+    }
+    if (!keysOverlay.hidden) return;
     const name = keyName(event);
     const shortcut = SHORTCUTS.find((entry) => entry.keys.includes(name) && isVisible(document.getElementById(entry.id)));
     if (shortcut) document.getElementById(shortcut.id).click();
@@ -1017,6 +1040,53 @@
     if (event.target.closest("button")) event.target.closest("button").blur();
   });
   addBadges();
+
+  // ---- Shortcut sheet, built from SHORTCUTS so it never drifts from the real keys ----
+  const SHEET_SECTIONS = [
+    { title: "Adjust clip panel", container: "adjustPanel" },
+    { title: "Match trim panel", container: "trimPanel" },
+    { title: "Clip", container: "clipBar" },
+    { title: "Player", container: null },
+  ];
+  const EXTRA_KEYS = [["F", "Fullscreen"], ["M", "Mute"], ["?", "This sheet"]];
+  const keysOverlay = document.getElementById("keysOverlay");
+
+  function sheetSection(shortcut) {
+    const element = document.getElementById(shortcut.id);
+    return SHEET_SECTIONS.find((section) => section.container === null || element.closest("#" + section.container));
+  }
+
+  function sheetTable(rows) {
+    const table = document.createElement("table");
+    for (const [key, label] of rows) {
+      const row = table.insertRow();
+      const keyCell = row.insertCell();
+      const badge = document.createElement("kbd");
+      badge.textContent = key;
+      keyCell.appendChild(badge);
+      row.insertCell().textContent = label;
+    }
+    return table;
+  }
+
+  function buildKeysSheet() {
+    const list = document.getElementById("keysList");
+    for (const section of [...SHEET_SECTIONS].reverse()) {
+      const rows = SHORTCUTS.filter((shortcut) => sheetSection(shortcut) === section)
+        .map((shortcut) => [shortcut.badge, shortcut.label]);
+      const heading = document.createElement("h4");
+      heading.textContent = section.title;
+      list.append(heading, sheetTable(section.container === null ? rows.concat(EXTRA_KEYS) : rows));
+    }
+  }
+
+  function toggleKeysSheet() {
+    keysOverlay.hidden = !keysOverlay.hidden;
+  }
+
+  document.getElementById("keysButton").addEventListener("click", toggleKeysSheet);
+  keysOverlay.addEventListener("click", (event) => { if (event.target === keysOverlay) toggleKeysSheet(); });
+  buildKeysSheet();
 
   // ---- Render the cut video from the saved clips ----
   const RENDER_POLL_MS = 1000;

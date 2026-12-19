@@ -216,6 +216,24 @@ def rally_spans(samples: list[BallSample], fps: float, settings: RallySettings |
     return _group_times(times, rules)
 
 
+def track_fps(samples: list[BallSample]) -> float:
+    """Frames per second of a saved track, from its sample count and time span."""
+    if len(samples) < 2 or samples[-1].time <= samples[0].time:
+        return 0.0
+    return len(samples) / (samples[-1].time - samples[0].time)
+
+
+def fast_ball_seconds(samples: list[BallSample], spans: list[Span], settings: RallySettings | None = None) -> list[float]:
+    """Seconds of fast, high ball inside each span: the evidence a clip holds real play."""
+    rules = settings or RallySettings()
+    fps = track_fps(samples)
+    if fps == 0.0:
+        return [0.0 for _ in spans]
+    times = np.array([sample.time for sample in samples])
+    active = _fast_high_ball(samples, rules, fps)
+    return [float(active[(times >= span.start) & (times <= span.end)].sum()) / fps for span in spans]
+
+
 def _group_times(times: list[float], rules: RallySettings) -> list[Span]:
     groups: list[list[float]] = []
     for time in times:

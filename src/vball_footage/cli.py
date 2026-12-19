@@ -27,6 +27,7 @@ from vball_footage.editor import EditorFiles, EditorSession, serve
 from vball_footage.intake import resolve_source
 from vball_footage.library import FolderLibrary
 from vball_footage.review import (
+    BALL_TRACK_FILE_NAME,
     PROXY_FILE_NAME,
     TRIM_FILE_NAME,
     read_trim,
@@ -38,7 +39,6 @@ from vball_footage.review import (
 from vball_footage.tracking import run_tracking, select_device
 
 DEFAULT_PORT = 8765
-BALL_TRACK_FILE_NAME = "ball_track.csv"
 DEFAULT_BALL_WEIGHTS = Path("work/models/tracknet_best.pt")
 WEIGHTS_HELP = (
     "Ball weights not found at {path}. Run `uv run open-volleyball-weights` to download them "
@@ -91,6 +91,7 @@ def _editor_files(video: Path, work_dir: Path) -> EditorFiles:
         duration=video_duration(video),
         spans_json=review_dir / "spans.json",
         trim_json=review_dir / TRIM_FILE_NAME,
+        ball_track=review_dir / BALL_TRACK_FILE_NAME,
     )
 
 

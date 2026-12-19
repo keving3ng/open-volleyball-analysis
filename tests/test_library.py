@@ -1,7 +1,7 @@
 import json
 from pathlib import Path
 
-from vball_footage.editor import EditorFiles, EditorSession
+from vball_footage.editor import EditorFiles, EditorSession, clips_to_check
 from vball_footage.library import find_videos
 
 
@@ -49,3 +49,9 @@ def test_session_refuses_unknown_index_and_single_video_mode() -> None:
     single = EditorSession(_files("a"))
     assert not single.open(0)
     assert single.library_state() == {"library": False, "current": None, "videos": []}
+
+
+def test_clips_to_check_is_empty_without_a_ball_track(tmp_path: Path) -> None:
+    spans = [{"start": 1.0, "end": 7.0}]
+    assert clips_to_check(None, spans) == []
+    assert clips_to_check(tmp_path / "missing.csv", spans) == []

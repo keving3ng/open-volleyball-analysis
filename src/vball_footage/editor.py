@@ -8,6 +8,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Protocol
 
+from vball_footage.ball import fast_ball_seconds, read_ball_track
 from vball_footage.dead_time import Span
 from vball_footage.render_job import RenderJob
 from vball_footage.review import read_trim, write_spans_json, write_trim_json
@@ -16,6 +17,9 @@ STATIC_DIR = Path(__file__).parent / "static"
 CHUNK_BYTES = 1024 * 1024
 RANGE_PATTERN = re.compile(r"bytes=(\d*)-(\d*)")
 MAX_BODY_BYTES = 1024 * 1024
+# A clip with less fast, high ball than this is shown as "check": in tests on 7 gyms it caught every
+# false clip, and also flagged real failed serves, so it marks clips for review and never removes them.
+CHECK_FAST_BALL_SECONDS = 1.0
 
 
 @dataclass(frozen=True)
@@ -25,6 +29,7 @@ class EditorFiles:
     duration: float
     spans_json: Path
     trim_json: Path
+    ball_track: Path | None = None
 
 
 KEPT_VIDEO_NAME = "kept_spans.mp4"
@@ -265,13 +270,24 @@ def _read_state(files: EditorFiles) -> str:
     """Editor state: the source duration, the saved trim (or the full length), and any cutter spans."""
     trim = read_trim(files.trim_json) or (0.0, files.duration)
     saved = json.loads(files.spans_json.read_text()) if files.spans_json.exists() else {}
+    spans = saved.get("spans", [])
     return json.dumps({
         "duration": files.duration,
         "trim_start": trim[0],
         "trim_end": trim[1],
-        "spans": saved.get("spans", []),
+        "spans": spans,
         "rejected": saved.get("rejected", []),
+        "check": clips_to_check(files.ball_track, spans),
     })
+
+
+def clips_to_check(ball_track: Path | None, spans: list[dict[str, float]]) -> list[dict[str, float]]:
+    """The saved clips with little fast ball in them; empty when there is no ball track."""
+    if ball_track is None or not ball_track.exists():
+        return []
+    as_spans = [Span(float(span["start"]), float(span["end"])) for span in spans]
+    seconds = fast_ball_seconds(read_ball_track(ball_track), as_spans)
+    return [span for span, fast in zip(spans, seconds, strict=True) if fast < CHECK_FAST_BALL_SECONDS]
 
 
 def serve(session: EditorSession, port: int) -> None:

@@ -6,7 +6,7 @@ from pathlib import Path
 
 from vball_footage.dead_time import video_duration
 from vball_footage.editor import EditorFiles
-from vball_footage.review import PROXY_FILE_NAME, TRIM_FILE_NAME
+from vball_footage.review import BALL_TRACK_FILE_NAME, PROXY_FILE_NAME, TRIM_FILE_NAME
 
 REVIEW_DIR_NAME = "review"
 SPANS_FILE_NAME = "spans.json"
@@ -43,6 +43,7 @@ def editor_files_for(entry: LibraryEntry) -> EditorFiles:
         duration=video_duration(proxy),
         spans_json=entry.review_dir / SPANS_FILE_NAME,
         trim_json=entry.review_dir / TRIM_FILE_NAME,
+        ball_track=entry.review_dir / BALL_TRACK_FILE_NAME,
     )
 
 

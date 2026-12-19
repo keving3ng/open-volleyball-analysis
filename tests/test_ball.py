@@ -4,9 +4,11 @@ from vball_footage.ball import (
     BallSample,
     RallySettings,
     background_segments,
+    fast_ball_seconds,
     rally_spans,
     tracking_fps,
 )
+from vball_footage.dead_time import Span
 
 FPS = 30.0
 
@@ -67,3 +69,10 @@ def test_background_segments(window: tuple[float, float], expected: list[tuple[f
 )
 def test_tracking_fps(video_fps: float, expected: float) -> None:
     assert tracking_fps(video_fps) == pytest.approx(expected)
+
+
+def test_fast_ball_seconds_measures_play_inside_each_span() -> None:
+    samples = _empty(0.0, 5.0) + _flight(5.0, 3.0, y=200.0, pixels_per_frame=10.0) + _empty(8.0, 5.0)
+    seconds = fast_ball_seconds(samples, [Span(4.0, 9.0), Span(9.0, 13.0)])
+    assert seconds[0] == pytest.approx(3.0, abs=0.1)
+    assert seconds[1] == 0.0

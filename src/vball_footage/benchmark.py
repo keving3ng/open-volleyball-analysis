@@ -22,7 +22,7 @@ import json
 from dataclasses import dataclass, replace
 from pathlib import Path
 
-from vball_footage.ball import RallySettings, rally_spans, read_ball_track
+from vball_footage.ball import RallySettings, rally_spans, read_ball_track, track_fps
 from vball_footage.dead_time import Span, merge_overlapping
 from vball_footage.rally_report import RallyReport, compare, read_ground_truth
 
@@ -58,7 +58,7 @@ def predicted_spans(track_path: Path, window: tuple[float, float], settings: Ral
     track = read_ball_track(track_path)
     if not track:
         return []
-    fps = len(track) / (track[-1].time - track[0].time) if track[-1].time > track[0].time else 0.0
+    fps = track_fps(track)
     low, high = window
     clipped = [Span(max(low, s.start), min(high, s.end)) for s in rally_spans(track, fps, settings)
                if s.end > low and s.start < high]

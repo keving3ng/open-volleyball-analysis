@@ -64,6 +64,7 @@ def render_scrub_proxy(video: Path, out_path: Path) -> None:
 
 TRIM_FILE_NAME = "trim.json"
 PROXY_FILE_NAME = "scrub_proxy.mp4"
+BALL_TRACK_FILE_NAME = "ball_track.csv"
 
 
 def write_trim_json(duration: float, trim_start: float, trim_end: float, out_path: Path) -> None:

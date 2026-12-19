@@ -67,6 +67,8 @@
   #clipList li:hover { background: #23262a; }
   #clipList li.selected { background: #3d3522; color: #ffd166; }
   #clipList li .length { color: #9aa0a6; }
+  #clipList li.check .length::before { content: "check"; margin-right: 8px; padding: 0 5px; border-radius: 3px; background: #4a3b1f; color: #ffb547; font-size: 11px; }
+  .clip.check { background: #ffb547; }
   #renderStatus { color: #9aa0a6; font-size: 13px; }
   .legend span { display: inline-block; width: 12px; height: 12px; vertical-align: middle; margin-right: 4px; }
 </style>
@@ -134,6 +136,7 @@
     <span class="group">
     <button id="prevClip">&#9664; Prev</button>
     <button id="nextClip">Next &#9654;</button>
+    <button id="nextCheck" title="Jump to the next clip marked check: little fast ball, so it may be dead time or a failed serve">Next to check</button>
     <button id="playClip">Play clip</button>
     </span>
     <button id="undo" title="Nothing to undo" disabled>Undo</button>
@@ -331,7 +334,7 @@
     }
     autoSpans.forEach((span, index) => {
       const band = document.createElement("div");
-      band.className = index === selected ? "clip selected" : "clip";
+      band.className = "clip" + (index === selected ? " selected" : "") + (needsCheck(span) ? " check" : "");
       band.title = `Clip ${index + 1}: ${clock(span.start)} to ${clock(span.end)}`;
       placeBand(band, span.start, span.end);
       band.addEventListener("click", (event) => {
@@ -558,6 +561,21 @@
   // ---- Clips: select, quick +1 s edits, and the adjustment panel ----
 
   // How far a clip edge may move: not past its neighbours or the trim.
+  // Clips the cutter is unsure of (little fast ball). Matched by exact times, so an edited clip loses the mark.
+  let checkKeys = new Set();
+  function spanKey(span) { return `${span.start}-${span.end}`; }
+  function needsCheck(span) { return checkKeys.has(spanKey(span)); }
+
+  function selectNextCheck() {
+    const order = autoSpans.map((_, offset) => (selected + 1 + offset) % autoSpans.length);
+    const index = order.find((candidate) => needsCheck(autoSpans[candidate]));
+    if (index === undefined) {
+      showSnackbar("No clips left to check");
+      return;
+    }
+    selectClip(index, true);
+  }
+
   function clipLimits(index) {
     const previous = index > 0 ? autoSpans[index - 1].end : trim.start;
     const next = index < autoSpans.length - 1 ? autoSpans[index + 1].start : trim.end;
@@ -590,19 +608,22 @@
     const trimmed = trim.end - trim.start;
     const share = trimmed > 0 ? Math.round((kept / trimmed) * 100) : 0;
     const rejected = rejectedSpans.length ? ` \u00b7 ${rejectedSpans.length} marked not a clip` : "";
+    const toCheck = autoSpans.filter(needsCheck).length;
+    const checkText = toCheck ? ` \u00b7 ${toCheck} to check` : "";
     document.getElementById("stats").textContent =
-      `${autoSpans.length} clips \u00b7 ${lengthText(kept)} kept of ${lengthText(trimmed)} (${share}%)${rejected}`;
+      `${autoSpans.length} clips \u00b7 ${lengthText(kept)} kept of ${lengthText(trimmed)} (${share}%)${rejected}${checkText}`;
   }
 
   let listedSpans = null;
   let scrolledTo = -1;
   function renderClipList() {
     const list = document.getElementById("clipList");
-    const signature = JSON.stringify(autoSpans);
+    const signature = JSON.stringify(autoSpans) + [...checkKeys].join();
     if (signature !== listedSpans) {
       listedSpans = signature;
       list.replaceChildren(...autoSpans.map((span, index) => {
         const item = document.createElement("li");
+        if (needsCheck(span)) item.className = "check";
         item.innerHTML = `<span>${index + 1}. ${clock(span.start)}</span><span class="length">${(span.end - span.start).toFixed(1)} s</span>`;
         item.addEventListener("click", () => {
           if (!adjusting) selectClip(index, true);
@@ -867,6 +888,7 @@
 
   document.getElementById("prevClip").addEventListener("click", () => selectClip(selected - 1, true));
   document.getElementById("nextClip").addEventListener("click", () => selectClip(selected + 1, true));
+  document.getElementById("nextCheck").addEventListener("click", selectNextCheck);
   document.getElementById("playClip").addEventListener("click", playSelectedClip);
   document.getElementById("extendStart").addEventListener("click", () => resizeSelected("start", true));
   document.getElementById("shrinkStart").addEventListener("click", () => resizeSelected("start", false));
@@ -960,6 +982,7 @@
     { id: "ffwdToggle", keys: ["G"], badge: "G", label: "Fast-forward between clips", badgeOn: "ffwdLabel" },
     { id: "prevClip", keys: ["Shift+P"], badge: "\u21e7P", label: "Previous clip" },
     { id: "nextClip", keys: ["Shift+N"], badge: "\u21e7N", label: "Next clip" },
+    { id: "nextCheck", keys: ["U"], badge: "U", label: "Next clip to check" },
     { id: "playClip", keys: ["C"], badge: "C", label: "Play the clip" },
     { id: "extendStart", keys: ["Q"], badge: "Q", label: "Start 1 s earlier" },
     { id: "shrinkStart", keys: ["W"], badge: "W", label: "Start 1 s later" },
@@ -1123,6 +1146,7 @@
     duration = data.duration;
     autoSpans = data.spans;
     rejectedSpans = data.rejected || [];
+    checkKeys = new Set((data.check || []).map(spanKey));
     lastSaved = snapshot("");
     trim = {
       start: typeof data.trim_start === "number" ? data.trim_start : 0,

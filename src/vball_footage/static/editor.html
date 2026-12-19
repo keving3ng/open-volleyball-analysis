@@ -63,6 +63,16 @@
   <button id="play">Play / pause</button>
   <button id="openTrim">Trim start/end</button>
   <button id="fullView">Full timeline</button>
+  <label title="While playing, speed through time outside clips (G toggles)">
+    <input type="checkbox" id="ffwdToggle"> Fast-forward between clips
+  </label>
+  <select id="ffwdSpeed" title="Speed between clips">
+    <option value="2">2&times;</option>
+    <option value="4" selected>4&times;</option>
+    <option value="8">8&times;</option>
+    <option value="16">16&times;</option>
+    <option value="skip">Skip</option>
+  </select>
   <span>Time: <strong id="now">0.0</strong>s</span>
   <span>Trim: <strong id="trimText"></strong></span>
   <span>Showing: <strong id="viewText"></strong></span>
@@ -79,7 +89,7 @@
     <button id="extendEnd" title="End the clip 1 s later (E)">+1 s end</button>
     <button id="openAdjust" title="Open the clip adjustment panel (A)">Adjust&hellip;</button>
     <button id="rejectClip" title="Remove it: not gameplay (X). U undoes.">Not a clip</button>
-    <span class="hint">Keys: N / P next / previous clip, Q +1 s start, E +1 s end, A adjust, X not a clip, U undo. Click a clip on the timeline to select it.</span>
+    <span class="hint">Keys: N / P next / previous clip, Q +1 s start, E +1 s end, A adjust, X not a clip, U undo, G fast-forward between clips. Click a clip on the timeline to select it.</span>
   </div>
 </div>
 <div class="card" id="adjustPanel" style="display:none">
@@ -377,6 +387,7 @@
   video.addEventListener("timeupdate", () => {
     if (!video.paused && video.currentTime >= currentRange().end) video.pause();
     if (!video.paused && !adjusting && playRange === null) followPlayback();
+    applyFastForward();
     document.getElementById("now").textContent = video.currentTime.toFixed(1);
     if (duration > 0) playhead.style.left = clampPct(pct(video.currentTime)) + "%";
   });
@@ -438,6 +449,10 @@
     else if (key === "a") openAdjust();
     else if (key === "x") rejectSelected();
     else if (key === "u") undoReject();
+    else if (key === "g") {
+      ffwdToggle.checked = !ffwdToggle.checked;
+      ffwdToggle.dispatchEvent(new Event("change"));
+    }
     else if (event.key === " ") togglePlay();
     else if (event.key === "ArrowLeft") requestSeek(Math.max(trim.start, video.currentTime - MAIN_STEP_SECONDS));
     else if (event.key === "ArrowRight") requestSeek(Math.min(trim.end, video.currentTime + MAIN_STEP_SECONDS));
@@ -647,6 +662,58 @@
     else return;
     event.preventDefault();
   });
+
+  // ---- Fast-forward between clips ----
+  const ffwdToggle = document.getElementById("ffwdToggle");
+  const ffwdSpeed = document.getElementById("ffwdSpeed");
+  const FFWD_SETTINGS_KEY = "ffwdBetweenClips";
+
+  function nextClipStart(seconds) {
+    const next = autoSpans.find((span) => span.start > seconds);
+    return next ? next.start : null;
+  }
+
+  function insideClip(seconds) {
+    return autoSpans.some((span) => seconds >= span.start && seconds < span.end);
+  }
+
+  // Only in normal playback: clip playback and the adjust panel always play at 1x.
+  function applyFastForward() {
+    const active = ffwdToggle.checked && !video.paused && !adjusting && playRange === null;
+    if (!active || insideClip(video.currentTime)) {
+      if (video.playbackRate !== 1) video.playbackRate = 1;
+      return;
+    }
+    if (ffwdSpeed.value === "skip") {
+      const target = nextClipStart(video.currentTime);
+      if (target === null) video.pause(); else requestSeek(target);
+      return;
+    }
+    const rate = Number(ffwdSpeed.value);
+    if (video.playbackRate !== rate) video.playbackRate = rate;
+  }
+
+  function saveFastForwardSettings() {
+    localStorage.setItem(FFWD_SETTINGS_KEY, JSON.stringify({ on: ffwdToggle.checked, speed: ffwdSpeed.value }));
+    applyFastForward();
+  }
+
+  function loadFastForwardSettings() {
+    const saved = JSON.parse(localStorage.getItem(FFWD_SETTINGS_KEY) || "null");
+    if (!saved) return;
+    ffwdToggle.checked = Boolean(saved.on);
+    if ([...ffwdSpeed.options].some((option) => option.value === saved.speed)) ffwdSpeed.value = saved.speed;
+  }
+
+  ffwdToggle.addEventListener("change", () => {
+    saveFastForwardSettings();
+    showSnackbar(ffwdToggle.checked ? "Fast-forward between clips on." : "Fast-forward between clips off.");
+  });
+  ffwdSpeed.addEventListener("change", saveFastForwardSettings);
+  loadFastForwardSettings();
+  // timeupdate fires only about 4 times a second; check more often so fast playback stops near the clip start.
+  const FFWD_CHECK_MS = 50;
+  setInterval(applyFastForward, FFWD_CHECK_MS);
 
   async function load() {
     const data = await (await fetch("/api/spans")).json();

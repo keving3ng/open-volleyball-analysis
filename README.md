@@ -16,7 +16,20 @@ Run it on one machine. A GPU is recommended (CUDA, or Apple MPS). It falls back 
 
 ## Status
 
-Early proof of concept, tested on one indoor recording. On 15 hand-labelled rallies, the ball cutter kept no dead time and covered about 96% of rally time. It caught 12 of 15 serves; very short rallies can be missed.
+Early, but usable for reviewing recreational indoor matches filmed from one fixed phone or camera.
+
+- **One fully labelled recording** (46 rallies, hand-corrected in the editor): the cutter found all 46.
+  Counting every edit a person would still make (a missed rally, a start off by more than 1.5 s, an end
+  that cuts play short, merged or split rallies, a false clip), it needs 8 fixes over 49 clips, about
+  1 in 6. On the second half, which the settings were not tuned on, it needs 4 fixes over 22 clips.
+- **Six other gyms** (8 minutes each, different cameras, nets, balls and lighting), spot-checked by hand
+  in 14 places: 40 of 41 s of marked play kept, with no check missing most of its play.
+- Clips with little fast ball are marked **check** in the editor. On the labelled recording that mark
+  covers all 4 false clips while marking 8 of 49 clips; elsewhere it marks about 1 in 4, including real
+  failed serves, so it never removes a clip.
+- Known gaps: the "ball is high" line is a fixed pixel height, so cameras mounted much higher or lower
+  than the tested ones may need `--max-y`; a rally the tracker barely sees can be missed; two rallies a
+  few seconds apart can come out as one clip.
 
 ## Install
 
@@ -49,7 +62,8 @@ uv run open-volleyball path/to/match.mp4
 
 ### Fixing clips by hand
 
-Open the editor again (`--edit-only`). Select a clip by clicking it on the timeline, or with Prev and Next.
+Open the editor again (`--edit-only`). Start with **Next to check** (`U`), which steps through the clips
+the cutter is least sure of. Select any clip by clicking it on the timeline, or with Prev and Next.
 `+1 s start` and `+1 s end` widen it by a second and save straight away. `Adjust` opens a zoomed view
 of the clip with 5 to 10 s either side, where its edges can be dragged or nudged by a second. Then
 rebuild the video from the edited clips with **Render cut video** in the editor, or from the command line:
@@ -58,7 +72,8 @@ rebuild the video from the edited clips with **Render cut video** in the editor,
 uv run open-volleyball path/to/match.mp4 --render-only
 ```
 
-Running the full process again re-cuts the clips and replaces hand edits.
+Running the full process again re-cuts the clips and replaces hand edits. Press `?` in the editor for
+every keyboard shortcut.
 
 With several matches, process each into its own `--work-dir` under one folder, then open them all:
 

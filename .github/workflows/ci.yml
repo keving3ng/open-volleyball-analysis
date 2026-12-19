@@ -1,0 +1,22 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - name: Lint
+        # RUF100 is off: some noqa comments target a stricter shared lint config.
+        run: uvx ruff check src tests --ignore RUF100
+      - name: Tests
+        # No model weights, footage or GPU here; tests that need them are mocked.
+        run: uv run --extra dev pytest -q tests

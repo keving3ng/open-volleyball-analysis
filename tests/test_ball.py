@@ -1,6 +1,12 @@
 import pytest
 
-from vball_footage.ball import BallSample, RallySettings, background_segments, rally_spans, tracking_fps
+from vball_footage.ball import (
+    BallSample,
+    RallySettings,
+    background_segments,
+    rally_spans,
+    tracking_fps,
+)
 
 FPS = 30.0
 

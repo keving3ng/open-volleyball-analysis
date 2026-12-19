@@ -1,6 +1,13 @@
 import numpy as np
 
-from vball_footage.tracking import Detection, Track, TrackSample, group_by_appearance, iou, link_detections
+from vball_footage.tracking import (
+    Detection,
+    Track,
+    TrackSample,
+    group_by_appearance,
+    iou,
+    link_detections,
+)
 
 
 def _samples(count: int) -> list[TrackSample]:

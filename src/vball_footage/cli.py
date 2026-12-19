@@ -30,6 +30,7 @@ from vball_footage.review import (
 from vball_footage.tracking import run_tracking
 
 DEFAULT_PORT = 8765
+PROXY_FILE_NAME = "scrub_proxy.mp4"
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -49,13 +50,20 @@ def _review_dir(work_dir: Path) -> Path:
     return work_dir / "review"
 
 
-def _editor_files(video: Path, work_dir: Path) -> EditorFiles:
+def _analysis_video(source: Path, work_dir: Path) -> Path:
+    """The preprocessed 1080p H.264 copy. Cutting, tracking and the editor all read this, not the 4K VP9 source."""
     review_dir = _review_dir(work_dir)
     review_dir.mkdir(parents=True, exist_ok=True)
-    proxy = review_dir / "scrub_proxy.mp4"
+    proxy = review_dir / PROXY_FILE_NAME
     if not proxy.exists():
-        print("building scrub proxy for the editor (one-time)", flush=True)
-        render_scrub_proxy(video, proxy)
+        print("preprocessing to 1080p H.264 (one-time)", flush=True)
+        render_scrub_proxy(source, proxy)
+    return proxy
+
+
+def _editor_files(video: Path, work_dir: Path) -> EditorFiles:
+    review_dir = _review_dir(work_dir)
+    proxy = _analysis_video(video, work_dir)
     return EditorFiles(
         video=video,
         proxy=proxy,
@@ -103,13 +111,14 @@ def main(argv: list[str] | None = None) -> int:
         video = Path(args.source).expanduser().resolve()
         serve(_editor_files(video, args.work_dir), args.port)
         return 0
-    video = resolve_source(args.source, args.work_dir)
-    print(f"intake ok: {video}", flush=True)
-    _process(video, args.work_dir)
+    source = resolve_source(args.source, args.work_dir)
+    print(f"intake ok: {source}", flush=True)
+    analysis = _analysis_video(source, args.work_dir)
+    _process(analysis, args.work_dir)
     if args.track:
-        _run_tracking(video, args.work_dir)
+        _run_tracking(analysis, args.work_dir)
     if args.edit:
-        serve(_editor_files(video, args.work_dir), args.port)
+        serve(_editor_files(source, args.work_dir), args.port)
     return 0
 
 

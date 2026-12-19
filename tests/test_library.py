@@ -106,3 +106,8 @@ def test_title_file_names_and_orders_videos(tmp_path: Path) -> None:
     _processed(tmp_path / "alpha" / "review", [])
     (tmp_path / "zeta" / "review" / "title.txt").write_text("1 · First gym\n")
     assert [entry.name for entry in find_videos(tmp_path)] == ["1 · First gym", "alpha"]
+
+
+def test_roster_paths_cover_every_library_video() -> None:
+    session = EditorSession(None, _FakeLibrary([_files("a"), _files("b")]))
+    assert session.roster_paths() == [_files(name).spans_json.parent / "roster.json" for name in ("a", "b")]

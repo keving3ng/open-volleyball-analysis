@@ -94,7 +94,6 @@ class EditorSession:
     def render_job(self) -> RenderJob:
         return self._render_job
 
-    @property
     def roster_paths(self) -> list[Path]:
         """Every video's roster file: the whole library's, or just this video's."""
         if self._library is None:
@@ -102,6 +101,7 @@ class EditorSession:
         count = len(self._library.listing())
         return [self._library.files_for(index).spans_json.parent / ROSTER_FILE_NAME for index in range(count)]
 
+    @property
     def has_library(self) -> bool:
         return self._library is not None
 

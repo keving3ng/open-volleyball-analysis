@@ -226,7 +226,7 @@
     </div>
   </div>
   <div class="rosterRow">
-    <button id="nextUnnamed" title="Jump to the unnamed person seen most in the rallies">Next unnamed</button>
+    <button id="nextUnnamed" title="Go to the next unnamed person, rally by rally from here">Start naming</button>
     <button id="acceptRally" title="Check every guess in this rally at once, each beside the person at several moments, then name the ones you tick">Check guesses for this rally</button>
     <label><input type="checkbox" id="autoNext" checked> Jump to the next unnamed after naming</label>
     <button id="splitTrack" title="This box changed to someone else: from the playhead on, treat it as a new stretch">Split box here</button>
@@ -1286,7 +1286,7 @@
     { id: "courtToggle", keys: ["V"], badge: "V", label: "Show or hide the court" },
     { id: "courtLines", keys: ["J"], badge: "J", label: "Court: find the painted lines in this frame" },
     { id: "playersToggle", keys: ["P"], badge: "P", label: "Show players and name them (then 1-7 picks a guess, 8 opens Someone else?)" },
-    { id: "nextUnnamed", keys: ["H"], badge: "H", label: "Players: jump to the next unnamed person" },
+    { id: "nextUnnamed", keys: ["H"], badge: "H", label: "Players: start or continue naming (the next unnamed person)" },
     { id: "playClip", keys: ["C"], badge: "C", label: "Play the clip" },
     { id: "extendStart", keys: ["Q"], badge: "Q", label: "Start 1 s earlier" },
     { id: "shrinkStart", keys: ["W"], badge: "W", label: "Start 1 s later" },
@@ -2131,6 +2131,7 @@
   }
 
   function drawRoster() {
+    document.getElementById("nextUnnamed").textContent = roster.players.length ? "Continue naming" : "Start naming";
     if (shownTracks.length) warmPlayerPhotos();
     // For the name boxes in the player list.
     document.getElementById("playerNames").replaceChildren(...realNames().map((name) => new Option(name)));

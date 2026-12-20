@@ -101,7 +101,7 @@ zone, and in or out.
 ### Naming players
 
 Process with `--track` to find people in the rallies. Press **Players** (`P`) in the editor to see a box
-around each person: orange with `?` when unnamed, green with a name when named. Press **Next unnamed**
+around each person: orange with `?` when unnamed, green with a name when named. Press **Start naming** (**Continue naming** once anyone is named)
 (`H`): it goes rally by rally, pauses on the unnamed person seen longest, highlights them and puts the
 cursor in the name box. Type their name and press Enter (as you type, real names from any video are listed, never the A, B, C...
 letters; Tab or the arrow keys take one); it then jumps
@@ -117,7 +117,7 @@ of them at four moments, so you can fix a name or untick someone before naming t
 this way show with a dashed box and are kept apart from names you give one by one: they don't teach later
 guesses and don't count as ground truth (`player_boxes.json` marks each box `verified` or not) until you name
 that stretch yourself. A stretch you split gets its own appearance, so neither half inherits the other person. When a court is fitted, people who spend most of their stretch off it (scorekeepers and people waiting
-by the sidelines) are drawn faintly and left out of guesses, Next unnamed and the rally count; servers behind
+by the sidelines) are drawn faintly and left out of guesses, Continue naming and the rally count; servers behind
 the end lines still count. Guesses are limited to people on or near the fitted court when there is one, and
 never put one name on two people at the same time. The person meant has a yellow dot at their feet on the video. Above the name box, a strip shows them at six
 moments of the stretch with their body outlined in green (torchvision's Mask R-CNN, BSD-3 code and COCO

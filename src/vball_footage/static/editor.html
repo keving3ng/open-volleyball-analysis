@@ -2139,7 +2139,11 @@
     document.getElementById("playerNames").replaceChildren(...realNames().map((name) => new Option(name)));
     for (const id of ["mergeFrom", "mergeInto"]) {
       const select = document.getElementById(id);
-      select.replaceChildren(...roster.players.map((player) => new Option(displayName(player), player.id)));
+      // Letters first (the unnamed are the ones to merge), then real names, each alphabetical.
+      const ordered = [...roster.players].sort((first, second) =>
+        Number(!PLACEHOLDER.test(first.name)) - Number(!PLACEHOLDER.test(second.name))
+        || first.name.localeCompare(second.name, undefined, { numeric: true }));
+      select.replaceChildren(...ordered.map((player) => new Option(displayName(player), player.id)));
     }
     showRallyCount();
   }

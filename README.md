@@ -103,7 +103,10 @@ the move shows each part's fit.
 ### Naming players
 
 Process with `--track` to find people in the rallies. Press **Players** (`P`) in the editor to see a box
-around each person: orange with `?` when unnamed, green with a name when named. Press **Start naming** (**Continue naming** once anyone is named; it goes to the longest stretch left anywhere in
+around each person: orange with `?` when unnamed, green with a name when named. On a new video, start with **Find new players**: it shows the person least like anyone named so far, each
+time you name one, so every player comes up within a few dozen names (on the home gym, all 12 in 29). Once
+it only shows people you've named, use **Check guesses by player**, then **Continue naming** for the rest.
+Press **Start naming** (**Continue naming** once anyone is named; it goes to the longest stretch left anywhere in
 the video, since the longest cover the most time on court, and leaves out stretches under about 2 seconds)
 (`H`): it goes rally by rally, pauses on the unnamed person seen longest, highlights them and puts the
 cursor in the name box. Type their name and press Enter (as you type, real names from any video are listed, and letters that have a nickname, found by the nickname (typing "set" offers B (setter)); never other

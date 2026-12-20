@@ -253,6 +253,7 @@
     </div>
   </div>
   <div class="rosterRow">
+    <button id="findNewFaces" title="Find everyone first: the person least like anyone named so far, each time you name one">Find new players</button>
     <button id="nextUnnamed" title="Go to the longest stretch left to name anywhere in the video">Start naming</button>
     <button id="acceptRally" title="One player at a time: everyone the guesses put on them across the whole video, to confirm at once">Check guesses by player</button>
     <label><input type="checkbox" id="autoNext" checked> Jump to the next unnamed after naming</label>
@@ -2183,6 +2184,7 @@
   let reviewPlayerId = null;
 
   async function acceptRally(preferredPlayerId = null) {
+    findingNewFaces = false;
     const dialog = document.getElementById("guessDialog");
     document.getElementById("reviewTitle").textContent = "Loading the guesses for the whole video…";
     document.getElementById("reviewTiles").replaceChildren();
@@ -2446,6 +2448,8 @@
     showSnackbar("All names cleared. Undo brings them back.");
   }
 
+  let latestSave = Promise.resolve();  // the last save of the names, for anything that must see it first
+
   function saveRoster(recordUndo = true) {
     // Show the change at once; the save runs in the background.
     const current = JSON.stringify(roster);
@@ -2459,9 +2463,10 @@
     rebuildOwners();
     drawRoster();
     drawPlayers();
-    return fetch("/api/roster", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(roster) })
+    latestSave = fetch("/api/roster", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(roster) })
       .then((response) => { if (!response.ok) showSnackbar("Names not saved: the server refused them"); else loadSuggestions(); })
       .catch(() => showSnackbar("Names not saved: the editor server is not running"));
+    return latestSave;
   }
 
   function unnameTrack(track) {
@@ -3022,7 +3027,8 @@
       goToOtherPerson(track);
       return;
     }
-    if (document.getElementById("autoNext").checked) nextUnnamed(); else clearSelection();
+    if (!document.getElementById("autoNext").checked) { clearSelection(); return; }
+    if (findingNewFaces) findNewFace(); else nextUnnamed();
   }
 
   function goToOtherPerson(track) {
@@ -3142,7 +3148,31 @@
     return track ? { track, time: track.samples[Math.floor(track.samples.length / 2)].t } : null;
   }
 
+  // Finding everyone first: the person least like anyone named so far, so each new player comes up early.
+  const NEW_FACE_MIN_SAMPLES = 20;  // about 5 seconds: long enough to be a clear look at someone
+  let findingNewFaces = false;
+
+  async function findNewFace() {
+    findingNewFaces = true;
+    await latestSave;  // the guesses must know the name just given
+    const response = await fetch(`/api/suggestions?start=0&end=${video.duration || Number.MAX_SAFE_INTEGER}`).catch(() => null);
+    if (!response || !response.ok) { showSnackbar("Guesses not loaded: try again in a moment"); return; }
+    const choices = (await response.json()).choices;
+    const queue = namingQueue();
+    const long = queue.filter((track) => track.samples.length >= NEW_FACE_MIN_SAMPLES);
+    const pool = long.length ? long : queue;
+    if (!pool.length) { findingNewFaces = false; showSnackbar("Nobody left to name"); return; }
+    const likeness = (track) => (choices[track.id] || []).find((choice) => choice.score !== null)?.score ?? -Infinity;
+    const pick = pool.reduce((best, track) => (likeness(track) < likeness(best) ? track : best));
+    video.currentTime = pick.samples[Math.floor(pick.samples.length / 2)].t;
+    selectTrack(pick.id);
+    const closest = (choices[pick.id] || []).find((choice) => choice.score !== null);
+    const hint = closest ? ` (closest: ${displayName(playerById(closest.player_id))}). Once these are people you've already named, move on to Check guesses by player` : "";
+    showSnackbar(`Least like anyone named so far${hint}`);
+  }
+
   function nextUnnamed() {
+    findingNewFaces = false;
     const target = nextUnnamedTarget();
     if (!target) {
       showSnackbar("Everyone left is under 2 seconds: click a box to name one");
@@ -3262,6 +3292,7 @@
   });
   document.getElementById("mergePlayers").addEventListener("click", mergePlayers);
   document.getElementById("nextUnnamed").addEventListener("click", nextUnnamed);
+  document.getElementById("findNewFaces").addEventListener("click", findNewFace);
   video.addEventListener("play", scheduleDraw);
   video.addEventListener("seeked", scheduleDraw);
   video.addEventListener("timeupdate", scheduleDraw);

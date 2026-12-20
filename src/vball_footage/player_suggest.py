@@ -86,10 +86,13 @@ class Suggester:
         self._names = {player.id: player.name for player in roster.players}
         # Left unnamed on purpose, following several people, nobody at all, or not playing: never guessed.
         self._skipped = {*roster.skipped, *roster.mixed, *roster.not_person, *roster.not_player}
+        self._apart = _apart_in_time(roster)
+
 
     def _busy(self, span: TrackSpan) -> set[str]:
+        apart = self._apart.get(span.track_id, set())
         return {owner for track_id, owner in self._owner.items()
-                if track_id != span.track_id and overlaps(self._spans[track_id], span)}
+                if track_id != span.track_id and track_id not in apart and overlaps(self._spans[track_id], span)}
 
     def scores(self, track_id: int) -> dict[str, float]:
         """Every free player's best similarity to this track; empty without a vector for it."""
@@ -134,6 +137,20 @@ class Suggester:
             if not clash:
                 given[track_id] = owner
         return given
+
+
+def _apart_in_time(roster: Roster) -> dict[int, set[int]]:
+    """Stretches that never share a moment though their time ranges overlap: a part taken out with × sits inside
+    the range of the stretch it came from, so its owner must not count as on court at the same time."""
+    family: dict[int, set[int]] = {}
+    for removal in roster.removed:
+        if removal.new_track is not None:
+            family.setdefault(removal.track, {removal.track}).add(removal.new_track)
+    apart: dict[int, set[int]] = {}
+    for members in family.values():
+        for member in members:
+            apart.setdefault(member, set()).update(members - {member})
+    return apart
 
 
 def split_touched(roster: Roster) -> set[int]:

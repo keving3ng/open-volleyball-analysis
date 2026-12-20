@@ -2047,7 +2047,8 @@
     const ranked = (suggestions.ranked?.[trackId] || []).filter((choice) => !shown.has(choice.player_id));
     const rankedIds = new Set(ranked.map((choice) => choice.player_id));
     const typed = document.getElementById("someoneFilter").value.trim().toLowerCase();
-    const wanted = (player) => player && !PLACEHOLDER.test(player.name) && player.name.toLowerCase().includes(typed);
+    // Letters count too: a letter with a nickname ("B (setter)") is someone you'll want to pick.
+    const wanted = (player) => player && displayName(player).toLowerCase().includes(typed);
     const scored = ranked.map((choice) => [playerById(choice.player_id), choice.score]).filter(([player]) => wanted(player));
     const unscored = roster.players
       .filter((player) => wanted(player) && !rankedIds.has(player.id) && !shown.has(player.id))

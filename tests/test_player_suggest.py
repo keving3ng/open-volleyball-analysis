@@ -2,7 +2,7 @@ import numpy as np
 
 from vball_footage.court import CourtMap
 from vball_footage.player_suggest import Suggester, on_court_tracks
-from vball_footage.roster import Player, Roster
+from vball_footage.roster import Player, Removal, Roster
 
 
 def _track(track_id: int, start: float, end: float) -> dict:
@@ -76,3 +76,12 @@ def test_names_accepted_in_bulk_do_not_teach_the_guesses() -> None:
     tracks = [_track(1, 0, 5), _track(2, 0, 5), _track(3, 10, 15)]
     roster = Roster([Player("p1", "Sam", tracks=[1]), Player("p2", "Ali", tracks=[2])], [], accepted=[1])
     assert [choice.name for choice in Suggester(tracks, roster, {1: RED, 2: BLUE, 3: REDDISH}).choices(3)] == ["Ali"]
+
+
+def test_the_owner_of_a_part_taken_out_with_x_is_still_guessed_for_the_rest() -> None:
+    # Regression: the part taken out of stretch 3 (now 900, named Sam) lies inside 3's time range, so Sam was
+    # wrongly treated as on court at the same moment as 3 and never offered for it.
+    tracks = [_track(1, 0, 5), {"id": 3, "group": None, "samples": [{"t": t, "box": [0, 0, 1, 1]} for t in (10, 12, 14)]}]
+    roster = Roster([Player("p1", "Sam", tracks=[1, 900])], [], removed=[Removal(3, 11.0, 13.0, new_track=900)])
+    suggester = Suggester(tracks, roster, {1: RED, 3: REDDISH, 900: RED})
+    assert [choice.name for choice in suggester.choices(3)] == ["Sam"]

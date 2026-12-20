@@ -2053,9 +2053,11 @@
     if (photo) button.append(Object.assign(document.createElement("img"), { src: photo, alt: "" }));
     button.append(Object.assign(document.createElement("span"), { textContent: displayName(player) }));
     if (score !== null) {
-      button.title = `${player.name}: looks ${Math.round(score * 100)}% alike`;
+      // Compared in the directions learned from the names so far, two people can point apart: show that as 0%.
+      const alike = Math.max(0, Math.round(score * 100));
+      button.title = `${player.name}: looks ${alike}% alike`;
       button.append(Object.assign(document.createElement("span"),
-        { className: "choiceScore", textContent: `${Math.round(score * 100)}% alike` }));
+        { className: "choiceScore", textContent: `${alike}% alike` }));
     }
     button.addEventListener("click", () => {
       document.getElementById("someoneDialog").close();

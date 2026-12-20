@@ -110,7 +110,9 @@ first to name someone new whose name starts like a known one); it then jumps
 to the next one.
 
 Once a few people are named, the editor guesses the rest by how alike they look (a person
-re-identification model, OSNet-AIN, run by the `recognise_players` step of `--track`). The guess is shown
+re-identification model, OSNet-AIN, run by the `recognise_players` step of `--track`). Once three players
+have three names each, it also learns from the names which differences tell this gym's players apart, so the
+guesses get better as you name. The guess is shown
 as `Name?` on the box and filled into the name box, so Enter accepts it; the next two likeliest names are
 buttons below, each with a picture of that person from their longest stretch to compare against (the
 prefilled one is outlined). **Someone else?** after the guesses lists every other named player, most alike first, with a filter

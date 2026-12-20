@@ -1,6 +1,7 @@
 """Who is this? Suggest names for unnamed tracks from how much they look like tracks already named.
 
-Each track has an appearance vector (reid.py). A player's score for a track is the best similarity
+Each track has an appearance vector (reid.py), seen in the directions that tell this video's named players
+apart once enough are named (learned_view.py). A player's score for a track is the best similarity
 between it and any track already named for that player. A player who is already named on a track that
 overlaps in time is left out: nobody is in two places at once.
 """
@@ -11,6 +12,7 @@ from dataclasses import dataclass
 import numpy as np
 
 from vball_footage.court import CourtMap, map_at, to_court
+from vball_footage.learned_view import learn_projection, project
 from vball_footage.roster import Roster, is_verified, player_for, stretches_of
 
 MAX_CHOICES = 7  # the eighth card in the editor is "Someone else?", which lists the rest
@@ -88,6 +90,15 @@ class Suggester:
         # Left unnamed on purpose, following several people, nobody at all, or not playing: never guessed.
         self._skipped = {*roster.skipped, *roster.mixed, *roster.not_person, *roster.not_player}
         self._apart = _apart_in_time(roster)
+        self._learn_from_names()
+
+    def _learn_from_names(self) -> None:
+        """Compare people in the directions that tell this video's named players apart (see learned_view)."""
+        named = [track_id for track_id in self._gallery if track_id in self._vectors]
+        projection = learn_projection([self._vectors[track_id] for track_id in named],
+                                      [self._gallery[track_id] for track_id in named])
+        if projection is not None:
+            self._vectors = {track_id: project(vector, projection) for track_id, vector in self._vectors.items()}
 
 
     def _busy(self, span: TrackSpan) -> set[str]:

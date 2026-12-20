@@ -114,14 +114,15 @@ class Suggester:
         return [Choice(owner, self._names[owner], round(score, 3)) for owner, score in ranked]
 
     def choices(self, track_id: int) -> list[Choice]:
-        """The guesses shown: the most alike players, however alike they are, then, to fill all the cards, the
-        other players free at that time who can't be compared yet, the most seen first (sometimes it's them)."""
+        """The guesses shown: the most alike players, however alike they are, then the rest of the roster to fill
+        all the cards (the same people play the whole game): first those free at that time, then those named on
+        another box at that moment (a name there may be wrong), the most seen first within each."""
         ranked = self.ranked(track_id)[:MAX_CHOICES]
         offered = {choice.player_id for choice in ranked}
         busy = self._busy(self._spans[track_id]) if track_id in self._spans else set()
         seen = Counter(self._owner.values())
-        others = sorted((owner for owner in self._names if owner not in offered and owner not in busy),
-                        key=lambda owner: -seen[owner])
+        others = sorted((owner for owner in self._names if owner not in offered),
+                        key=lambda owner: (owner in busy, -seen[owner]))
         return ranked + [Choice(owner, self._names[owner], None) for owner in others[:MAX_CHOICES - len(ranked)]]
 
     def unnamed_between(self, start: float, end: float) -> list[int]:

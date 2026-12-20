@@ -25,11 +25,11 @@ def test_choices_rank_the_most_alike_player_first() -> None:
     assert [choice.name for choice in suggester.choices(3)] == ["Sam", "Ali"]
 
 
-def test_a_player_already_on_court_at_that_time_is_not_suggested() -> None:
+def test_a_player_already_on_court_at_that_time_is_not_scored() -> None:
     tracks = [_track(1, 0, 5), _track(2, 0, 5), _track(3, 10, 15), _track(4, 12, 20)]
     roster = Roster([Player("p1", "Sam", tracks=[1, 4]), Player("p2", "Ali", tracks=[2])], [])
     suggester = Suggester(tracks, roster, {1: RED, 2: BLUE, 3: REDDISH, 4: RED})
-    assert [choice.name for choice in suggester.choices(3)] == ["Ali"]
+    assert [choice.name for choice in suggester.ranked(3)] == ["Ali"]
 
 
 def test_assign_never_gives_one_player_two_people_at_once() -> None:
@@ -89,12 +89,12 @@ def test_the_owner_of_a_part_taken_out_with_x_is_still_guessed_for_the_rest() ->
     assert [choice.name for choice in suggester.choices(3)] == ["Sam"]
 
 
-def test_guesses_are_filled_with_free_players_who_cannot_be_compared_yet() -> None:
-    # Sam has a checked stretch to compare with; Kat has a name but no appearance; Lee is on court at the same
-    # time as track 2, so can't be them.
+def test_guesses_are_filled_from_the_whole_roster() -> None:
+    # Sam has a checked stretch to compare with; Kat has a name but no appearance; Lee is named on another box at
+    # the same time as track 2, so comes last.
     tracks = [_track(1, 0, 5), _track(2, 10, 15), _track(3, 20, 25), _track(4, 10, 15)]
     roster = Roster([Player("p1", "Sam", tracks=[1]), Player("p2", "Kat", tracks=[3]), Player("p3", "Lee", tracks=[4])],
                     [], accepted=[])
     suggester = Suggester(tracks, roster, {1: RED, 2: REDDISH})
     names = [(choice.name, choice.score is None) for choice in suggester.choices(2)]
-    assert names == [("Sam", False), ("Kat", True)]
+    assert names == [("Sam", False), ("Kat", True), ("Lee", True)]

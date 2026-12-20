@@ -123,7 +123,9 @@ moments of the stretch with their body outlined in green (torchvision's Mask R-C
 weights, downloaded once, about 170 MB; the box is drawn instead when no body matches it), for when they stand
 in front of or behind someone. If one picture in the strip shows someone else (the tracker swapped who it
 follows for a while), press the **×** on that picture: it greys out at once, and the editor finds where that person's part starts and
-ends by appearance and removes just that part, so the rest stays one stretch (with its name, if it has one).
+ends by appearance and takes just that part out, so the rest stays one stretch (with its name, if it has one).
+The part taken out becomes the other person's own stretch, and the editor asks who they are (Enter names them;
+**Not now** leaves them for Next unnamed).
 People seen only after play stops (the last fast ball, plus a moment for it to land), when everyone huddles
 and high-fives, are drawn faintly and not offered for naming either. You can also click a
 picture to go there and press **Split box here**; the later part stays selected, so you can split again at the

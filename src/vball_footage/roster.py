@@ -56,11 +56,13 @@ class Split:
 @dataclass(frozen=True)
 class Removal:
     """A part of a stretch taken out because it showed someone else (the × on a strip picture): samples from
-    `start` up to `end` are dropped, and the rest stays one stretch. None means from its start or to its end."""
+    `start` up to `end` move to `new_track`, that other person's own stretch, and the rest stays one stretch.
+    None means from its start or to its end; with no `new_track` the part is dropped."""
 
     track: int
     start: float | None
     end: float | None
+    new_track: int | None = None
 
 
 @dataclass(frozen=True)
@@ -128,11 +130,15 @@ def _time_or_none(value: object) -> float | None | bool:
 def _removal_from(item: object) -> Removal | None:
     if not isinstance(item, dict):
         return None
-    track = item.get("track")
+    track, new_track = item.get("track"), item.get("new_track")
     start, end = _time_or_none(item.get("start")), _time_or_none(item.get("end"))
-    if not isinstance(track, int) or isinstance(track, bool) or start is False or end is False:
+    if not _is_int(track) or not (new_track is None or _is_int(new_track)) or start is False or end is False:
         return None
-    return Removal(track, start, end)
+    return Removal(track, start, end, new_track)
+
+
+def _is_int(value: object) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool)
 
 
 def _removals_from(value: object) -> list[Removal] | None:
@@ -176,6 +182,7 @@ def roster_from(payload: object) -> Roster | None:
     if not _owned_once(valid_players):
         return None
     new_tracks = [split.new_track for split in splits if split is not None]
+    new_tracks += [removal.new_track for removal in removed or [] if removal.new_track is not None]
     if len(set(new_tracks)) != len(new_tracks):
         return None
     return Roster(valid_players, [split for split in splits if split is not None], not_named, skipped, accepted, mixed,
@@ -216,9 +223,13 @@ def stretches_of(tracks: list[dict], roster: Roster) -> list[dict]:
     """The stretches a person names: tracks with the roster's splits applied and removed parts taken out."""
     result = apply_splits(tracks, roster.splits)
     for removal in roster.removed:
-        for track in result:
-            if track["id"] == removal.track:
-                track["samples"] = [sample for sample in track["samples"] if not _in_removal(sample["t"], removal)]
+        track = next((track for track in result if track["id"] == removal.track), None)
+        if track is None:
+            continue
+        taken = [sample for sample in track["samples"] if _in_removal(sample["t"], removal)]
+        track["samples"] = [sample for sample in track["samples"] if not _in_removal(sample["t"], removal)]
+        if taken and removal.new_track is not None:
+            result.append({"id": removal.new_track, "group": None, "samples": taken})
     return [track for track in result if track["samples"]]
 
 

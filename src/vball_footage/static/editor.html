@@ -34,7 +34,10 @@
   .stripRemove button { pointer-events: auto; margin: 4px auto 0 auto; padding: 0 7px; font-size: 16px; line-height: 22px;
     background: rgba(0,0,0,0.7); color: #fff; border: 1px solid #fff; border-radius: 12px; }
   .selectedPanel { display: flex; flex-direction: column; gap: 8px; width: 100%; }
-  .selectedPanel[hidden] { display: none; }
+  .selectedPanel[hidden], .otherPerson[hidden] { display: none; }
+  .otherPerson { padding: 6px; border: 1px solid #3a3f45; border-radius: 4px; }
+  .otherPicture { height: var(--picture-height); border-radius: 4px; background: #000; }
+  #otherName { width: 240px; font-size: 15px; padding: 5px 8px; }
   .panelLine { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
   .stripTile { position: relative; flex: 1; display: flex; justify-content: center; align-items: flex-start; }
   .stripTile.removed::after { content: ""; position: absolute; inset: 0; background: rgba(40,42,46,0.8); }
@@ -176,6 +179,16 @@
         <div id="stripRemove" class="stripRemove" hidden></div>
         <div id="stripWait" class="stripWait">Loading pictures…</div>
       </div>
+    </div>
+    <div class="panelLine otherPerson" id="otherPerson" hidden>
+      <img id="otherPicture" class="otherPicture" alt="">
+      <span>Who is the other person?</span>
+      <div class="nameBox">
+        <input id="otherName" maxlength="60" autocomplete="off" placeholder="Their name, Enter (empty: leave unnamed)">
+        <ul id="otherMatches" class="nameMatches" hidden></ul>
+      </div>
+      <button id="otherNameButton">Name them</button>
+      <button id="otherSkip" title="Leave them unnamed for now; Next unnamed will bring them back">Not now</button>
     </div>
     <div class="panelLine">
       <div class="nameBox">
@@ -1768,7 +1781,11 @@
     // Parts taken out with the × on a strip picture: the rest stays one stretch (matches stretches_of).
     for (const removal of roster.removed) {
       const track = result.find((item) => item.id === removal.track);
-      if (track) track.samples = track.samples.filter((sample) => !inRemoval(sample.t, removal));
+      if (!track) continue;
+      const taken = track.samples.filter((sample) => inRemoval(sample.t, removal));
+      track.samples = track.samples.filter((sample) => !inRemoval(sample.t, removal));
+      // The other person's part is a stretch of its own (matches stretches_of in roster.py).
+      if (taken.length && removal.new_track != null) result.push({ id: removal.new_track, group: null, samples: taken });
     }
     return result.filter((track) => track.samples.length);
   }
@@ -1998,7 +2015,8 @@
     nameInput.placeholder = owner ? `${owner.name}: type to rename, Enter` : "Who is this? Type a name, Enter";
     if (guess) nameInput.select();
     document.getElementById("selectedPanel").hidden = false;
-    nameInput.focus();
+    // While the other person from a × is being asked about, their name box keeps the typing.
+    if (document.getElementById("otherPerson").hidden) nameInput.focus();
     drawPlayers();
   }
 
@@ -2261,31 +2279,36 @@
     return [...starts, ...words].slice(0, MAX_NAME_MATCHES);
   }
 
-  function showNameMatches() {
-    const list = document.getElementById("nameMatches");
-    const names = matchingNames(nameInput.value);
-    const exact = names.length === 1 && names[0].toLowerCase() === nameInput.value.trim().toLowerCase();
+  function showNameMatches(input, list) {
+    const names = matchingNames(input.value);
+    const exact = names.length === 1 && names[0].toLowerCase() === input.value.trim().toLowerCase();
     nameMatchIndex = -1;
     list.hidden = !names.length || exact;
     list.replaceChildren(...names.map((name) => {
       const item = document.createElement("li");
       item.textContent = name;
       // mousedown, not click: click comes after the box loses focus and the list hides.
-      item.addEventListener("mousedown", (event) => { event.preventDefault(); useNameMatch(name); });
+      item.addEventListener("mousedown", (event) => { event.preventDefault(); useNameMatch(input, list, name); });
       return item;
     }));
   }
 
-  function useNameMatch(name) {
-    nameInput.value = name;
-    document.getElementById("nameMatches").hidden = true;
-    nameInput.focus();
+  function useNameMatch(input, list, name) {
+    input.value = name;
+    list.hidden = true;
+    input.focus();
   }
 
-  function pickNameMatch(event) {
+  function attachNameMatches(input, list) {
+    // Real names matching what's typed, under any name box. Returns the key handler to run first on keydown.
+    input.addEventListener("input", () => showNameMatches(input, list));
+    input.addEventListener("blur", () => { list.hidden = true; });
+    return (event) => pickNameMatch(event, input, list);
+  }
+
+  function pickNameMatch(event, input, list) {
     // Arrow keys move through the matches, Tab takes the highlighted (or first) one. Enter names whatever is in
     // the box, so a new name that starts like a known one is never swapped for it.
-    const list = document.getElementById("nameMatches");
     if (list.hidden) return false;
     const items = [...list.children];
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
@@ -2293,12 +2316,12 @@
       const step = event.key === "ArrowDown" ? 1 : -1;
       nameMatchIndex = (nameMatchIndex + step + items.length) % items.length;
       items.forEach((item, index) => item.classList.toggle("active", index === nameMatchIndex));
-      nameInput.value = items[nameMatchIndex].textContent;
+      input.value = items[nameMatchIndex].textContent;
       return true;
     }
     if (event.key === "Tab") {
       event.preventDefault();
-      useNameMatch(items[Math.max(0, nameMatchIndex)].textContent);
+      useNameMatch(input, list, items[Math.max(0, nameMatchIndex)].textContent);
       return true;
     }
     if (event.key === "Escape") { event.preventDefault(); list.hidden = true; return true; }
@@ -2375,6 +2398,36 @@
     document.getElementById("stripRemove").children[tile]?.classList.add("removed");
   }
 
+  const otherQueue = [];  // stretches taken out with ×, waiting to be named one at a time
+
+  function askOtherPerson(trackId) {
+    otherQueue.push(trackId);
+    if (otherQueue.length === 1) showOtherPerson();
+  }
+
+  function showOtherPerson() {
+    const panel = document.getElementById("otherPerson");
+    panel.hidden = !otherQueue.length;
+    if (!otherQueue.length) return;
+    const trackId = otherQueue[0];
+    document.getElementById("otherPicture").src = `/api/stretch?track=${trackId}&moments=1`;
+    const input = document.getElementById("otherName");
+    input.value = "";
+    input.focus();
+  }
+
+  function answerOtherPerson(name) {
+    const trackId = otherQueue.shift();
+    const track = trackById(trackId);
+    if (track && name) {
+      nameTrack(track, playerNamed(name));
+      saveRoster();
+      showSnackbar(`Named ${name}.`);
+    }
+    showOtherPerson();
+    if (!otherQueue.length) nameInput.focus();
+  }
+
   function removeStripPicture(tile) {
     // Grey the picture at once; the server then finds how long that other person is in view, one × at a time.
     const shown = stripShown;
@@ -2407,8 +2460,10 @@
     const response = await fetch(`/api/cut?${query}`);
     if (!response.ok) throw new Error(`cut refused: ${response.status}`);
     const { start, end } = await response.json();
-    roster.removed.push({ track: shown.trackId, start, end });
+    const newTrack = Math.max(...shownTracks.map((item) => item.id)) + 1;
+    roster.removed.push({ track: shown.trackId, start, end, new_track: newTrack });
     rebuildTracks();
+    if (trackById(newTrack)) askOtherPerson(newTrack);
     // Any other picture inside the removed part went with it.
     shown.times.forEach((time, index) => {
       if (inRemoval(time, { start, end })) greyStripPicture(index);
@@ -2498,11 +2553,20 @@
   }
 
   document.getElementById("playersToggle").addEventListener("click", togglePlayers);
-  nameInput.addEventListener("input", showNameMatches);
-  nameInput.addEventListener("blur", () => { document.getElementById("nameMatches").hidden = true; });
+  const pickMainName = attachNameMatches(nameInput, document.getElementById("nameMatches"));
+  const otherName = document.getElementById("otherName");
+  const pickOtherName = attachNameMatches(otherName, document.getElementById("otherMatches"));
+  otherName.addEventListener("keydown", (event) => {
+    event.stopPropagation();
+    if (pickOtherName(event)) return;
+    if (event.key === "Enter") { event.preventDefault(); answerOtherPerson(otherName.value.trim()); }
+    if (event.key === "Escape") { event.preventDefault(); answerOtherPerson(""); }
+  });
+  document.getElementById("otherNameButton").addEventListener("click", () => answerOtherPerson(otherName.value.trim()));
+  document.getElementById("otherSkip").addEventListener("click", () => answerOtherPerson(""));
   nameInput.addEventListener("keydown", (event) => {
     event.stopPropagation();
-    if (pickNameMatch(event)) return;
+    if (pickMainName(event)) return;
     if (event.key === "Enter") { event.preventDefault(); nameFromInput(event.shiftKey); return; }
     if (event.key === "Escape") { event.preventDefault(); clearSelection(); return; }
     const digit = /^Digit([1-9])$/.exec(event.code);

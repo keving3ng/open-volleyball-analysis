@@ -134,4 +134,5 @@ class Suggester:
 def split_touched(roster: Roster) -> set[int]:
     """Ids whose stretch differs from tracks.json: both parts of a split, and any stretch with a part removed."""
     split_ids = {split.track for split in roster.splits} | {split.new_track for split in roster.splits}
-    return split_ids | {removal.track for removal in roster.removed}
+    removed_ids = {removal.track for removal in roster.removed}
+    return split_ids | removed_ids | {removal.new_track for removal in roster.removed if removal.new_track is not None}

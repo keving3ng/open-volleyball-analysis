@@ -161,3 +161,16 @@ def test_roster_keeps_removed_parts() -> None:
     assert roster is not None
     assert roster.removed == [Removal(5, None, 3.5)]
     assert roster_from({"players": [], "removed": [{"track": 5, "start": -1, "end": None}]}) is None
+
+
+def test_a_removed_part_becomes_the_other_persons_stretch() -> None:
+    roster = Roster([], [], removed=[Removal(5, 10.0, 12.0, new_track=901)])
+    stretches = stretches_of([_track(5, 2, [9.0, 10.0, 11.0, 12.0])], roster)
+    assert [(t["id"], t["group"], [s["t"] for s in t["samples"]]) for t in stretches] == [
+        (5, 2, [9.0, 12.0]), (901, None, [10.0, 11.0])]
+
+
+def test_a_removed_part_cannot_reuse_a_split_id() -> None:
+    payload = {"players": [], "splits": [{"track": 1, "at": 2.0, "new_track": 7}],
+               "removed": [{"track": 3, "start": 1.0, "end": 2.0, "new_track": 7}]}
+    assert roster_from(payload) is None

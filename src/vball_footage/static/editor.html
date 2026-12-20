@@ -28,7 +28,8 @@
   .playerChoices .choiceScore, .someoneCards .choiceScore { color: #9aa0a6; font-size: 12px; }
   .someoneCards .choice { display: inline-flex; flex-direction: column; align-items: center; gap: 4px; padding: 4px; }
   .someoneCards .choice img { height: var(--picture-height); border-radius: 4px; background: #000; }
-  .playerChoices .someoneElse { align-self: center; height: 40px; }
+  .playerChoices .someoneMark { display: flex; align-items: center; justify-content: center; width: 96px;
+    height: var(--picture-height); box-sizing: border-box; border: 2px dashed #5a5f66; border-radius: 4px; font-size: 40px; color: #9aa0a6; }
   .playerStrip { cursor: pointer; height: var(--picture-height); border-radius: 4px; background: #000; }
   .playerStrip[src=""] { display: none; }
   .stripBox { position: relative; display: inline-block; min-width: 96px; min-height: var(--picture-height); }
@@ -1964,7 +1965,10 @@
     });
     const more = document.createElement("button");
     more.className = "choice someoneElse";
-    more.textContent = "Someone else?";
+    // Laid out like a guess card: a picture-sized panel, then the label, so the row lines up.
+    more.append(Object.assign(document.createElement("span"), { className: "someoneMark", textContent: "?" }),
+      Object.assign(document.createElement("span"), { textContent: "Someone else?" }),
+      Object.assign(document.createElement("span"), { className: "choiceScore", textContent: "everyone else" }));
     more.title = "Everyone else named so far, most alike first";
     more.addEventListener("click", openSomeoneDialog);
     holder.replaceChildren(...buttons, more);

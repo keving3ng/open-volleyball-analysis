@@ -2190,11 +2190,18 @@
   }
 
   function undoNaming() {
+    // Back to the names as they were, and to the person that change was about, so the panel stays open on them.
     if (!rosterHistory.length) return;
-    roster = JSON.parse(rosterHistory.pop());
-    clearSelection();
+    const { roster: earlier, time, trackId } = rosterHistory.pop();
+    roster = JSON.parse(earlier);
     if (playerTracks) rebuildTracks();  // splits may have changed
     saveRoster(false);
+    if (trackId !== null && trackById(trackId)) {
+      video.currentTime = time;
+      selectTrack(trackId);
+    } else {
+      clearSelection();
+    }
     showSnackbar("Undid the last naming change");
   }
 
@@ -2211,7 +2218,7 @@
     // Show the change at once; the save runs in the background.
     const current = JSON.stringify(roster);
     if (recordUndo && savedRoster !== null && savedRoster !== current) {
-      rosterHistory.push(savedRoster);
+      rosterHistory.push({ roster: savedRoster, time: video.currentTime, trackId: selectedTrackId });
       if (rosterHistory.length > MAX_NAME_UNDO) rosterHistory.shift();
       recordUndoStep("names");
     }

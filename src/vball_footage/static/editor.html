@@ -57,7 +57,9 @@
   .nameMatches li { padding: 5px 10px; cursor: pointer; font-size: 15px; }
   .nameMatches li.active, .nameMatches li:hover { background: #2f5d9e; }
   .rosterBar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 8px 0; padding: 8px 12px; background: #23262b; border-radius: 6px; font-size: 14px; }
-  .rosterBar .rosterPlayer { padding: 4px 10px; border-radius: 4px; background: #2b4a3c; border: 1px solid #3ecf8e; color: #e8e8e8; cursor: pointer; margin-right: 4px; }
+  .choiceKey { position: absolute; top: 6px; left: 6px; min-width: 18px; padding: 0 4px; border-radius: 4px;
+    background: rgba(0,0,0,0.75); color: #fff; font-size: 12px; line-height: 18px; text-align: center; }
+  .playerChoices .choice { position: relative; }
   .courtLayer { position: absolute; overflow: visible; pointer-events: none; }
   /* Court mode shows a still frame and a shield over the player, so a stray click can't play or seek it. */
   /* SVG elements ignore the hidden attribute unless told to, so the court stayed on screen after closing. */
@@ -223,7 +225,6 @@
       <span class="rosterHint">Enter names this stretch, Shift+Enter the whole shirt group, Enter on an empty box names them A, B, C..., Esc cancels</span>
     </div>
   </div>
-  <div class="rosterRow"><span id="rosterList"></span></div>
   <div class="rosterRow">
     <button id="nextUnnamed" title="Jump to the unnamed person seen most in the rallies">Next unnamed</button>
     <button id="acceptRally" title="Check every guess in this rally at once, each beside the person at several moments, then name the ones you tick">Check guesses for this rally</button>
@@ -1284,7 +1285,7 @@
     { id: "nextCheck", keys: ["U"], badge: "U", label: "Next clip to check" },
     { id: "courtToggle", keys: ["V"], badge: "V", label: "Show or hide the court" },
     { id: "courtLines", keys: ["J"], badge: "J", label: "Court: find the painted lines in this frame" },
-    { id: "playersToggle", keys: ["P"], badge: "P", label: "Show players and name them (then 1-9 names the selected box)" },
+    { id: "playersToggle", keys: ["P"], badge: "P", label: "Show players and name them (then 1-7 picks a guess, 8 opens Someone else?)" },
     { id: "nextUnnamed", keys: ["H"], badge: "H", label: "Players: jump to the next unnamed person" },
     { id: "playClip", keys: ["C"], badge: "C", label: "Play the clip" },
     { id: "extendStart", keys: ["Q"], badge: "Q", label: "Start 1 s earlier" },
@@ -1794,7 +1795,7 @@
   const INDEX_SECONDS = 0.25;
   const MAX_INTERPOLATE_GAP = 0.6;
   const HOLD_LAST_SECONDS = 0.3;
-  const MAX_PLAYER_KEYS = 9;
+  const SOMEONE_ELSE_KEY = 8;  // the guess cards are 1-7
   let knownNames = [];
   const LETTERS = 26;
   const CHAR_A = 65;
@@ -1926,7 +1927,6 @@
         playersLayer.appendChild(svgElement("circle", { cx: (box[0] + box[2]) / 2, cy: box[3], r: 14, fill: "#ffdc3c",
           stroke: "#000", "stroke-width": 4, "pointer-events": "none" }));
       }
-      const number = owner ? roster.players.indexOf(owner) + 1 : 0;
       const label = svgElement("text", { x: box[0] + 6, y: box[1] - 10, fill: colour, "font-size": 44, "font-weight": 700,
         stroke: "#000", "stroke-width": 8, "paint-order": "stroke", "pointer-events": "none" });
       const guess = owner || skipped ? "" : guessFor(track.id);
@@ -1936,7 +1936,7 @@
       if (empty) text = "nobody";
       if (watching) text = "not playing";
       if (guess) text = `${guess}?`;
-      if (owner) text = `${number <= MAX_PLAYER_KEYS ? number + " " : ""}${displayName(owner)}`;
+      if (owner) text = displayName(owner);
       label.textContent = text;
       playersLayer.appendChild(label);
     }
@@ -1992,13 +1992,15 @@
     // The prefilled guess is outlined: Enter accepts it.
     const holder = document.getElementById("playerChoices");
     const prefilled = nameInput.value;
-    const buttons = choices.map((choice) => {
+    const buttons = choices.map((choice, index) => {
       const button = choiceButton(playerById(choice.player_id), choice.score);
       button.classList.toggle("prefilled", choice.name === prefilled);
+      button.prepend(Object.assign(document.createElement("span"), { className: "choiceKey", textContent: String(index + 1) }));
       return button;
     });
     const more = document.createElement("button");
     more.className = "choice someoneElse";
+    more.append(Object.assign(document.createElement("span"), { className: "choiceKey", textContent: String(SOMEONE_ELSE_KEY) }));
     // Laid out like a guess card: a picture-sized panel, then the label, so the row lines up.
     more.append(Object.assign(document.createElement("span"), { className: "someoneMark", textContent: "?" }),
       Object.assign(document.createElement("span"), { textContent: "Someone else?" }),
@@ -2128,16 +2130,6 @@
   }
 
   function drawRoster() {
-    const list = document.getElementById("rosterList");
-    list.replaceChildren(...roster.players.map((player, index) => {
-      const chip = document.createElement("button");
-      chip.className = "rosterPlayer";
-      chip.textContent = `${index < MAX_PLAYER_KEYS ? index + 1 + " " : ""}${displayName(player)}`;
-      chip.title = "Name the selected box as this player (Shift+click: their whole shirt group)";
-      chip.addEventListener("click", (event) => assignSelected(player, event.shiftKey));
-      return chip;
-    }));
-    // This video's names first, then names from other videos, so a returning player is one pick away.
     // For the name boxes in the player list.
     document.getElementById("playerNames").replaceChildren(...realNames().map((name) => new Option(name)));
     for (const id of ["mergeFrom", "mergeInto"]) {
@@ -2773,10 +2765,9 @@
     if (event.key === "Escape") { event.preventDefault(); clearSelection(); return; }
     const digit = /^Digit([1-9])$/.exec(event.code);
     if (digit && !nameInput.value) {
-      // With the box empty, a number still picks that player.
+      // With the box empty, a number still picks that guess card.
       event.preventDefault();
-      const player = roster.players[Number(digit[1]) - 1];
-      if (player) assignSelected(player, event.shiftKey);
+      pickGuessCard(Number(digit[1]), event.shiftKey);
     }
   });
   document.getElementById("nameButton").addEventListener("click", () => nameFromInput(false));
@@ -2816,12 +2807,20 @@
   });
 
   function handlePlayerNumber(event) {
-    // While Players is on, 1-9 name the selected box as that roster player; Shift names its whole shirt group.
+    // While Players is on, 1-7 pick that guess card for the selected box (Shift: its whole shirt group), and 8
+    // opens Someone else?.
     const digit = /^Digit([1-9])$/.exec(event.code);
     if (!playersShown || !digit) return false;
-    const player = roster.players[Number(digit[1]) - 1];
-    if (player) assignSelected(player, event.shiftKey);
+    pickGuessCard(Number(digit[1]), event.shiftKey);
     return true;
+  }
+
+  function pickGuessCard(number, wholeGroup) {
+    if (selectedTrackId === null) return;
+    if (number === SOMEONE_ELSE_KEY) { openSomeoneDialog(); return; }
+    const choice = (suggestions.choices[selectedTrackId] || [])[number - 1];
+    const player = choice ? playerById(choice.player_id) : null;
+    if (player) assignSelected(player, wholeGroup);
   }
 
   // A clicked button keeps focus, and Space would press it again: drop focus after each click.

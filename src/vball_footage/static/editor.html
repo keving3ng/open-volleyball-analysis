@@ -308,6 +308,7 @@
   <button id="courtToggle" title="Show the court and fit it to the video">Court</button>
   <button id="rallyOutcomes" title="Who won each rally and how, one rally at a time">Rally outcomes</button>
   <button id="touchLabels" title="Who touched the ball and when, one rally at a time">Touches</button>
+  <button id="playerStats" title="Each named player's time on court and where they stood">Player stats</button>
   <button id="playersToggle" title="Show player boxes and name players">Players</button>
   <button id="fullView">Full timeline</button>
   <label id="ffwdLabel" title="While playing, speed through time outside clips">
@@ -3341,6 +3342,7 @@
   document.getElementById("findNewFaces").addEventListener("click", findNewFace);
   document.getElementById("rallyOutcomes").addEventListener("click", () => { window.location.href = "/outcomes"; });
   document.getElementById("touchLabels").addEventListener("click", () => { window.location.href = "/touches"; });
+  document.getElementById("playerStats").addEventListener("click", () => { window.location.href = "/stats"; });
   video.addEventListener("play", scheduleDraw);
   video.addEventListener("seeked", scheduleDraw);
   video.addEventListener("timeupdate", scheduleDraw);

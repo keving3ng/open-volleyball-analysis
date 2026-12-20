@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Players</title>
+<style>
+  body { margin: 0; background: #15171a; color: #e8e8e8; font: 14px system-ui, sans-serif; }
+  header { display: flex; gap: 16px; align-items: baseline; padding: 10px 16px; }
+  header h1 { font-size: 16px; margin: 0; }
+  header a { color: #8ab4f8; }
+  .note { color: #aaa; margin: 0 16px 12px; }
+  .cards { display: flex; flex-wrap: wrap; gap: 12px; padding: 0 16px 16px; }
+  .card { background: #1d2024; border: 1px solid #33363b; border-radius: 8px; padding: 10px; width: 170px; }
+  .card h2 { font-size: 14px; margin: 0 0 2px; }
+  .card p { margin: 0 0 6px; color: #aaa; font-size: 12px; }
+  svg { display: block; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Players</h1>
+  <a href="/" id="back">Back to the editor</a>
+</header>
+<p class="note">From the names given so far: time each player was seen during rallies, how many rallies they
+  appear in, and where their feet were on the fitted court (the near end at the bottom, the net across the
+  middle). Stretches not named yet aren't counted.</p>
+<div class="cards" id="cards"></div>
+<script>
+  const COURT_WIDTH = 120;  // pixels for the court's width; its length is twice that
+  const MARGIN = 24;  // room around the court for people standing outside it
+  const SVG_NS = "http://www.w3.org/2000/svg";
+
+  function svgElement(name, attributes) {
+    const element = document.createElementNS(SVG_NS, name);
+    for (const [key, value] of Object.entries(attributes)) element.setAttribute(key, value);
+    return element;
+  }
+
+  function courtPicture(places) {
+    // Court shares (across 0..1, along 0..1 from the near end) drawn with the near end at the bottom.
+    const length = COURT_WIDTH * 2;
+    const svg = svgElement("svg", { width: COURT_WIDTH + MARGIN * 2, height: length + MARGIN * 2 });
+    const x = (across) => MARGIN + across * COURT_WIDTH;
+    const y = (along) => MARGIN + (1 - along) * length;
+    svg.append(svgElement("rect", { x: x(0), y: y(1), width: COURT_WIDTH, height: length, fill: "#2b2f35", stroke: "#888" }));
+    for (const line of [1 / 3, 2 / 3]) {
+      svg.append(svgElement("line", { x1: x(0), x2: x(1), y1: y(line), y2: y(line), stroke: "#555", "stroke-dasharray": "3 3" }));
+    }
+    svg.append(svgElement("line", { x1: x(0) - 6, x2: x(1) + 6, y1: y(0.5), y2: y(0.5), stroke: "#fff", "stroke-width": 2 }));
+    for (const [across, along] of places) {
+      svg.append(svgElement("circle", { cx: x(across), cy: y(along), r: 2.5, fill: "#ffdc3c", "fill-opacity": 0.25 }));
+    }
+    return svg;
+  }
+
+  function clock(seconds) {
+    return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+  }
+
+  async function load() {
+    const { players } = await (await fetch("/api/stats")).json();
+    const cards = players.map((player) => {
+      const card = document.createElement("div");
+      card.className = "card";
+      const title = Object.assign(document.createElement("h2"), { textContent: player.name });
+      const line = Object.assign(document.createElement("p"),
+        { textContent: `${clock(player.seconds)} seen in rallies · ${player.rallies} rallies` });
+      card.append(title, line, courtPicture(player.places));
+      return card;
+    });
+    document.getElementById("cards").replaceChildren(...cards);
+  }
+
+  document.getElementById("back").addEventListener("click", (event) => {
+    if (history.length > 1) { event.preventDefault(); history.back(); }
+  });
+  load();
+</script>
+</body>
+</html>

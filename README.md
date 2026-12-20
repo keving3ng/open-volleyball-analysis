@@ -210,6 +210,11 @@ is nearest the ball then), `4` for anyone else, `0` when you can't tell who, or 
 finishes the rally: anything still unnamed is dropped. Labels go to `review/touches.json`, with the rallies
 gone through to the end, so the proposals can be scored (found, missed, wrong) and tuned on them.
 
+### Player stats
+
+**Player stats** shows, from the names given so far, each player's time seen during rallies, how many rallies
+they appear in, and where their feet were on the fitted court (near end at the bottom). Nothing new to label.
+
 ### Scoring against hand labels
 
 Put rallies in `work/review/labels.csv` (`start_seconds,end_seconds,note`, original video clock) and use

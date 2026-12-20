@@ -131,7 +131,8 @@ screen, the panel moves on to them next.
 People seen only after play stops (the last fast ball, plus a moment for it to land), when everyone huddles
 and high-fives, are drawn faintly and not offered for naming either. You can also click a
 picture to go there and press **Split box here**; the later part stays selected, so you can split again at the
-next change. When a strip shows several people, press × on each picture that isn't the person you're naming:
+next change. When a strip shows several people, press × on each picture that isn't the person you're naming (Shift+× takes out every picture from the last × up
+to that one):
 each other person is offered next, one after another, until everyone is named. **Not a player** sets aside
 unnamed a real person who isn't playing (a scorekeeper, someone waiting) that the court check let through; it
 is never guessed. **Not a person** does the same for a box with

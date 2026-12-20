@@ -2727,7 +2727,13 @@
       const button = document.createElement("button");
       button.textContent = "×";
       button.title = "Not this person: take this part out of the stretch";
-      button.addEventListener("click", (event) => { event.stopPropagation(); removeStripPicture(tile); });
+      button.addEventListener("click", (event) => {
+        event.stopPropagation();
+        // Shift+× takes out every picture from the last × up to this one.
+        if (event.shiftKey && lastStripX !== null && lastStripX.shown === stripShown) removeStripRange(lastStripX.tile, tile);
+        else removeStripPicture(tile);
+        lastStripX = { shown: stripShown, tile };
+      });
       const cell = document.createElement("span");
       cell.className = "stripTile";
       cell.classList.toggle("bad", isBadBox(trackId, stripShown.times[tile]));
@@ -2804,6 +2810,26 @@
     panel.classList.remove("arriving");
     void panel.offsetWidth;  // restart the animation
     panel.classList.add("arriving");
+  }
+
+  let lastStripX = null;  // the last picture taken out with ×, for Shift+× ranges
+
+  function removeStripRange(from, to) {
+    const shown = stripShown;
+    const range = [];
+    for (let tile = Math.min(from, to); tile <= Math.max(from, to); tile++) if (!shown.removed.has(tile)) range.push(tile);
+    const kept = shown.times.filter((_, index) => !shown.removed.has(index)).length;
+    if (kept - range.length < 1) { showSnackbar("That would take out every picture: use Not a player or Not a person"); return; }
+    // Grey them all first, so each cut treats the others as gone, then cut them one at a time.
+    range.forEach(greyStripPicture);
+    for (const tile of range) {
+      cutQueue = cutQueue.then(() => cutStripPicture(shown, tile)).catch(() => {
+        shown.removed.delete(tile);
+        document.getElementById("stripRemove").children[tile]?.classList.remove("removed");
+        showStripCount();
+        showSnackbar("Couldn't remove a picture");
+      });
+    }
   }
 
   function removeStripPicture(tile) {

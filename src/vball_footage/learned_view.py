@@ -5,11 +5,12 @@ the same shorts). Linear discriminant analysis on the stretches already named fi
 those players differ most and least within themselves, and the guesses compare people in those directions.
 
 On the home gym's first 538 hand names, holding out every other rally, the right player was the top guess
-77% of the time with the network's vectors and 85% after this (in the top three, 94% and 97%); holding out
-the later half of those names, 71% and 81% (91% and 97%). It is learned again from the names each time, so it
-stores nothing and improves as more are named.
+75% of the time without this and 84% with it (in the top three, 92% and 95%); holding out the later half of
+those names, 70% and 80% (89% and 95%). It is learned again from the names each time, so it stores nothing and
+improves as more are named.
 """
 
+from collections import Counter
 from dataclasses import dataclass
 
 import numpy as np
@@ -30,7 +31,7 @@ class LearnedView:
 
 def learn_projection(vectors: list[np.ndarray], players: list[str]) -> LearnedView | None:
     """The directions that tell the named players apart, or None when too few have enough names yet."""
-    counts = {player: players.count(player) for player in set(players)}
+    counts = Counter(players)
     kept = [index for index, player in enumerate(players) if counts[player] >= MIN_NAMED_EACH]
     classes = sorted({players[index] for index in kept})
     if len(classes) < MIN_PLAYERS:

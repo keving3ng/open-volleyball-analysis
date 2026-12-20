@@ -225,9 +225,9 @@
     <label><input type="checkbox" id="autoNext" checked> Jump to the next unnamed after naming</label>
     <button id="splitTrack" title="This box changed to someone else: from the playhead on, treat it as a new stretch">Split box here</button>
     <button id="unnameBox" title="Remove the name from the selected box only">Unname</button>
-    <button id="undoNames" title="Nothing to undo" disabled>Undo naming</button>
+    <button id="undoNames" title="Nothing to undo" disabled>Undo</button>
     <button id="groupUnknown" title="Everyone named in this video side by side: drag one onto another if they're the same person, rename them, or give a letter a nickname">Edit player list</button>
-    <button id="clearNames" title="Remove every name, skip and split in this video and start again (Undo naming brings them back)">Clear all names</button>
+    <button id="clearNames" title="Remove every name, skip and split in this video and start again (Undo brings them back)">Clear all names</button>
   </div>
 </div>
 <div class="courtBar" id="courtBar" hidden>
@@ -689,7 +689,27 @@
   document.getElementById("frameForward").addEventListener("click", () => stepFrame(1));
   document.getElementById("forward5").addEventListener("click", () => skipBy(MAIN_STEP_SECONDS));
 
-  // Global undo: every save first records the state as it was at the previous save.
+  // One undo for the whole editor: clip edits and naming each keep their own history of states, and undoOrder
+  // records which history each change went into, so Cmd/Ctrl+Z and both Undo buttons step back through
+  // every change in the order it was made.
+  const undoOrder = [];
+  const MAX_UNDO_STEPS = 300;
+
+  function recordUndoStep(kind) {
+    undoOrder.push(kind);
+    if (undoOrder.length > MAX_UNDO_STEPS) undoOrder.shift();
+  }
+
+  function undoAnything() {
+    while (undoOrder.length) {
+      const kind = undoOrder.pop();
+      if (kind === "clips" && undoHistory.length) { undoLast(); return; }
+      if (kind === "names" && rosterHistory.length) { undoNaming(); return; }
+    }
+    showSnackbar("Nothing to undo.");
+  }
+
+  // Clip edits: every save first records the state as it was at the previous save.
   const undoHistory = [];
   const MAX_UNDO = 100;
   let lastSaved = null;
@@ -705,16 +725,19 @@
   }
 
   function renderUndo() {
-    const button = document.getElementById("undo");
-    const last = undoHistory[undoHistory.length - 1];
-    button.disabled = !last;
-    button.title = last ? `Undo: ${last.label}` : "Nothing to undo";
+    // Both Undo buttons undo the newest change of any kind.
+    for (const id of ["undo", "undoNames"]) {
+      const button = document.getElementById(id);
+      button.disabled = !undoOrder.length;
+      button.title = undoOrder.length ? `Undo the last change (${undoOrder.length} left). Cmd/Ctrl+Z` : "Nothing to undo";
+    }
   }
 
   async function saveAll(successMessage, recordUndo = true) {
     if (recordUndo && lastSaved) {
       undoHistory.push({ ...lastSaved, label: successMessage.split(". ")[0].replace(/\.$/, "") });
       if (undoHistory.length > MAX_UNDO) undoHistory.shift();
+      recordUndoStep("clips");
     }
     if (recordUndo && lastSaved) markChangedSpansReviewed(lastSaved.spans);
     lastSaved = snapshot("");
@@ -1171,7 +1194,7 @@
   document.getElementById("startHere").addEventListener("click", () => setEdgeHere("start"));
   document.getElementById("endHere").addEventListener("click", () => setEdgeHere("end"));
   document.getElementById("adjustSplit").addEventListener("click", splitAtPlayhead);
-  document.getElementById("undo").addEventListener("click", undoLast);
+  document.getElementById("undo").addEventListener("click", undoAnything);
   document.getElementById("adjustReject").addEventListener("click", rejectSelected);
   document.getElementById("startEarlier").addEventListener("click", () => nudge("start", -SECOND));
   document.getElementById("startLater").addEventListener("click", () => nudge("start", SECOND));
@@ -1312,9 +1335,11 @@
   }
 
   document.addEventListener("keydown", (event) => {
-    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "z" && !event.shiftKey) {
+    const typing = event.target.tagName === "TEXTAREA" || (event.target.tagName === "INPUT" && event.target.type !== "checkbox");
+    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "z" && !event.shiftKey && !typing) {
+      // Undo text inside a name box as usual; anywhere else, undo the newest change of any kind.
       event.preventDefault();
-      undoLast();
+      undoAnything();
       return;
     }
     if (event.ctrlKey || event.metaKey || event.altKey) return;
@@ -2134,9 +2159,7 @@
   const MAX_NAME_UNDO = 200;
 
   function renderNameUndo() {
-    const button = document.getElementById("undoNames");
-    button.disabled = !rosterHistory.length;
-    button.title = rosterHistory.length ? `Undo the last naming change (${rosterHistory.length} left)` : "Nothing to undo";
+    renderUndo();
   }
 
   function undoNaming() {
@@ -2149,12 +2172,12 @@
   }
 
   function clearNames() {
-    if (!confirm("Remove every name, skip and split in this video? Undo naming can bring them back until you reload.")) return;
+    if (!confirm("Remove every name, skip and split in this video? Undo can bring them back until you reload.")) return;
     roster = { players: [], splits: [], not_named: [], skipped: [], accepted: [], mixed: [], not_person: [], not_player: [], removed: [] };
     clearSelection();
     if (playerTracks) rebuildTracks();  // splits may have changed
     saveRoster();
-    showSnackbar("All names cleared. Undo naming brings them back.");
+    showSnackbar("All names cleared. Undo brings them back.");
   }
 
   function saveRoster(recordUndo = true) {
@@ -2163,6 +2186,7 @@
     if (recordUndo && savedRoster !== null && savedRoster !== current) {
       rosterHistory.push(savedRoster);
       if (rosterHistory.length > MAX_NAME_UNDO) rosterHistory.shift();
+      recordUndoStep("names");
     }
     savedRoster = current;
     renderNameUndo();
@@ -2258,7 +2282,7 @@
     for (const name of ["skipped", "mixed", "not_person", "not_player"]) roster[name] = roster[name].filter((id) => id !== track.id);
     roster[listName].push(track.id);
     saveRoster();
-    showSnackbar(`${message} Undo naming brings it back.`);
+    showSnackbar(`${message} Undo brings it back.`);
     moveOn();
   }
 
@@ -2401,7 +2425,7 @@
     if (!into.nickname && from.nickname) into.nickname = from.nickname;
     roster.players = roster.players.filter((player) => player !== from);
     saveRoster();
-    showSnackbar(`${from.name} is now ${into.name}. Undo naming splits them again.`);
+    showSnackbar(`${from.name} is now ${into.name}. Undo splits them again.`);
     drawUnknownCards();
   }
 
@@ -2718,7 +2742,7 @@
     () => setSelectedAside("mixed", "Set aside as several people."));
   document.getElementById("notPlayer").addEventListener("click", () => setSelectedAside("not_player", "Set aside as not playing."));
   document.getElementById("notPerson").addEventListener("click", () => setSelectedAside("not_person", "Set aside as nobody."));
-  document.getElementById("undoNames").addEventListener("click", undoNaming);
+  document.getElementById("undoNames").addEventListener("click", undoAnything);
   document.getElementById("playerStrip").addEventListener("click", seekToStripMoment);
   document.getElementById("clearNames").addEventListener("click", clearNames);
   document.getElementById("acceptRally").addEventListener("click", acceptRally);

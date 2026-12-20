@@ -2534,7 +2534,12 @@
       const item = document.createElement("li");
       item.textContent = option.label;
       // mousedown, not click: click comes after the box loses focus and the list hides.
-      item.addEventListener("mousedown", (event) => { event.preventDefault(); useNameMatch(input, list, option.label); });
+      // A click takes the name and submits it, as Enter would; Tab only fills the box.
+      item.addEventListener("mousedown", (event) => {
+        event.preventDefault();
+        useNameMatch(input, list, option.label);
+        input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+      });
       return item;
     }));
   }

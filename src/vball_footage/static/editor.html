@@ -1713,6 +1713,7 @@
   let playerTracks = null;
   let roster = { players: [], splits: [], not_named: [], skipped: [], accepted: [], mixed: [], not_person: [] };
   let suggestions = { ready: false, choices: {}, assign: {} };
+  let offCourtIds = new Set();
   let suggestionsSpan = null;
   let playersShown = false;
   let selectedTrackId = null;
@@ -1807,10 +1808,12 @@
       let colour = owner ? "#3ecf8e" : "#ffb020";
       if (skipped) colour = "#8a8f96";
       if (mixed) colour = "#ff5a5a";
+      const sideline = !owner && !skipped && offCourt(track.id);
+      if (sideline && !isSelected) colour = "rgba(160,165,170,0.45)";
       if (isSelected) colour = "#ffffff";
       const rect = svgElement("rect", { x: box[0], y: box[1], width: box[2] - box[0], height: box[3] - box[1],
         fill: isSelected ? "rgba(255,255,255,0.12)" : "rgba(0,0,0,0.01)", stroke: colour, "stroke-width": isSelected ? 8 : 4,
-        "stroke-dasharray": roster.accepted.includes(track.id) ? "18 12" : "none" });
+        "stroke-dasharray": roster.accepted.includes(track.id) || (sideline && !isSelected) ? "18 12" : "none" });
       rect.addEventListener("pointerdown", (event) => { event.stopPropagation(); selectTrack(track.id); });
       rect.addEventListener("click", (event) => event.stopPropagation());
       playersLayer.appendChild(rect);
@@ -1825,6 +1828,7 @@
       const guess = owner || skipped ? "" : guessFor(track.id);
       let text = skipped ? "–" : "?";
       if (mixed) text = "several";
+      if (sideline) text = "";
       if (empty) text = "nobody";
       if (guess) text = `${guess}?`;
       if (owner) text = `${number <= MAX_PLAYER_KEYS ? number + " " : ""}${owner.name}`;
@@ -1870,9 +1874,11 @@
     const response = await fetch(`/api/suggestions?start=${span.start}&end=${span.end}`);
     if (!response.ok || suggestionsSpan !== span) return;
     suggestions = await response.json();
+    offCourtIds = new Set(suggestions.off_court || []);  // for the whole video, kept between rallies
     document.getElementById("acceptRally").disabled = Object.keys(suggestions.assign).length === 0;
     // Guesses arrived after a person was picked: fill them in, unless a name is already being typed.
     if (selectedTrackId !== null && !ownerByTrack.has(selectedTrackId) && !nameInput.value) selectTrack(selectedTrackId);
+    showRallyCount();  // people off the court no longer count
     drawPlayers();
   }
 
@@ -1991,7 +1997,7 @@
     const span = autoSpans.find((clip) => clip.start <= video.currentTime && video.currentTime <= clip.end);
     const named = `${roster.players.length} players named.`;
     if (!span) { note.textContent = `${named} Go to a rally to name the people in it.`; return; }
-    const unnamed = shownTracks.filter((track) => !ownerByTrack.has(track.id) && !setAside(track.id)
+    const unnamed = shownTracks.filter((track) => !ownerByTrack.has(track.id) && !setAside(track.id) && !offCourt(track.id)
       && track.samples.some((sample) => span.start <= sample.t && sample.t <= span.end)).length;
     note.textContent = `${named} This rally: ${unnamed === 0 ? "everyone named" : `${unnamed} still unnamed`}.`;
   }
@@ -2093,6 +2099,11 @@
       for (let rest = index; rest >= 0; rest = Math.floor(rest / LETTERS) - 1) label = String.fromCharCode(CHAR_A + (rest % LETTERS)) + label;
       if (!taken.has(label)) return label;
     }
+  }
+
+  function offCourt(trackId) {
+    // Mostly off the fitted court (scorekeepers, people waiting): not offered for naming, drawn faintly.
+    return offCourtIds.has(trackId);
   }
 
   function setAside(trackId) {
@@ -2337,7 +2348,7 @@
     for (const span of ordered) {
       let best = null;
       for (const track of shownTracks) {
-        if (ownerByTrack.has(track.id) || setAside(track.id)) continue;
+        if (ownerByTrack.has(track.id) || setAside(track.id) || offCourt(track.id)) continue;
         const inside = track.samples.filter((sample) => span.start <= sample.t && sample.t <= span.end);
         if (inside.length > (best?.inside.length ?? 0)) best = { track, inside };
       }

@@ -51,6 +51,20 @@ def test_only_people_standing_on_the_court_count_as_players() -> None:
     assert on_court_tracks([player, watcher], [court]) == {1}
 
 
+def test_someone_mostly_beside_the_sideline_is_not_a_player() -> None:
+    # The court is x 0..100 (across), y 0..100 (along). A scorekeeper sits just past the sideline; a server
+    # stands well behind the end line; a player chases a ball off court for one moment.
+    court = CourtMap(corners=((0.0, 100.0), (100.0, 100.0), (100.0, 0.0), (0.0, 0.0)), net=((0.0, 50.0), (100.0, 50.0)))
+
+    def stretch(track_id: int, feet: list[tuple[float, float]]) -> dict:
+        return {"id": track_id, "samples": [{"t": float(t), "box": [x - 5, y - 30, x + 5, y]} for t, (x, y) in enumerate(feet)]}
+
+    scorekeeper = stretch(1, [(-10, 40)] * 4)
+    server = stretch(2, [(50, 115), (50, 115), (50, 90), (50, 80)])
+    chaser = stretch(3, [(30, 40), (30, 40), (30, 40), (-30, 40)])
+    assert on_court_tracks([scorekeeper, server, chaser], [court]) == {2, 3}
+
+
 def test_people_skipped_on_purpose_are_not_guessed() -> None:
     tracks = [_track(1, 0, 5), _track(3, 10, 15)]
     roster = Roster([Player("p1", "Sam", tracks=[1])], [], skipped=[3])

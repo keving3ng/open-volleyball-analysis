@@ -114,7 +114,9 @@ prefilled one is outlined). **Check guesses for this rally** lists every guessed
 of them at four moments, so you can fix a name or untick someone before naming the ticked ones. Names given
 this way show with a dashed box and are kept apart from names you give one by one: they don't teach later
 guesses and don't count as ground truth (`player_boxes.json` marks each box `verified` or not) until you name
-that stretch yourself. A stretch you split gets its own appearance, so neither half inherits the other person. Guesses are limited to people on or near the fitted court when there is one, and
+that stretch yourself. A stretch you split gets its own appearance, so neither half inherits the other person. When a court is fitted, people who spend most of their stretch off it (scorekeepers and people waiting
+by the sidelines) are drawn faintly and left out of guesses, Next unnamed and the rally count; servers behind
+the end lines still count. Guesses are limited to people on or near the fitted court when there is one, and
 never put one name on two people at the same time. A close-up of the person shows beside the name box. The person meant has a yellow dot at their feet, both on the video and in the close-up, which dims everything
 outside their box; a strip beside it shows the same box at six moments of the stretch, for when they
 stand in front of or behind someone. If one picture in the strip shows someone else (the tracker swapped who it

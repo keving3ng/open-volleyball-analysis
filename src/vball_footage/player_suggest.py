@@ -13,7 +13,13 @@ from vball_footage.court import CourtMap, map_at, to_court
 from vball_footage.roster import Roster, apply_splits, is_verified, player_for
 
 MAX_CHOICES = 3
-COURT_MARGIN = 0.15  # of the court's width or length: players step out to serve and chase balls
+# How far outside the fitted court someone may stand and still count as a player, as a share of the court's
+# width or length. Servers stand well behind the end lines; along the sidelines sit the scorekeepers, people
+# waiting and bags, so the side margin is tight. Checked on the home gym: every person it leaves out sat by the
+# net post on the sideline.
+SIDE_MARGIN = 0.05
+END_MARGIN = 0.2
+MOSTLY = 0.5  # a player stands inside on at least this share of their stretch (they chase balls out briefly)
 
 
 @dataclass(frozen=True)
@@ -35,19 +41,24 @@ def overlaps(first: TrackSpan, second: TrackSpan) -> bool:
 
 
 def on_court_tracks(tracks: list[dict], maps: list[CourtMap]) -> set[int]:
-    """Tracks whose person stands (median foot point) on or just around the fitted court: players, not
-    the people watching or waiting at the sides."""
+    """Tracks whose person mostly stands on or just around the fitted court: players, not the people sitting
+    or waiting at the sides. A track with no fitted court at its time counts as on court."""
     found = set()
     for track in tracks:
-        middle = track["samples"][len(track["samples"]) // 2]
-        court = map_at(maps, middle["t"])
-        if court is None:
-            continue
-        box = middle["box"]
-        across, along = to_court(court, ((box[0] + box[2]) / 2, box[3]))
-        if -COURT_MARGIN <= across <= 1 + COURT_MARGIN and -COURT_MARGIN <= along <= 1 + COURT_MARGIN:
+        inside = [_stands_inside(maps, sample) for sample in track["samples"]]
+        known = [value for value in inside if value is not None]
+        if not known or sum(known) >= MOSTLY * len(known):
             found.add(int(track["id"]))
     return found
+
+
+def _stands_inside(maps: list[CourtMap], sample: dict) -> bool | None:
+    court = map_at(maps, sample["t"])
+    if court is None:
+        return None
+    box = sample["box"]
+    across, along = to_court(court, ((box[0] + box[2]) / 2, box[3]))
+    return -SIDE_MARGIN <= across <= 1 + SIDE_MARGIN and -END_MARGIN <= along <= 1 + END_MARGIN
 
 
 class Suggester:

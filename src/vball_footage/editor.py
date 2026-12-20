@@ -3,6 +3,7 @@
 import json
 import re
 import threading
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -52,7 +53,7 @@ from vball_footage.roster import (
     write_named_boxes,
     write_roster,
 )
-from vball_footage.stretch_cut import cut_times
+from vball_footage.stretch_cut import cut_times, embed_stretch_ahead
 from vball_footage.stretch_strip import STRIP_MOMENTS, stretch_strip
 
 STATIC_DIR = Path(__file__).parent / "static"
@@ -451,6 +452,10 @@ def make_handler(session: EditorSession, port: int) -> type[BaseHTTPRequestHandl
                 self.send_error(404, "No such stretch")
                 return
             self._send_bytes(strip, "image/jpeg")
+            if moments == STRIP_MOMENTS and at is None:  # a strip, where × may come next: compare its samples ahead
+                roster = read_roster(review / ROSTER_FILE_NAME)
+                AHEAD.submit(embed_stretch_ahead, files.proxy, review / TRACKS_FILE_NAME, roster, int(track_text),
+                             reid_model())
 
         def _send_suggestions(self, files: EditorFiles, query: dict[str, list[str]]) -> None:
             try:
@@ -571,13 +576,19 @@ def _byte_range(match: re.Match[str] | None, size: int) -> tuple[int, int]:
 _SPLIT_VECTORS: dict[tuple[int, float, float], np.ndarray] = {}
 _REID_MODEL: list[ReidModel] = []
 OUTLINER = Outliner()
+# One worker that compares a shown strip's samples ahead of a ×, never holding up a request.
+AHEAD = ThreadPoolExecutor(max_workers=1)
+
+
+_REID_LOCK = threading.Lock()
 
 
 def reid_model() -> ReidModel:
     """The re-identification network, loaded on first use and kept for the life of the editor."""
-    if not _REID_MODEL:
-        _REID_MODEL.append(ReidModel())
-    return _REID_MODEL[0]
+    with _REID_LOCK:  # the request threads and the worker comparing ahead may both ask first
+        if not _REID_MODEL:
+            _REID_MODEL.append(ReidModel())
+        return _REID_MODEL[0]
 
 
 def _split_vectors(video: Path, tracks: list[dict], roster: Roster) -> dict[int, np.ndarray]:

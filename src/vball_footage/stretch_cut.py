@@ -6,6 +6,8 @@ the kept pictures either side are compared with both: each sample goes with whic
 """
 
 import json
+import threading
+from collections import OrderedDict
 from pathlib import Path
 
 import cv2
@@ -13,6 +15,35 @@ import numpy as np
 
 from vball_footage.reid import ReidModel
 from vball_footage.roster import Roster, stretches_of
+
+MAX_CACHED_VECTORS = 20000  # about 40 MB: every sample of a few hundred stretches
+
+
+class VectorCache:
+    """Appearance vectors by video, time and box, newest kept: a picture compared once (or worked out ahead,
+    while the strip is on screen) needs no video reading next time."""
+
+    def __init__(self, limit: int = MAX_CACHED_VECTORS) -> None:
+        self._limit = limit
+        self._vectors: OrderedDict[tuple, np.ndarray] = OrderedDict()
+        self._lock = threading.Lock()
+
+    def get(self, key: tuple) -> np.ndarray | None:
+        with self._lock:
+            vector = self._vectors.get(key)
+            if vector is not None:
+                self._vectors.move_to_end(key)
+            return vector
+
+    def put(self, key: tuple, vector: np.ndarray) -> None:
+        with self._lock:
+            self._vectors[key] = vector
+            self._vectors.move_to_end(key)
+            while len(self._vectors) > self._limit:
+                self._vectors.popitem(last=False)
+
+
+VECTORS = VectorCache()
 
 
 def dropped_run(looks_dropped: list[bool], drop: int) -> tuple[int, int]:
@@ -26,14 +57,25 @@ def dropped_run(looks_dropped: list[bool], drop: int) -> tuple[int, int]:
     return first, last
 
 
+def _sample_key(video: Path, sample: dict) -> tuple:
+    return (str(video), float(sample["t"]), tuple(sample["box"]))
+
+
 def _embed_samples(video: Path, samples: list[dict], model: ReidModel) -> np.ndarray:
-    capture = cv2.VideoCapture(str(video))
+    capture = None
     vectors = []
     for sample in samples:
-        capture.set(cv2.CAP_PROP_POS_MSEC, float(sample["t"]) * 1000)
-        ok, frame = capture.read()
-        vectors.append(model.embed(frame, [tuple(sample["box"])])[0] if ok else np.zeros(1))
-    capture.release()
+        vector = VECTORS.get(_sample_key(video, sample))
+        if vector is None:
+            capture = capture or cv2.VideoCapture(str(video))
+            capture.set(cv2.CAP_PROP_POS_MSEC, float(sample["t"]) * 1000)
+            ok, frame = capture.read()
+            vector = model.embed(frame, [tuple(sample["box"])])[0] if ok else np.zeros(1)
+            if ok:
+                VECTORS.put(_sample_key(video, sample), vector)
+        vectors.append(vector)
+    if capture is not None:
+        capture.release()
     width = max(len(vector) for vector in vectors)
     return np.stack([vector if len(vector) == width else np.zeros(width, dtype=np.float32) for vector in vectors])
 
@@ -71,3 +113,11 @@ def cut_times(video: Path, tracks_path: Path, roster: Roster, track_id: int,
     start = None if before is None else float(samples[low + first]["t"])
     end = None if after is None else float(samples[low + last + 1]["t"])
     return start, end
+
+
+def embed_stretch_ahead(video: Path, tracks_path: Path, roster: Roster, track_id: int, model: ReidModel) -> None:
+    """Work out every sample's vector of a stretch now, so a × on its strip later is answered at once."""
+    tracks = stretches_of(json.loads(tracks_path.read_text())["tracks"], roster)
+    track = next((item for item in tracks if int(item["id"]) == track_id), None)
+    if track is not None:
+        _embed_samples(video, track["samples"], model)

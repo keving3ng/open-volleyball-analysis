@@ -2818,6 +2818,12 @@
     });
     if (stripShown === shown) stripShown.key = stripKey(trackById(shown.trackId));
     await saveRoster();
+    // The other person is named next: fetch their pictures now, while this one is still being named.
+    const other = trackById(newTrack);
+    if (other && !fetchedAhead.has(stripUrl(other))) {
+      fetchedAhead.add(stripUrl(other));
+      new Image().src = stripUrl(other);
+    }
   }
 
   function seekToStripMoment(event) {

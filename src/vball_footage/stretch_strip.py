@@ -18,6 +18,7 @@ TILE_HEIGHT = 200
 CROP_PAD = 0.3  # of the box's larger side, so who is around them shows too
 JPEG_QUALITY = 85
 BOX_COLOUR = (255, 255, 255)
+BODY_COLOUR = (80, 220, 60)  # green, in OpenCV's blue-green-red order
 FOOT_COLOUR = (60, 220, 255)
 LINE_WIDTH = 3
 FOOT_RADIUS = 7
@@ -38,7 +39,7 @@ def _tile(frame: np.ndarray, box: list[float], body: list[tuple[int, int]] | Non
     crop = frame[top:bottom, left:right].copy()
     if body:
         points = np.array([(x - left, y - top) for x, y in body], dtype=np.int32)
-        cv2.polylines(crop, [points], isClosed=True, color=BOX_COLOUR, thickness=LINE_WIDTH)
+        cv2.polylines(crop, [points], isClosed=True, color=BODY_COLOUR, thickness=LINE_WIDTH)
     else:
         cv2.rectangle(crop, (int(x1 - left), int(y1 - top)), (int(x2 - left), int(y2 - top)), BOX_COLOUR, LINE_WIDTH)
     cv2.circle(crop, (int((x1 + x2) / 2 - left), int(y2 - top)), FOOT_RADIUS, FOOT_COLOUR, -1)

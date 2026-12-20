@@ -12,7 +12,12 @@ from urllib.parse import parse_qs, quote, urlsplit
 
 import numpy as np
 
-from vball_footage.ball import fast_ball_seconds, last_fast_ball_times, read_ball_track
+from vball_footage.ball import (
+    BallSample,
+    fast_ball_seconds,
+    last_fast_ball_times,
+    read_ball_track,
+)
 from vball_footage.body_outline import Outliner
 from vball_footage.court import (
     COURT_FILE_NAME,
@@ -69,6 +74,16 @@ from vball_footage.stretch_vectors import (
     StretchKey,
     read_stretch_vectors,
     write_stretch_vectors,
+)
+from vball_footage.touches import (
+    TOUCHES_FILE_NAME,
+    ball_at,
+    likely_touchers,
+    named_stretches,
+    read_touches,
+    touches_from,
+    touches_state,
+    write_touches,
 )
 
 STATIC_DIR = Path(__file__).parent / "static"
@@ -216,8 +231,9 @@ def make_handler(session: EditorSession, port: int) -> type[BaseHTTPRequestHandl
                 self._send_bytes((STATIC_DIR / "library.html").read_bytes(), "text/html; charset=utf-8")
             elif route.path == "/edit" and session.has_library:
                 self._edit_library_video(parse_qs(route.query).get("video", [""])[0])
-            elif route.path == "/outcomes":
-                self._send_bytes((STATIC_DIR / "outcomes.html").read_bytes(), "text/html; charset=utf-8")
+            elif route.path in ("/outcomes", "/touches"):
+                page = STATIC_DIR / f"{route.path.removeprefix('/')}.html"
+                self._send_bytes(page.read_bytes(), "text/html; charset=utf-8")
             elif route.path in ("/", "/edit"):  # the editor keeps its view in the query string
                 self._send_bytes((STATIC_DIR / "editor.html").read_bytes(), "text/html; charset=utf-8")
             elif self.path.startswith("/api/thumb/"):
@@ -253,6 +269,12 @@ def make_handler(session: EditorSession, port: int) -> type[BaseHTTPRequestHandl
                 self._send_suggestions(files, parse_qs(urlsplit(self.path).query))
             elif self.path.startswith("/api/court/lines"):
                 self._send_court_lines(files, parse_qs(urlsplit(self.path).query).get("t", ["0"])[0])
+            elif self.path == "/api/touches":
+                self._send_bytes(json.dumps(_touches_page(files)).encode(), "application/json")
+            elif self.path.startswith("/api/touches/choices"):
+                time = _float_or_none(parse_qs(urlsplit(self.path).query).get("t", [""])[0])
+                choices = _touchers_at(files, time) if time is not None else []
+                self._send_bytes(json.dumps({"choices": choices}).encode(), "application/json")
             elif self.path == "/api/outcomes":
                 state = outcomes_state(files.spans_json, files.ball_track, _court_path(files))
                 self._send_bytes(json.dumps(state).encode(), "application/json")
@@ -280,6 +302,9 @@ def make_handler(session: EditorSession, port: int) -> type[BaseHTTPRequestHandl
                 return
             if self.path == "/api/roster" and files is not None:
                 self._put_roster(files)
+                return
+            if self.path == "/api/touches" and files is not None:
+                self._put_touches(files)
                 return
             if self.path == "/api/outcomes" and files is not None:
                 self._put_outcomes(files)
@@ -413,6 +438,14 @@ def make_handler(session: EditorSession, port: int) -> type[BaseHTTPRequestHandl
             review = files.spans_json.parent
             write_roster(roster, review / ROSTER_FILE_NAME)
             write_named_boxes(review / TRACKS_FILE_NAME, roster, review / BOXES_FILE_NAME)
+            self._send_bytes(b'{"saved": true}', "application/json")
+
+        def _put_touches(self, files: EditorFiles) -> None:
+            touches = touches_from(self._read_json()) if self._is_json() else None
+            if touches is None:
+                self.send_error(400, "Bad touches")
+                return
+            write_touches(touches, files.spans_json.parent / TOUCHES_FILE_NAME)
             self._send_bytes(b'{"saved": true}', "application/json")
 
         def _put_outcomes(self, files: EditorFiles) -> None:
@@ -699,6 +732,35 @@ def _court_frame(files: EditorFiles) -> dict[str, object]:
     spans = [(float(span["start"]), float(span["end"])) for span in saved.get("spans", [])]
     cache = files.spans_json.parent / FRAME_FILE_NAME
     return court_frame(files.proxy, read_trim(files.trim_json), spans, cache)
+
+
+def _float_or_none(text: str) -> float | None:
+    try:
+        value = float(text)
+    except ValueError:
+        return None
+    return value if np.isfinite(value) else None
+
+
+def _touch_inputs(files: EditorFiles) -> tuple[list[BallSample], list[dict], Roster]:
+    review = files.spans_json.parent
+    ball = read_ball_track(files.ball_track) if files.ball_track is not None and files.ball_track.exists() else []
+    tracks_path = review / TRACKS_FILE_NAME
+    tracks = json.loads(tracks_path.read_text())["tracks"] if tracks_path.exists() else []
+    return ball, tracks, read_roster(review / ROSTER_FILE_NAME)
+
+
+def _touches_page(files: EditorFiles) -> dict[str, object]:
+    saved = json.loads(files.spans_json.read_text()) if files.spans_json.exists() else {}
+    spans = [(float(span["start"]), float(span["end"])) for span in saved.get("spans", [])]
+    ball, tracks, roster = _touch_inputs(files)
+    return touches_state(spans, ball, tracks, roster, read_touches(files.spans_json.parent / TOUCHES_FILE_NAME))
+
+
+def _touchers_at(files: EditorFiles, time: float) -> list[str]:
+    ball, tracks, roster = _touch_inputs(files)
+    place = ball_at(ball, time)
+    return likely_touchers(named_stretches(tracks, roster), place, time) if place else []
 
 
 def _court_path(files: EditorFiles) -> Path:

@@ -199,6 +199,17 @@ sightings fall into two groups, one per end of the court, per camera position), 
 `Space` replays, `W` plays the whole rally, and the arrow keys move between rallies. Labels are saved to
 `review/rally_outcomes.json`, matched to clips by their start.
 
+### Touches
+
+**Touches** opens a page that goes one rally at a time through the moments the ball was played. Yellow rings
+on the bar under the video are touches found from the ball's path: the serve (its first sighting) and every
+sharp bend in its flight, which gravity alone can't make (the top of an arc bends slowly and is left out). Each
+plays slowly around its moment; press `1` to `3` for the likeliest touchers (the named people whose upper body
+is nearest the ball then), `4` for anyone else, `0` when you can't tell who, or `X` when it wasn't a touch.
+`,` and `.` move the moment by a twentieth of a second, `T` adds a missed touch at the playhead, and Enter
+finishes the rally: anything still unnamed is dropped. Labels go to `review/touches.json`, with the rallies
+gone through to the end, so the proposals can be scored (found, missed, wrong) and tuned on them.
+
 ### Scoring against hand labels
 
 Put rallies in `work/review/labels.csv` (`start_seconds,end_seconds,note`, original video clock) and use

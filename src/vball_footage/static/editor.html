@@ -117,6 +117,10 @@
   #unknownDialog::backdrop, #someoneDialog::backdrop { background: rgba(0,0,0,0.6); }
   #someoneDialog { background: #1d2024; color: #e8e8e8; border: 1px solid #3a3d42; border-radius: 10px; padding: 18px 22px; width: min(1100px, 96vw); }
   #someoneDialog h3 { margin: 0 0 8px; font-size: 16px; }
+  #drawnDialog { background: #1d2024; color: #e8e8e8; border: 1px solid #3a3d42; border-radius: 10px; padding: 18px 22px; }
+  #drawnDialog::backdrop { background: rgba(0,0,0,0.4); }
+  #drawnDialog h3 { margin: 0 0 8px; font-size: 16px; }
+  .playersLayer.drawing { pointer-events: all; cursor: crosshair; }
   #someoneFilter { width: 260px; font-size: 15px; padding: 5px 8px; margin: 6px 0; }
   .someoneCards { display: flex; flex-wrap: wrap; gap: 8px; max-height: 65vh; overflow-y: auto; margin: 10px 0; }
   #unknownDialog h3 { margin: 0 0 8px; font-size: 16px; }
@@ -262,6 +266,7 @@
     <button id="nextUnnamed" title="Go to the longest stretch left to name anywhere in the video">Start naming</button>
     <button id="acceptRally" title="One player at a time: everyone the guesses put on them across the whole video, to confirm at once">Check guesses by player</button>
     <label><input type="checkbox" id="autoNext" checked> Jump to the next unnamed after naming</label>
+    <button id="drawMissed" title="Someone with no box: drag a box around them on the paused video and name them (Shift+click a drawn box removes it)">Draw a missed person</button>
     <button id="splitTrack" title="This box changed to someone else: from the playhead on, treat it as a new stretch">Split box here</button>
     <button id="unnameBox" title="Remove the name from the selected box only">Unname</button>
     <button id="undoNames" title="Nothing to undo" disabled>Undo</button>
@@ -426,6 +431,15 @@
     <span class="rosterHint">or drag one card onto another</span></div>
   <div id="unknownCards" class="unknownCards"></div>
   <div class="guessButtons"><button id="unknownDone">Done</button></div>
+</dialog>
+
+<dialog id="drawnDialog">
+  <h3>Who is this?</h3>
+  <form method="dialog" id="drawnForm">
+    <input id="drawnName" list="playerNames" maxlength="60" autocomplete="off" placeholder="Type a name, Enter">
+    <button type="submit">Name</button>
+    <button type="button" id="drawnCancel">Cancel</button>
+  </form>
 </dialog>
 
 <dialog id="someoneDialog">
@@ -1901,7 +1915,7 @@
   const LETTERS = 26;
   const CHAR_A = 65;
   let playerTracks = null;
-  let roster = { players: [], splits: [], not_named: [], skipped: [], accepted: [], mixed: [], not_person: [], not_player: [], removed: [], bad_boxes: [], not_them: [], batch_checked: [] };
+  let roster = { players: [], splits: [], not_named: [], skipped: [], accepted: [], mixed: [], not_person: [], not_player: [], removed: [], bad_boxes: [], not_them: [], batch_checked: [], drawn: [] };
   let suggestions = { ready: false, choices: {}, assign: {} };
   let offCourtIds = new Set();
   let playWindows = [];  // the part of each clip with play in it; after it people huddle and high-five
@@ -2021,7 +2035,11 @@
       const rect = svgElement("rect", { x: box[0], y: box[1], width: box[2] - box[0], height: box[3] - box[1],
         fill: isSelected ? "rgba(255,255,255,0.12)" : "rgba(0,0,0,0.01)", stroke: colour, "stroke-width": isSelected ? 8 : 4,
         "stroke-dasharray": roster.accepted.includes(track.id) || (sideline && !isSelected) ? "18 12" : "none" });
-      rect.addEventListener("pointerdown", (event) => { event.stopPropagation(); selectTrack(track.id); });
+      rect.addEventListener("pointerdown", (event) => {
+        if (playersLayer.classList.contains("drawing")) return;  // a missed person's box may start over this one
+        event.stopPropagation();
+        selectTrack(track.id);
+      });
       rect.addEventListener("click", (event) => event.stopPropagation());
       playersLayer.appendChild(rect);
       if (isSelected) {
@@ -2042,6 +2060,96 @@
       label.textContent = text;
       playersLayer.appendChild(label);
     }
+    drawDrawnBoxes();
+  }
+
+  const DRAWN_SHOWN_SECONDS = 0.15;  // a drawn box shows this close to its moment
+
+  function drawDrawnBoxes() {
+    // People the detector missed, boxed by hand at one moment: a dashed blue box with their name.
+    roster.drawn.forEach((drawn, index) => {
+      if (Math.abs(drawn.t - video.currentTime) > DRAWN_SHOWN_SECONDS) return;
+      const [left, top, right, bottom] = drawn.box;
+      const rect = svgElement("rect", { x: left, y: top, width: right - left, height: bottom - top, fill: "rgba(0,0,0,0.01)",
+        stroke: "#42a5f5", "stroke-width": 4, "stroke-dasharray": "10 8" });
+      rect.addEventListener("pointerdown", (event) => {
+        if (playersLayer.classList.contains("drawing")) return;
+        event.stopPropagation();
+        if (!event.shiftKey) return;
+        roster.drawn.splice(index, 1);
+        saveRoster();
+        drawPlayers();
+        showSnackbar("Drawn box removed (Undo brings it back)");
+      });
+      playersLayer.appendChild(rect);
+      const label = svgElement("text", { x: left + 6, y: top - 10, fill: "#42a5f5", "font-size": 44, "font-weight": 700,
+        stroke: "#000", "stroke-width": 8, "paint-order": "stroke", "pointer-events": "none" });
+      label.textContent = displayName(playerById(drawn.player) || { name: "?" });
+      playersLayer.appendChild(label);
+    });
+  }
+
+  // Drawing a box for someone the detector missed: drag on the paused video, then name them.
+  const MIN_DRAWN_SIZE = 20;  // pixels of the 1920x1080 picture; smaller is a slip of the mouse
+  let drawing = null;  // { start: [x, y], rect } while dragging
+  let pendingDrawn = null;  // { t, box } waiting for a name
+
+  function startDrawing() {
+    if (!playersShown) return;
+    video.pause();
+    clearSelection();
+    playersLayer.classList.add("drawing");
+    showSnackbar("Drag a box around the person with no box");
+  }
+
+  function layerPoint(event) {
+    const point = new DOMPoint(event.clientX, event.clientY).matrixTransform(playersLayer.getScreenCTM().inverse());
+    return [Math.round(point.x), Math.round(point.y)];
+  }
+
+  playersLayer.addEventListener("pointerdown", (event) => {
+    if (!playersLayer.classList.contains("drawing")) return;
+    event.preventDefault();
+    const start = layerPoint(event);
+    const rect = svgElement("rect", { x: start[0], y: start[1], width: 0, height: 0, fill: "rgba(66,165,245,0.15)",
+      stroke: "#42a5f5", "stroke-width": 4 });
+    playersLayer.appendChild(rect);
+    drawing = { start, rect };
+    playersLayer.setPointerCapture(event.pointerId);
+  });
+
+  playersLayer.addEventListener("pointermove", (event) => {
+    if (!drawing) return;
+    const [x, y] = layerPoint(event);
+    const [startX, startY] = drawing.start;
+    drawing.rect.setAttribute("x", Math.min(x, startX));
+    drawing.rect.setAttribute("y", Math.min(y, startY));
+    drawing.rect.setAttribute("width", Math.abs(x - startX));
+    drawing.rect.setAttribute("height", Math.abs(y - startY));
+  });
+
+  playersLayer.addEventListener("pointerup", (event) => {
+    if (!drawing) return;
+    const [x, y] = layerPoint(event);
+    const [startX, startY] = drawing.start;
+    drawing = null;
+    playersLayer.classList.remove("drawing");
+    const box = [Math.min(x, startX), Math.min(y, startY), Math.max(x, startX), Math.max(y, startY)];
+    if (box[2] - box[0] < MIN_DRAWN_SIZE || box[3] - box[1] < MIN_DRAWN_SIZE) { drawPlayers(); return; }
+    pendingDrawn = { t: Math.round(video.currentTime * 100) / 100, box };
+    document.getElementById("drawnName").value = "";
+    document.getElementById("drawnDialog").showModal();
+  });
+
+  function nameDrawnBox() {
+    const name = document.getElementById("drawnName").value.trim();
+    if (!pendingDrawn || !name) return;
+    const player = playerNamed(name);
+    roster.drawn.push({ t: pendingDrawn.t, box: pendingDrawn.box, player: player.id });
+    pendingDrawn = null;
+    saveRoster();
+    drawPlayers();
+    showSnackbar(`Drawn box named ${displayName(player)}`);
   }
 
   function scheduleDraw() {
@@ -2483,7 +2591,7 @@
 
   function clearNames() {
     if (!confirm("Remove every name, skip and split in this video? Undo can bring them back until you reload.")) return;
-    roster = { players: [], splits: [], not_named: [], skipped: [], accepted: [], mixed: [], not_person: [], not_player: [], removed: [], bad_boxes: [], not_them: [], batch_checked: [] };
+    roster = { players: [], splits: [], not_named: [], skipped: [], accepted: [], mixed: [], not_person: [], not_player: [], removed: [], bad_boxes: [], not_them: [], batch_checked: [], drawn: [] };
     clearSelection();
     if (playerTracks) rebuildTracks();  // splits may have changed
     saveRoster();
@@ -3282,6 +3390,7 @@
       roster.bad_boxes = roster.bad_boxes || [];
       roster.not_them = roster.not_them || [];
       roster.batch_checked = roster.batch_checked || [];
+      roster.drawn = roster.drawn || [];
       savedRoster = JSON.stringify(roster);
       const known = await fetch("/api/known_names");
       knownNames = known.ok ? (await known.json()).names : [];
@@ -3340,6 +3449,13 @@
   document.getElementById("mergePlayers").addEventListener("click", mergePlayers);
   document.getElementById("nextUnnamed").addEventListener("click", nextUnnamed);
   document.getElementById("findNewFaces").addEventListener("click", findNewFace);
+  document.getElementById("drawMissed").addEventListener("click", startDrawing);
+  document.getElementById("drawnForm").addEventListener("submit", nameDrawnBox);
+  document.getElementById("drawnCancel").addEventListener("click", () => {
+    pendingDrawn = null;
+    document.getElementById("drawnDialog").close();
+    drawPlayers();
+  });
   document.getElementById("rallyOutcomes").addEventListener("click", () => { window.location.href = "/outcomes"; });
   document.getElementById("touchLabels").addEventListener("click", () => { window.location.href = "/touches"; });
   document.getElementById("playerStats").addEventListener("click", () => { window.location.href = "/stats"; });

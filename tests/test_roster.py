@@ -217,3 +217,22 @@ def test_guesses_taken_out_are_read_or_rejected(not_them: object, valid: bool) -
     assert (roster is not None) == valid
     if roster is not None:
         assert (roster.not_them[0].track, roster.not_them[0].player, roster.batch_checked) == (4, "p2", [4])
+
+
+@pytest.mark.parametrize(("drawn", "valid"), [
+    ([{"t": 12.5, "box": [10, 20, 60, 200], "player": "p1"}], True),
+    ([{"t": 12.5, "box": [60, 20, 10, 200], "player": "p1"}], False),
+    ([{"t": 12.5, "box": [10, 20, 60], "player": "p1"}], False),
+    ([{"t": 12.5, "box": [10, 20, 60, 200], "player": ""}], False),
+    ([{"t": -1, "box": [10, 20, 60, 200], "player": "p1"}], False),
+])
+def test_drawn_boxes_are_read_or_rejected(drawn: object, valid: bool) -> None:
+    assert (roster_from({"players": [], "splits": [], "drawn": drawn}) is not None) == valid
+
+
+def test_a_drawn_box_is_a_checked_named_box_without_a_track() -> None:
+    roster = roster_from({"players": [{"id": "p1", "name": "Sam"}], "splits": [],
+                          "drawn": [{"t": 3.0, "box": [1, 2, 30, 90], "player": "p1"}]})
+    assert roster is not None
+    assert named_boxes([], roster) == [{"t": 3.0, "box": [1.0, 2.0, 30.0, 90.0], "player": "p1", "verified": True,
+                                        "drawn": True}]

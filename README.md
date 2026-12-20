@@ -129,7 +129,9 @@ picture when it's the next likeliest player instead, then Enter names the rest. 
 you took out come back under their next guess, and that player is never guessed for them again. Names given this way count as checked, since each was looked at.
 Names accepted in bulk by older versions show with a dashed box and are kept apart from checked names: they
 don't teach later guesses and don't count as ground truth (`player_boxes.json` marks each box `verified` or
-not) until you name that stretch yourself. A stretch you split gets its own appearance, so neither half inherits the other person. When a court is fitted, people who spend most of their stretch off it (scorekeepers and people waiting
+not) until you name that stretch yourself. **Draw a missed person** is for someone the detector gave no box: drag a box around them on the paused video
+and type their name. It's saved as a checked name at that moment (`"drawn": true` in `player_boxes.json`),
+so scoring sees the detector's misses; Shift+click a drawn box removes it. A stretch you split gets its own appearance, so neither half inherits the other person. When a court is fitted, people who spend most of their stretch off it (scorekeepers and people waiting
 by the sidelines) are drawn faintly and left out of guesses, Continue naming and the progress count; servers behind
 the end lines still count. Guesses are limited to people on or near the fitted court when there is one, and
 never put one name on two people at the same time. The person meant has a yellow dot at their feet on the video. Above the name box, a strip shows them at six

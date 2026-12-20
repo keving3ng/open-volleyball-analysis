@@ -21,6 +21,8 @@ A pair in `not_them` ({"track": 12, "player": "p3"}) is a guess a person took ou
 player, so they are never guessed for it again.
 A track in `batch_checked` was named by keeping it among a player's pictures in Check guesses by player, not
 one at a time: it counts as checked, and is listed so how far such names can be trusted can be measured.
+A box in `drawn` ({"t": 431.5, "box": [x1, y1, x2, y2], "player": "p3"}) is a person the detector missed,
+drawn and named by hand at one moment: ground truth that doesn't depend on any tracker.
 A split cuts a track at a time: samples from then on become `new_track`, which can be named on its own.
 
 Track and group ids change whenever the tracker changes, so every save also writes the names box by box
@@ -86,6 +88,15 @@ class BadBox:
 
 
 @dataclass(frozen=True)
+class DrawnBox:
+    """A person the detector missed, boxed and named by hand at one moment."""
+
+    t: float
+    box: list[float]
+    player: str
+
+
+@dataclass(frozen=True)
 class NotThem:
     """A guess a person took out: this stretch is not this player."""
 
@@ -109,6 +120,7 @@ class Roster:
     bad_boxes: list[BadBox] = field(default_factory=list)
     not_them: list[NotThem] = field(default_factory=list)
     batch_checked: list[int] = field(default_factory=list)
+    drawn: list[DrawnBox] = field(default_factory=list)
 
 
 def is_verified(track_id: int, roster: Roster) -> bool:
@@ -213,6 +225,22 @@ def _not_them_from(value: object) -> list[NotThem] | None:
     return pairs
 
 
+def _drawn_from(value: object) -> list[DrawnBox] | None:
+    if not isinstance(value, list):
+        return None
+    drawn: list[DrawnBox] = []
+    for item in value:
+        if not isinstance(item, dict):
+            return None
+        time, box, player = _time_or_none(item.get("t")), item.get("box"), _text(item.get("player"), MAX_ID_LENGTH)
+        numbers = isinstance(box, list) and len(box) == 4 and all(
+            isinstance(edge, int | float) and not isinstance(edge, bool) and math.isfinite(edge) for edge in box)
+        if not isinstance(time, float) or not numbers or player is None or box[2] <= box[0] or box[3] <= box[1]:
+            return None
+        drawn.append(DrawnBox(time, [float(edge) for edge in box], player))
+    return drawn
+
+
 def _owned_once(players: list[Player]) -> bool:
     """Each group and each track belongs to at most one player, and ids are unique."""
     groups = [group for player in players for group in player.groups]
@@ -236,7 +264,9 @@ def roster_from(payload: object) -> Roster | None:
     bad_boxes = _bad_boxes_from(payload.get("bad_boxes", []))
     not_them = _not_them_from(payload.get("not_them", []))
     batch_checked = _int_list(payload.get("batch_checked", []))
-    lists = (not_named, skipped, accepted, mixed, not_person, not_player, removed, bad_boxes, not_them, batch_checked)
+    drawn = _drawn_from(payload.get("drawn", []))
+    lists = (not_named, skipped, accepted, mixed, not_person, not_player, removed, bad_boxes, not_them, batch_checked,
+             drawn)
     if any(value is None for value in lists):
         return None
     if not isinstance(raw_players, list) or not isinstance(raw_splits, list) or len(raw_players) > MAX_PLAYERS:
@@ -253,7 +283,8 @@ def roster_from(payload: object) -> Roster | None:
     if len(set(new_tracks)) != len(new_tracks):
         return None
     return Roster(valid_players, [split for split in splits if split is not None], not_named, skipped, accepted, mixed,
-                  not_person, not_player, removed or [], bad_boxes or [], not_them or [], batch_checked or [])
+                  not_person, not_player, removed or [], bad_boxes or [], not_them or [], batch_checked or [],
+                  drawn or [])
 
 
 def read_roster(path: Path) -> Roster:
@@ -320,8 +351,8 @@ def player_for(track: dict, roster: Roster) -> str | None:
 
 
 def named_boxes(tracks: list[dict], roster: Roster) -> list[dict]:
-    """Every box that has a name, as {"t", "box", "player", "verified"}: the labels that outlive track ids.
-    Only verified boxes (named one by one by a person) are ground truth."""
+    """Every box that has a name, as {"t", "box", "player", "verified"}, plus "drawn": true for boxes drawn by
+    hand: the labels that outlive track ids. Only verified boxes (named one by one by a person) are ground truth."""
     boxes = []
     for track in stretches_of(tracks, roster):
         player = player_for(track, roster)
@@ -330,6 +361,9 @@ def named_boxes(tracks: list[dict], roster: Roster) -> list[dict]:
         verified = is_verified(int(track["id"]), roster)
         boxes.extend({"t": sample["t"], "box": sample["box"], "player": player, "verified": verified}
                      for sample in track["samples"])
+    # Drawn by hand where the detector saw nobody: always checked, and marked so a scorer knows no tracker made it.
+    boxes.extend({"t": drawn.t, "box": drawn.box, "player": drawn.player, "verified": True, "drawn": True}
+                 for drawn in roster.drawn)
     return sorted(boxes, key=lambda item: item["t"])
 
 

@@ -26,7 +26,9 @@
   .playerChoices .choice.prefilled { outline: 3px solid #ffdc3c; }
   .playerStrip { cursor: pointer; height: 200px; border-radius: 4px; background: #000; }
   .playerStrip[src=""] { display: none; }
-  .stripBox { position: relative; display: inline-block; }
+  .stripBox { position: relative; display: inline-block; min-width: 120px; min-height: 200px; }
+  .stripBox .stripWait { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: #9aa0a6; font-size: 13px; }
+  .stripRemove[hidden], .stripWait[hidden] { display: none; }
   .stripRemove { position: absolute; inset: 0 0 auto 0; display: flex; pointer-events: none; }
   .stripRemove button { pointer-events: auto; margin: 4px auto 0 auto; padding: 0 7px; font-size: 16px; line-height: 22px;
     background: rgba(0,0,0,0.7); color: #fff; border: 1px solid #fff; border-radius: 12px; }
@@ -159,7 +161,8 @@
     <canvas id="playerZoom" class="playerZoom" width="180" height="270" title="The selected person, close up; the yellow dot is at their feet"></canvas>
     <div class="stripBox">
       <img id="playerStrip" class="playerStrip" alt="" title="The same box at six moments of this stretch. Click a picture to go there; press × on a picture of someone else to cut that part out">
-      <div id="stripRemove" class="stripRemove"></div>
+      <div id="stripRemove" class="stripRemove" hidden></div>
+      <div id="stripWait" class="stripWait">Loading pictures…</div>
     </div>
     <input id="playerName" list="playerNames" maxlength="60" autocomplete="off">
     <datalist id="playerNames"></datalist>
@@ -2245,6 +2248,7 @@
     assignSelected(playerNamed(name), wholeGroup);
   }
 
+  const STRIP_RETRY_MS = 800;
   const STRIP_MOMENTS = 6;  // must match STRIP_MOMENTS in stretch_strip.py
 
   function stripPicks(count) {
@@ -2258,7 +2262,22 @@
   function showStrip(trackId) {
     // The strip, plus a × over each picture to cut that moment's person out of the stretch.
     const track = trackById(trackId);
-    document.getElementById("playerStrip").src = `/api/stretch?track=${trackId}&n=${track.samples.length}`;
+    const strip = document.getElementById("playerStrip"), remove = document.getElementById("stripRemove");
+    const wait = document.getElementById("stripWait");
+    // The × buttons sit over the pictures, so they show only once the pictures have loaded.
+    remove.hidden = true;
+    wait.hidden = false;
+    wait.textContent = "Loading pictures…";
+    strip.onload = () => { remove.hidden = false; wait.hidden = true; };
+    const source = `/api/stretch?track=${trackId}&n=${track.samples.length}`;
+    let retried = false;
+    strip.onerror = () => {
+      // A stretch made by a split this moment may not be saved yet: try once more after the save.
+      if (retried || selectedTrackId !== trackId) { wait.textContent = "Pictures unavailable"; return; }
+      retried = true;
+      setTimeout(() => { strip.src = `${source}&retry=1`; }, STRIP_RETRY_MS);
+    };
+    strip.src = source;
     const picks = stripPicks(track.samples.length);
     document.getElementById("stripRemove").replaceChildren(...picks.map((_, tile) => {
       const button = document.createElement("button");

@@ -104,7 +104,8 @@ Process with `--track` to find people in the rallies. Press **Players** (`P`) in
 around each person: orange with `?` when unnamed, green with a name when named. Press **Start naming** (**Continue naming** once anyone is named)
 (`H`): it goes rally by rally, pauses on the unnamed person seen longest, highlights them and puts the
 cursor in the name box. Type their name and press Enter (as you type, real names from any video are listed, and letters that have a nickname, found by the nickname (typing "set" offers B (setter)); never other letters
-letters; Tab or the arrow keys take one); it then jumps
+letters; Enter takes the top one, or the one picked with the arrow keys, and Tab fills it in without naming; press Esc
+first to name someone new whose name starts like a known one); it then jumps
 to the next one.
 
 Once a few people are named, the editor guesses the rest by how alike they look (a person

@@ -2558,8 +2558,8 @@
   }
 
   function pickNameMatch(event, input, list) {
-    // Arrow keys move through the matches, Tab takes the highlighted (or first) one. Enter names whatever is in
-    // the box, so a new name that starts like a known one is never swapped for it.
+    // Arrow keys move through the matches, Tab takes the highlighted (or first) one. Enter takes it too and then
+    // names as usual; for a new name that starts like a known one, press Esc to close the list first.
     if (list.hidden) return false;
     const items = [...list.children];
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
@@ -2574,6 +2574,10 @@
       event.preventDefault();
       useNameMatch(input, list, items[Math.max(0, nameMatchIndex)].textContent);
       return true;
+    }
+    if (event.key === "Enter") {
+      useNameMatch(input, list, items[Math.max(0, nameMatchIndex)].textContent);
+      return false;  // the box's own Enter handler then names with it
     }
     if (event.key === "Escape") { event.preventDefault(); list.hidden = true; return true; }
     return false;

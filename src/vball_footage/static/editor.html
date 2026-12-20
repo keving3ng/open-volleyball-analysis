@@ -483,12 +483,15 @@
   function setStatus(text) { statusLine.textContent = text; }
 
   let snackbarTimer = null;
-  function showSnackbar(text) {
+  const SNACKBAR_MS = 2000;
+  const PICKED_MS = 1200;  // the quick "Picked <name>" after each name
+
+  function showSnackbar(text, shownFor = SNACKBAR_MS) {
     const bar = document.getElementById("snackbar");
     bar.textContent = text;
     bar.classList.add("visible");
     clearTimeout(snackbarTimer);
-    snackbarTimer = setTimeout(() => bar.classList.remove("visible"), 2000);
+    snackbarTimer = setTimeout(() => bar.classList.remove("visible"), shownFor);
   }
 
   function pct(seconds) {
@@ -2272,6 +2275,7 @@
     if (!track) { showSnackbar("Click a box first"); return; }
     if (wholeGroup) nameGroup(track, player); else nameTrack(track, player);
     saveRoster();
+    showSnackbar(`Picked ${displayName(player)}`, PICKED_MS);
     moveOn();
   }
 

@@ -6,6 +6,7 @@ import pytest
 from vball_footage.players_report import score_players
 from vball_footage.roster import (
     Player,
+    Removal,
     Roster,
     Split,
     apply_splits,
@@ -14,6 +15,7 @@ from vball_footage.roster import (
     player_for,
     read_roster,
     roster_from,
+    stretches_of,
     write_roster,
 )
 
@@ -141,3 +143,21 @@ def test_roster_keeps_people_who_are_not_playing() -> None:
     roster = roster_from({"players": [], "not_player": [6]})
     assert roster is not None
     assert roster.not_player == [6]
+
+
+@pytest.mark.parametrize(("removal", "kept"), [
+    (Removal(5, 10.0, 12.0), [9.0, 12.0, 13.0]),  # someone else in the middle: the rest stays one stretch
+    (Removal(5, None, 11.0), [11.0, 12.0, 13.0]),  # at the start
+    (Removal(5, 12.0, None), [9.0, 10.0, 11.0]),  # at the end
+])
+def test_a_removed_part_leaves_the_rest_as_one_stretch(removal: Removal, kept: list[float]) -> None:
+    roster = Roster([], [], removed=[removal])
+    stretches = stretches_of([_track(5, 2, [9.0, 10.0, 11.0, 12.0, 13.0])], roster)
+    assert [(t["id"], [s["t"] for s in t["samples"]]) for t in stretches] == [(5, kept)]
+
+
+def test_roster_keeps_removed_parts() -> None:
+    roster = roster_from({"players": [], "removed": [{"track": 5, "start": None, "end": 3.5}]})
+    assert roster is not None
+    assert roster.removed == [Removal(5, None, 3.5)]
+    assert roster_from({"players": [], "removed": [{"track": 5, "start": -1, "end": None}]}) is None

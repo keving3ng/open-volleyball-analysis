@@ -5,6 +5,7 @@ from vball_footage.ball import (
     RallySettings,
     background_segments,
     fast_ball_seconds,
+    last_fast_ball_times,
     rally_spans,
     tracking_fps,
 )
@@ -76,3 +77,10 @@ def test_fast_ball_seconds_measures_play_inside_each_span() -> None:
     seconds = fast_ball_seconds(samples, [Span(4.0, 9.0), Span(9.0, 13.0)])
     assert seconds[0] == pytest.approx(3.0, abs=0.1)
     assert seconds[1] == 0.0
+
+
+def test_last_fast_ball_marks_where_play_stops_in_each_span() -> None:
+    samples = _empty(0.0, 5.0) + _flight(5.0, 3.0, y=200.0, pixels_per_frame=10.0) + _empty(8.0, 5.0)
+    ends = last_fast_ball_times(samples, [Span(4.0, 11.0), Span(11.0, 13.0)])
+    assert ends[0] == pytest.approx(8.0, abs=0.1)
+    assert ends[1] is None

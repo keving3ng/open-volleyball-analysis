@@ -12,7 +12,7 @@ import cv2
 import numpy as np
 
 from vball_footage.reid import ReidModel
-from vball_footage.roster import Roster, apply_splits
+from vball_footage.roster import Roster, stretches_of
 
 
 def dropped_run(looks_dropped: list[bool], drop: int) -> tuple[int, int]:
@@ -44,7 +44,7 @@ def cut_times(video: Path, tracks_path: Path, roster: Roster, track_id: int,
     part after it). `picks` is (kept picture before, removed picture, kept picture after) as sample indexes;
     a missing neighbour means the part runs to that end of the stretch, and its time is None."""
     before, drop, after = picks
-    tracks = apply_splits(json.loads(tracks_path.read_text())["tracks"], roster.splits)
+    tracks = stretches_of(json.loads(tracks_path.read_text())["tracks"], roster)
     track = next((item for item in tracks if int(item["id"]) == track_id), None)
     if track is None:
         raise ValueError("no such stretch")

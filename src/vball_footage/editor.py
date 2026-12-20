@@ -11,7 +11,7 @@ from urllib.parse import parse_qs, quote, urlsplit
 
 import numpy as np
 
-from vball_footage.ball import fast_ball_seconds, read_ball_track
+from vball_footage.ball import fast_ball_seconds, last_fast_ball_times, read_ball_track
 from vball_footage.court import (
     COURT_FILE_NAME,
     court_maps_from,
@@ -44,10 +44,10 @@ from vball_footage.roster import (
     ROSTER_FILE_NAME,
     TRACKS_FILE_NAME,
     Roster,
-    apply_splits,
     known_names,
     read_roster,
     roster_from,
+    stretches_of,
     write_named_boxes,
     write_roster,
 )
@@ -62,6 +62,7 @@ MAX_BODY_BYTES = 1024 * 1024
 # A clip with less fast, high ball than this is shown as "check": in tests on 7 gyms it caught every
 # false clip, and also flagged real failed serves, so it marks clips for review and never removes them.
 CHECK_FAST_BALL_SECONDS = 1.0
+BALL_LANDS_SECONDS = 1.5  # from the last fast ball to the ball being down
 
 
 @dataclass(frozen=True)
@@ -576,7 +577,7 @@ def _split_vectors(video: Path, tracks: list[dict], roster: Roster) -> dict[int,
     """Fresh appearance vectors for every stretch a split changed, so neither part inherits the other person.
     Computed once per stretch and kept for the life of the editor."""
     touched = split_touched(roster)
-    stretches = [track for track in apply_splits(tracks, roster.splits) if int(track["id"]) in touched]
+    stretches = [track for track in stretches_of(tracks, roster) if int(track["id"]) in touched]
     missing = [track for track in stretches if _stretch_key(track) not in _SPLIT_VECTORS]
     if missing:
         fresh = embed_tracks(video, missing, reid_model())
@@ -587,8 +588,10 @@ def _split_vectors(video: Path, tracks: list[dict], roster: Roster) -> dict[int,
             if _stretch_key(track) in _SPLIT_VECTORS}
 
 
-def _stretch_key(track: dict) -> tuple[int, float, float]:
-    return int(track["id"]), float(track["samples"][0]["t"]), float(track["samples"][-1]["t"])
+def _stretch_key(track: dict) -> tuple[int, float, float, int]:
+    # The sample count changes when a part in the middle is removed, though the first and last times do not.
+    samples = track["samples"]
+    return int(track["id"]), float(samples[0]["t"]), float(samples[-1]["t"]), len(samples)
 
 
 def suggestions_between(review_dir: Path, video: Path, start: float, end: float) -> dict[str, object]:
@@ -604,7 +607,7 @@ def suggestions_between(review_dir: Path, video: Path, start: float, end: float)
     vectors.update(_split_vectors(video, tracks, roster))
     suggester = Suggester(tracks, roster, vectors)
     maps = read_court_maps(review_dir / COURT_FILE_NAME)
-    stretches = apply_splits(tracks, roster.splits)
+    stretches = stretches_of(tracks, roster)
     players_only = on_court_tracks(stretches, maps) if maps else None
     off_court = sorted({int(track["id"]) for track in stretches} - players_only) if players_only is not None else []
     choices = {str(track_id): [asdict(choice) for choice in suggester.choices(track_id)]
@@ -645,7 +648,20 @@ def _read_state(files: EditorFiles) -> str:
         "rejected": saved.get("rejected", []),
         "reviewed": saved.get("reviewed", []),
         "check": clips_to_check(files.ball_track, spans, saved.get("reviewed", [])),
+        "play": play_windows(files.ball_track, spans),
     })
+
+
+def play_windows(ball_track: Path | None, spans: list[dict[str, float]]) -> list[dict[str, float]]:
+    """The part of each saved clip with play in it: from its start to the last fast ball plus a moment for the
+    ball to land. After that people huddle and high-five, so only people seen in play are offered for naming.
+    A clip with no fast ball keeps its whole length (a missed serve is still play)."""
+    if ball_track is None or not ball_track.exists():
+        return [{"start": float(span["start"]), "end": float(span["end"])} for span in spans]
+    as_spans = [Span(float(span["start"]), float(span["end"])) for span in spans]
+    ends = last_fast_ball_times(read_ball_track(ball_track), as_spans)
+    return [{"start": span.start, "end": span.end if end is None else min(span.end, round(end + BALL_LANDS_SECONDS, 2))}
+            for span, end in zip(as_spans, ends, strict=True)]
 
 
 def clips_to_check(ball_track: Path | None, spans: list[dict[str, float]],

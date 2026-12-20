@@ -9,7 +9,7 @@ import numpy as np
 
 from vball_footage.court import frame_at
 from vball_footage.reid import spread_picks
-from vball_footage.roster import Roster, apply_splits
+from vball_footage.roster import Roster, stretches_of
 
 STRIP_MOMENTS = 6  # enough to catch a stretch that hops between people
 TILE_WIDTH = 120
@@ -43,7 +43,7 @@ def _tile(frame: np.ndarray, box: list[float]) -> np.ndarray:
 def stretch_strip(video: Path, tracks_path: Path, roster: Roster, track_id: int,
                   moments: int = STRIP_MOMENTS) -> bytes | None:
     """JPEG bytes of the strip, or None when the track is unknown or no frame could be read."""
-    tracks = apply_splits(json.loads(tracks_path.read_text())["tracks"], roster.splits)
+    tracks = stretches_of(json.loads(tracks_path.read_text())["tracks"], roster)
     track = next((track for track in tracks if int(track["id"]) == track_id), None)
     if track is None:
         return None

@@ -54,6 +54,16 @@ class Split:
 
 
 @dataclass(frozen=True)
+class Removal:
+    """A part of a stretch taken out because it showed someone else (the × on a strip picture): samples from
+    `start` up to `end` are dropped, and the rest stays one stretch. None means from its start or to its end."""
+
+    track: int
+    start: float | None
+    end: float | None
+
+
+@dataclass(frozen=True)
 class Roster:
     players: list[Player]
     splits: list[Split]
@@ -65,6 +75,7 @@ class Roster:
     mixed: list[int] = field(default_factory=list)
     not_person: list[int] = field(default_factory=list)
     not_player: list[int] = field(default_factory=list)
+    removed: list[Removal] = field(default_factory=list)
 
 
 def is_verified(track_id: int, roster: Roster) -> bool:
@@ -105,6 +116,34 @@ def _split_from(item: object) -> Split | None:
     return Split(int(track), float(at), int(new_track))
 
 
+def _time_or_none(value: object) -> float | None | bool:
+    """A time in seconds, None for an open end, or False when malformed."""
+    if value is None:
+        return None
+    if isinstance(value, bool) or not isinstance(value, int | float) or not math.isfinite(value) or value < 0:
+        return False
+    return float(value)
+
+
+def _removal_from(item: object) -> Removal | None:
+    if not isinstance(item, dict):
+        return None
+    track = item.get("track")
+    start, end = _time_or_none(item.get("start")), _time_or_none(item.get("end"))
+    if not isinstance(track, int) or isinstance(track, bool) or start is False or end is False:
+        return None
+    return Removal(track, start, end)
+
+
+def _removals_from(value: object) -> list[Removal] | None:
+    if not isinstance(value, list):
+        return None
+    removals = [_removal_from(item) for item in value]
+    if any(removal is None for removal in removals):
+        return None
+    return [removal for removal in removals if removal is not None]
+
+
 def _owned_once(players: list[Player]) -> bool:
     """Each group and each track belongs to at most one player, and ids are unique."""
     groups = [group for player in players for group in player.groups]
@@ -124,7 +163,8 @@ def roster_from(payload: object) -> Roster | None:
     mixed = _int_list(payload.get("mixed", []))
     not_person = _int_list(payload.get("not_person", []))
     not_player = _int_list(payload.get("not_player", []))
-    if any(value is None for value in (not_named, skipped, accepted, mixed, not_person, not_player)):
+    removed = _removals_from(payload.get("removed", []))
+    if any(value is None for value in (not_named, skipped, accepted, mixed, not_person, not_player, removed)):
         return None
     if not isinstance(raw_players, list) or not isinstance(raw_splits, list) or len(raw_players) > MAX_PLAYERS:
         return None
@@ -139,7 +179,7 @@ def roster_from(payload: object) -> Roster | None:
     if len(set(new_tracks)) != len(new_tracks):
         return None
     return Roster(valid_players, [split for split in splits if split is not None], not_named, skipped, accepted, mixed,
-                  not_person, not_player)
+                  not_person, not_player, removed or [])
 
 
 def read_roster(path: Path) -> Roster:
@@ -172,6 +212,22 @@ def apply_splits(tracks: list[dict], splits: list[Split]) -> list[dict]:
     return result
 
 
+def stretches_of(tracks: list[dict], roster: Roster) -> list[dict]:
+    """The stretches a person names: tracks with the roster's splits applied and removed parts taken out."""
+    result = apply_splits(tracks, roster.splits)
+    for removal in roster.removed:
+        for track in result:
+            if track["id"] == removal.track:
+                track["samples"] = [sample for sample in track["samples"] if not _in_removal(sample["t"], removal)]
+    return [track for track in result if track["samples"]]
+
+
+def _in_removal(time: float, removal: Removal) -> bool:
+    after_start = removal.start is None or time >= removal.start
+    before_end = removal.end is None or time < removal.end
+    return after_start and before_end
+
+
 def player_for(track: dict, roster: Roster) -> str | None:
     """The id of the player a track belongs to: named directly, else through its group."""
     for player in roster.players:
@@ -189,7 +245,7 @@ def named_boxes(tracks: list[dict], roster: Roster) -> list[dict]:
     """Every box that has a name, as {"t", "box", "player", "verified"}: the labels that outlive track ids.
     Only verified boxes (named one by one by a person) are ground truth."""
     boxes = []
-    for track in apply_splits(tracks, roster.splits):
+    for track in stretches_of(tracks, roster):
         player = player_for(track, roster)
         if player is None:
             continue

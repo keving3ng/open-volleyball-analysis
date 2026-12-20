@@ -236,6 +236,23 @@ def fast_ball_seconds(samples: list[BallSample], spans: list[Span], settings: Ra
     return [float(active[(times >= span.start) & (times <= span.end)].sum()) / fps for span in spans]
 
 
+def last_fast_ball_times(samples: list[BallSample], spans: list[Span],
+                         settings: RallySettings | None = None) -> list[float | None]:
+    """The last moment of fast, high ball inside each span (None when there is none): after it, plus a moment
+    for the ball to land, play is over and the clip runs on into celebration."""
+    rules = settings or RallySettings()
+    fps = track_fps(samples)
+    if fps == 0.0:
+        return [None for _ in spans]
+    times = np.array([sample.time for sample in samples])
+    active = _fast_high_ball(samples, rules, fps)
+    ends: list[float | None] = []
+    for span in spans:
+        inside = times[active & (times >= span.start) & (times <= span.end)]
+        ends.append(float(inside.max()) if inside.size else None)
+    return ends
+
+
 def _group_times(times: list[float], rules: RallySettings) -> list[Span]:
     groups: list[list[float]] = []
     for time in times:

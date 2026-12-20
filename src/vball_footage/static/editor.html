@@ -1715,9 +1715,10 @@
   const LETTERS = 26;
   const CHAR_A = 65;
   let playerTracks = null;
-  let roster = { players: [], splits: [], not_named: [], skipped: [], accepted: [], mixed: [], not_person: [], not_player: [] };
+  let roster = { players: [], splits: [], not_named: [], skipped: [], accepted: [], mixed: [], not_person: [], not_player: [], removed: [] };
   let suggestions = { ready: false, choices: {}, assign: {} };
   let offCourtIds = new Set();
+  let playWindows = [];  // the part of each clip with play in it; after it people huddle and high-five
   let suggestionsSpan = null;
   let playersShown = false;
   let selectedTrackId = null;
@@ -1741,7 +1742,18 @@
       track.samples = before;
       result.push({ id: split.new_track, group: null, samples: after });
     }
-    return result;
+    // Parts taken out with the × on a strip picture: the rest stays one stretch (matches stretches_of).
+    for (const removal of roster.removed) {
+      const track = result.find((item) => item.id === removal.track);
+      if (track) track.samples = track.samples.filter((sample) => !inRemoval(sample.t, removal));
+    }
+    return result.filter((track) => track.samples.length);
+  }
+
+  function inRemoval(time, removal) {
+    const afterStart = removal.start === null || time >= removal.start;
+    const beforeEnd = removal.end === null || time < removal.end;
+    return afterStart && beforeEnd;
   }
 
   function rebuildTracks() {
@@ -1813,7 +1825,7 @@
       let colour = owner ? "#3ecf8e" : "#ffb020";
       if (skipped) colour = "#8a8f96";
       if (mixed) colour = "#ff5a5a";
-      const sideline = !owner && !skipped && offCourt(track.id);
+      const sideline = !owner && !skipped && notForNaming(track);
       if (sideline && !isSelected) colour = "rgba(160,165,170,0.45)";
       if (isSelected) colour = "#ffffff";
       const rect = svgElement("rect", { x: box[0], y: box[1], width: box[2] - box[0], height: box[3] - box[1],
@@ -2003,7 +2015,7 @@
     const span = autoSpans.find((clip) => clip.start <= video.currentTime && video.currentTime <= clip.end);
     const named = `${roster.players.length} players named.`;
     if (!span) { note.textContent = `${named} Go to a rally to name the people in it.`; return; }
-    const unnamed = shownTracks.filter((track) => !ownerByTrack.has(track.id) && !setAside(track.id) && !offCourt(track.id)
+    const unnamed = shownTracks.filter((track) => !ownerByTrack.has(track.id) && !setAside(track.id) && !notForNaming(track)
       && track.samples.some((sample) => span.start <= sample.t && sample.t <= span.end)).length;
     note.textContent = `${named} This rally: ${unnamed === 0 ? "everyone named" : `${unnamed} still unnamed`}.`;
   }
@@ -2030,7 +2042,7 @@
 
   function clearNames() {
     if (!confirm("Remove every name, skip and split in this video? Undo naming can bring them back until you reload.")) return;
-    roster = { players: [], splits: [], not_named: [], skipped: [], accepted: [], mixed: [], not_person: [], not_player: [] };
+    roster = { players: [], splits: [], not_named: [], skipped: [], accepted: [], mixed: [], not_person: [], not_player: [], removed: [] };
     clearSelection();
     if (playerTracks) rebuildTracks();  // splits may have changed
     saveRoster();
@@ -2106,6 +2118,17 @@
       for (let rest = index; rest >= 0; rest = Math.floor(rest / LETTERS) - 1) label = String.fromCharCode(CHAR_A + (rest % LETTERS)) + label;
       if (!taken.has(label)) return label;
     }
+  }
+
+  function seenInPlay(track) {
+    // Seen at least once while play is on. Without play windows (no ball track) everyone counts.
+    if (!playWindows.length) return true;
+    return track.samples.some((sample) => playWindows.some((play) => sample.t >= play.start && sample.t <= play.end));
+  }
+
+  function notForNaming(track) {
+    // Not offered for naming: mostly off the court, or only seen after play stopped.
+    return offCourt(track.id) || !seenInPlay(track);
   }
 
   function offCourt(trackId) {
@@ -2299,38 +2322,15 @@
     const query = new URLSearchParams({ track: trackId, drop: picks[tile] });
     if (tile > 0) query.set("before", picks[tile - 1]);
     if (tile < picks.length - 1) query.set("after", picks[tile + 1]);
-    showSnackbar("Finding where that person starts and ends…");
+    // The server measures how long the other person is in view, so just their part is taken out.
     const response = await fetch(`/api/cut?${query}`);
-    if (!response.ok) { showSnackbar("Couldn't cut that part out"); return; }
+    if (!response.ok) { showSnackbar("Couldn't remove that picture"); return; }
     const { start, end } = await response.json();
-    selectTrack(applyCut(track, start, end));
-    showSnackbar("Cut out as someone else. Undo naming puts it back.");
-  }
-
-  function applyCut(track, start, end) {
-    // Split off the part from `start` to `end` (either may be the stretch's own end); the name stays with the
-    // rest. Returns the id of a kept part, to stay selected.
-    const owner = ownerByTrack.get(track.id);
-    const wasAccepted = roster.accepted.includes(track.id);
-    let nextId = Math.max(...shownTracks.map((item) => item.id)) + 1;
-    let cutPart = track.id, keptAfter = null;
-    if (start !== null) {
-      cutPart = nextId++;
-      roster.splits.push({ track: track.id, at: start, new_track: cutPart });
-    }
-    if (end !== null) {
-      keptAfter = nextId++;
-      roster.splits.push({ track: cutPart, at: end, new_track: keptAfter });
-    }
+    roster.removed.push({ track: trackId, start, end });
     rebuildTracks();
-    const cutTrack = trackById(cutPart);
-    if (cutTrack) unnameTrack(cutTrack);
-    if (owner && keptAfter !== null && trackById(keptAfter)) {
-      nameTrack(trackById(keptAfter), owner);
-      if (wasAccepted) roster.accepted.push(keptAfter);  // a guessed name stays a guess
-    }
     saveRoster();
-    return start !== null ? track.id : keptAfter ?? track.id;
+    selectTrack(trackId);
+    showSnackbar("Picture removed. Undo naming puts it back.");
   }
 
   function seekToStripMoment(event) {
@@ -2371,7 +2371,7 @@
     for (const span of ordered) {
       let best = null;
       for (const track of shownTracks) {
-        if (ownerByTrack.has(track.id) || setAside(track.id) || offCourt(track.id)) continue;
+        if (ownerByTrack.has(track.id) || setAside(track.id) || notForNaming(track)) continue;
         const inside = track.samples.filter((sample) => span.start <= sample.t && sample.t <= span.end);
         if (inside.length > (best?.inside.length ?? 0)) best = { track, inside };
       }
@@ -2402,6 +2402,7 @@
       roster.mixed = roster.mixed || [];
       roster.not_person = roster.not_person || [];
       roster.not_player = roster.not_player || [];
+      roster.removed = roster.removed || [];
       savedRoster = JSON.stringify(roster);
       const known = await fetch("/api/known_names");
       knownNames = known.ok ? (await known.json()).names : [];
@@ -2620,6 +2621,7 @@
     autoSpans = data.spans;
     rejectedSpans = data.rejected || [];
     checkKeys = new Set((data.check || []).map(spanKey));
+    playWindows = data.play || [];
     reviewedKeys = new Set((data.reviewed || []).map(spanKey));
     lastSaved = snapshot("");
     trim = {

@@ -10,7 +10,7 @@ from dataclasses import dataclass
 import numpy as np
 
 from vball_footage.court import CourtMap, map_at, to_court
-from vball_footage.roster import Roster, apply_splits, is_verified, player_for
+from vball_footage.roster import Roster, is_verified, player_for, stretches_of
 
 MAX_CHOICES = 3
 # How far outside the fitted court someone may stand and still count as a player, as a share of the court's
@@ -71,7 +71,7 @@ class Suggester:
         self._owner: dict[int, str] = {}
         # Only names a person checked one by one teach the guesses: a wrong bulk-accepted name would spread.
         self._gallery: dict[int, str] = {}
-        for track in apply_splits(tracks, roster.splits):
+        for track in stretches_of(tracks, roster):
             track_id = int(track["id"])
             self._spans[track_id] = TrackSpan(track_id, track["samples"][0]["t"], track["samples"][-1]["t"])
             # `vectors` must describe the stretches as split: a whole-track vector mixes both people of a split.
@@ -132,5 +132,6 @@ class Suggester:
 
 
 def split_touched(roster: Roster) -> set[int]:
-    """Ids whose stretch differs from tracks.json because of a split: both the cut track and its new part."""
-    return {split.track for split in roster.splits} | {split.new_track for split in roster.splits}
+    """Ids whose stretch differs from tracks.json: both parts of a split, and any stretch with a part removed."""
+    split_ids = {split.track for split in roster.splits} | {split.new_track for split in roster.splits}
+    return split_ids | {removal.track for removal in roster.removed}

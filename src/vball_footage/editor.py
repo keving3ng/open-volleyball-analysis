@@ -33,6 +33,12 @@ from vball_footage.export import (
     render_export,
 )
 from vball_footage.player_suggest import Suggester, on_court_tracks, split_touched
+from vball_footage.rally_outcomes import (
+    OUTCOMES_FILE_NAME,
+    outcomes_from,
+    outcomes_state,
+    write_outcomes,
+)
 from vball_footage.reid import (
     EMBEDDINGS_FILE_NAME,
     OUTLINED,
@@ -210,6 +216,8 @@ def make_handler(session: EditorSession, port: int) -> type[BaseHTTPRequestHandl
                 self._send_bytes((STATIC_DIR / "library.html").read_bytes(), "text/html; charset=utf-8")
             elif route.path == "/edit" and session.has_library:
                 self._edit_library_video(parse_qs(route.query).get("video", [""])[0])
+            elif route.path == "/outcomes":
+                self._send_bytes((STATIC_DIR / "outcomes.html").read_bytes(), "text/html; charset=utf-8")
             elif route.path in ("/", "/edit"):  # the editor keeps its view in the query string
                 self._send_bytes((STATIC_DIR / "editor.html").read_bytes(), "text/html; charset=utf-8")
             elif self.path.startswith("/api/thumb/"):
@@ -245,6 +253,9 @@ def make_handler(session: EditorSession, port: int) -> type[BaseHTTPRequestHandl
                 self._send_suggestions(files, parse_qs(urlsplit(self.path).query))
             elif self.path.startswith("/api/court/lines"):
                 self._send_court_lines(files, parse_qs(urlsplit(self.path).query).get("t", ["0"])[0])
+            elif self.path == "/api/outcomes":
+                state = outcomes_state(files.spans_json, files.ball_track, _court_path(files))
+                self._send_bytes(json.dumps(state).encode(), "application/json")
             elif self.path == "/api/court/frame":
                 self._send_bytes(json.dumps(_court_frame(files)).encode(), "application/json")
             elif self.path in ("/api/court", "/api/court?guess=1"):
@@ -269,6 +280,9 @@ def make_handler(session: EditorSession, port: int) -> type[BaseHTTPRequestHandl
                 return
             if self.path == "/api/roster" and files is not None:
                 self._put_roster(files)
+                return
+            if self.path == "/api/outcomes" and files is not None:
+                self._put_outcomes(files)
                 return
             if self.path != "/api/spans" or files is None:
                 self.send_error(404)
@@ -399,6 +413,14 @@ def make_handler(session: EditorSession, port: int) -> type[BaseHTTPRequestHandl
             review = files.spans_json.parent
             write_roster(roster, review / ROSTER_FILE_NAME)
             write_named_boxes(review / TRACKS_FILE_NAME, roster, review / BOXES_FILE_NAME)
+            self._send_bytes(b'{"saved": true}', "application/json")
+
+        def _put_outcomes(self, files: EditorFiles) -> None:
+            outcomes = outcomes_from(self._read_json()) if self._is_json() else None
+            if outcomes is None:
+                self.send_error(400, "Bad rally outcomes")
+                return
+            write_outcomes(outcomes, files.spans_json.parent / OUTCOMES_FILE_NAME)
             self._send_bytes(b'{"saved": true}', "application/json")
 
         def _send_file_json(self, path: Path) -> None:

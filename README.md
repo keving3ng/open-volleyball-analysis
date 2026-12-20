@@ -189,6 +189,16 @@ on its card.
 Outputs go in `work/review/`: `spans.csv` and `spans.json` (rallies), `kept_spans.mp4` (rallies only),
 `ball_track.csv` (per-frame ball position), `court_guess.json` (first court guess), `timings.json`, and with `--track`, `tracks.json` and `person_detections.npz`. Footage and outputs in `work/` are git-ignored.
 
+### Who won each rally
+
+**Rally outcomes** opens a page that goes one rally at a time. It plays the end of the rally and then the next
+serve, since the team that wins a point serves the next one. Press `N` or `F` for the side of the net (as the
+camera sees it) that won, then a number for how: kill, ace, block, serve error, attack error, other error or
+not sure. After the first label it guesses the winner from where the next serve was tossed (the ball's first
+sightings fall into two groups, one per end of the court, per camera position), and Enter takes the guess.
+`Space` replays, `W` plays the whole rally, and the arrow keys move between rallies. Labels are saved to
+`review/rally_outcomes.json`, matched to clips by their start.
+
 ### Scoring against hand labels
 
 Put rallies in `work/review/labels.csv` (`start_seconds,end_seconds,note`, original video clock) and use

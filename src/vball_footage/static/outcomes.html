@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Rally outcomes</title>
+<style>
+  body { margin: 0; background: #15171a; color: #e8e8e8; font: 14px system-ui, sans-serif; }
+  header { display: flex; gap: 16px; align-items: baseline; padding: 10px 16px; }
+  header h1 { font-size: 16px; margin: 0; }
+  header a { color: #8ab4f8; }
+  main { display: flex; gap: 16px; padding: 0 16px 16px; }
+  video { width: min(72vw, 1280px); background: #000; border-radius: 6px; }
+  .side { display: flex; flex-direction: column; gap: 14px; min-width: 260px; }
+  .step h2 { font-size: 14px; margin: 0 0 6px; color: #aaa; font-weight: 500; }
+  .choices { display: flex; flex-wrap: wrap; gap: 6px; }
+  button { background: #2a2d32; color: #e8e8e8; border: 1px solid #44484f; border-radius: 6px; padding: 8px 12px;
+    font: inherit; cursor: pointer; }
+  button:hover { border-color: #8ab4f8; }
+  button.guess { border-color: #ffdc3c; }
+  button.picked { background: #4caf50; border-color: #4caf50; color: #000; }
+  .step.waiting { opacity: 0.4; pointer-events: none; }
+  .note { color: #aaa; }
+  .strip { display: flex; flex-wrap: wrap; gap: 3px; padding: 0 16px 16px; }
+  .chip { width: 22px; height: 22px; border-radius: 4px; background: #2a2d32; font-size: 10px; display: flex;
+    align-items: center; justify-content: center; cursor: pointer; }
+  .chip.done { background: #2e5d31; }
+  .chip.current { outline: 2px solid #ffdc3c; }
+  kbd { background: #2a2d32; border: 1px solid #44484f; border-radius: 3px; padding: 0 4px; font-size: 12px; }
+</style>
+</head>
+<body>
+<header>
+  <h1 id="title">Rally outcomes</h1>
+  <span id="progress" class="note"></span>
+  <a href="/" id="back">Back to the editor</a>
+</header>
+<main>
+  <video id="video" src="/proxy" muted preload="auto"></video>
+  <div class="side">
+    <div class="step" id="winnerStep">
+      <h2>Who won the point?</h2>
+      <div class="choices">
+        <button id="near">Near side <kbd>N</kbd></button>
+        <button id="far">Far side <kbd>F</kbd></button>
+      </div>
+      <p class="note" id="guessNote"></p>
+    </div>
+    <div class="step waiting" id="howStep">
+      <h2>How?</h2>
+      <div class="choices" id="howChoices"></div>
+    </div>
+    <p class="note">
+      It plays the end of the rally, then the next serve: the side that serves next won.
+      <kbd>Space</kbd> plays it again, <kbd>W</kbd> the whole rally, <kbd>←</kbd> <kbd>→</kbd> the rally before or after.
+    </p>
+  </div>
+</main>
+<div class="strip" id="strip"></div>
+<script>
+  // One rally at a time: who won (near or far side of the net, as the camera sees it), then how.
+  const END_SECONDS = 4;  // how much of the end of a rally to show
+  const SERVE_SECONDS = 4;  // and of the next rally's start, where its serve is
+  const HOW_LABELS = { kill: "Kill", ace: "Ace", block: "Block", serve_error: "Serve error",
+                       attack_error: "Attack error", other_error: "Other error", unsure: "Not sure" };
+  const video = document.getElementById("video");
+  let rallies = [];
+  let howList = [];
+  let current = 0;
+  let pickedWinner = null;
+  let stopAt = null;
+  let thenPlay = null;  // [start, end] to play once the current part ends
+
+  async function load() {
+    const state = await (await fetch("/api/outcomes")).json();
+    rallies = state.rallies;
+    howList = state.how;
+    drawHowButtons();
+    const firstOpen = rallies.findIndex((rally) => !rally.winner);
+    show(firstOpen >= 0 ? firstOpen : 0);
+  }
+
+  function drawHowButtons() {
+    const buttons = howList.map((how, index) => {
+      const button = document.createElement("button");
+      button.dataset.how = how;
+      button.innerHTML = `${HOW_LABELS[how] || how} <kbd>${index + 1}</kbd>`;
+      button.addEventListener("click", () => pickHow(how));
+      return button;
+    });
+    document.getElementById("howChoices").replaceChildren(...buttons);
+  }
+
+  function show(index) {
+    current = Math.max(0, Math.min(rallies.length - 1, index));
+    const rally = rallies[current];
+    pickedWinner = rally.winner;
+    for (const side of ["near", "far"]) {
+      const button = document.getElementById(side);
+      button.classList.toggle("guess", !rally.winner && rally.guess === side);
+      button.classList.toggle("picked", rally.winner === side);
+    }
+    for (const button of document.querySelectorAll("#howChoices button")) {
+      button.classList.toggle("picked", button.dataset.how === rally.how);
+    }
+    document.getElementById("howStep").classList.toggle("waiting", !pickedWinner);
+    const guess = rally.guess ? `Guess: ${rally.guess} side, from who serves next (Enter takes it).` : "";
+    document.getElementById("guessNote").textContent = rally.winner ? "" : guess;
+    drawProgress();
+    playEndAndNextServe();
+  }
+
+  function drawProgress() {
+    const done = rallies.filter((rally) => rally.winner).length;
+    document.getElementById("progress").textContent = `Rally ${current + 1} of ${rallies.length} · ${done} labelled`;
+    const chips = rallies.map((rally, index) => {
+      const chip = document.createElement("div");
+      chip.className = "chip" + (rally.winner ? " done" : "") + (index === current ? " current" : "");
+      chip.textContent = index + 1;
+      chip.title = rally.winner ? `${rally.winner} side, ${HOW_LABELS[rally.how] || rally.how}` : "Not labelled";
+      chip.addEventListener("click", () => show(index));
+      return chip;
+    });
+    document.getElementById("strip").replaceChildren(...chips);
+  }
+
+  function playPart(start, end) {
+    stopAt = end;
+    video.currentTime = start;
+    video.play();
+  }
+
+  function playEndAndNextServe() {
+    const rally = rallies[current];
+    const next = rallies[current + 1];
+    thenPlay = next ? [next.start, Math.min(next.end, next.start + SERVE_SECONDS)] : null;
+    playPart(Math.max(rally.start, rally.end - END_SECONDS), rally.end);
+  }
+
+  video.addEventListener("timeupdate", () => {
+    if (stopAt === null || video.currentTime < stopAt) return;
+    if (thenPlay) {
+      const [start, end] = thenPlay;
+      thenPlay = null;
+      playPart(start, end);
+      return;
+    }
+    video.pause();
+    stopAt = null;
+  });
+
+  function pickWinner(side) {
+    pickedWinner = side;
+    for (const name of ["near", "far"]) document.getElementById(name).classList.toggle("picked", name === side);
+    document.getElementById("howStep").classList.remove("waiting");
+  }
+
+  async function pickHow(how) {
+    if (!pickedWinner) return;
+    const rally = rallies[current];
+    rally.winner = pickedWinner;
+    rally.how = how;
+    const saved = await save();
+    if (!saved) return;
+    await refreshGuesses();
+    const nextOpen = rallies.findIndex((other, index) => index > current && !other.winner);
+    show(nextOpen >= 0 ? nextOpen : current + 1);
+  }
+
+  async function save() {
+    const labelled = rallies.filter((rally) => rally.winner && rally.how)
+      .map(({ start, end, winner, how }) => ({ start, end, winner, how }));
+    const response = await fetch("/api/outcomes", { method: "PUT", headers: { "Content-Type": "application/json" },
+                                                     body: JSON.stringify({ rallies: labelled }) }).catch(() => null);
+    if (!response || !response.ok) {
+      document.getElementById("guessNote").textContent = "Not saved: is the editor still running?";
+      return false;
+    }
+    return true;
+  }
+
+  async function refreshGuesses() {
+    // Each label tells which end of the court means which side, so the guesses improve as you go.
+    const state = await (await fetch("/api/outcomes")).json();
+    state.rallies.forEach((fresh, index) => { if (rallies[index]) rallies[index].guess = fresh.guess; });
+  }
+
+  document.getElementById("near").addEventListener("click", () => pickWinner("near"));
+  document.getElementById("far").addEventListener("click", () => pickWinner("far"));
+
+  document.addEventListener("keydown", (event) => {
+    if (event.metaKey || event.ctrlKey || event.altKey) return;
+    const key = event.key.toLowerCase();
+    const rally = rallies[current];
+    if (key === "n") pickWinner("near");
+    else if (key === "f") pickWinner("far");
+    else if (key === "enter" && rally && rally.guess && !pickedWinner) pickWinner(rally.guess);
+    else if (/^[1-9]$/.test(key) && howList[Number(key) - 1]) pickHow(howList[Number(key) - 1]);
+    else if (key === " ") playEndAndNextServe();
+    else if (key === "w" && rally) { thenPlay = null; playPart(rally.start, rally.end); }
+    else if (key === "arrowleft") show(current - 1);
+    else if (key === "arrowright") show(current + 1);
+    else return;
+    event.preventDefault();
+  });
+
+  document.getElementById("back").addEventListener("click", (event) => {
+    if (history.length > 1) { event.preventDefault(); history.back(); }
+  });
+
+  load();
+</script>
+</body>
+</html>

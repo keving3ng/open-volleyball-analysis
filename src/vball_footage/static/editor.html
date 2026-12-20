@@ -22,17 +22,23 @@
   .rosterHint { color: #9aa0a6; font-size: 13px; }
   .playerChoices button { margin-right: 6px; }
   .playerChoices .choice { display: inline-flex; flex-direction: column; align-items: center; gap: 4px; padding: 4px; vertical-align: top; }
-  .playerChoices .choice img { height: 140px; border-radius: 4px; background: #000; }
+  :root { --picture-height: 160px; }  /* every person picture: strip tiles and guesses alike */
+  .playerChoices .choice img { height: var(--picture-height); border-radius: 4px; background: #000; }
   .playerChoices .choice.prefilled { outline: 3px solid #ffdc3c; }
-  .playerStrip { cursor: pointer; height: 200px; border-radius: 4px; background: #000; }
+  .playerStrip { cursor: pointer; height: var(--picture-height); border-radius: 4px; background: #000; }
   .playerStrip[src=""] { display: none; }
-  .stripBox { position: relative; display: inline-block; min-width: 120px; min-height: 200px; }
+  .stripBox { position: relative; display: inline-block; min-width: 96px; min-height: var(--picture-height); }
   .stripBox .stripWait { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: #9aa0a6; font-size: 13px; }
   .stripRemove[hidden], .stripWait[hidden] { display: none; }
-  .stripRemove { position: absolute; inset: 0 0 auto 0; display: flex; pointer-events: none; }
+  .stripRemove { position: absolute; inset: 0; display: flex; pointer-events: none; }
   .stripRemove button { pointer-events: auto; margin: 4px auto 0 auto; padding: 0 7px; font-size: 16px; line-height: 22px;
     background: rgba(0,0,0,0.7); color: #fff; border: 1px solid #fff; border-radius: 12px; }
-  .playerZoom { background: #000; border: 2px solid #ffffff; border-radius: 4px; }
+  .selectedPanel { display: flex; flex-direction: column; gap: 8px; width: 100%; }
+  .selectedPanel[hidden] { display: none; }
+  .panelLine { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .stripTile { position: relative; flex: 1; display: flex; justify-content: center; align-items: flex-start; }
+  .stripTile.removed::after { content: ""; position: absolute; inset: 0; background: rgba(40,42,46,0.8); }
+  .stripTile.removed button { visibility: hidden; }
   .rosterBar #playerName { width: 260px; font-size: 16px; padding: 6px 8px; }
   .nameBox { position: relative; display: inline-block; }
   .nameMatches { position: absolute; z-index: 20; left: 0; right: 0; top: 100%; margin: 2px 0 0; padding: 4px 0;
@@ -163,25 +169,34 @@
 </div>
 <div class="rosterBar" id="rosterBar" hidden>
   <div class="rosterRow"><span id="rosterNote"></span></div>
-  <div class="rosterRow" id="selectedPanel" hidden>
-    <canvas id="playerZoom" class="playerZoom" width="180" height="270" title="The selected person, close up; the yellow dot is at their feet"></canvas>
-    <div class="stripBox">
-      <img id="playerStrip" class="playerStrip" alt="" title="The same box at six moments of this stretch. Click a picture to go there; press × on a picture of someone else to cut that part out">
-      <div id="stripRemove" class="stripRemove" hidden></div>
-      <div id="stripWait" class="stripWait">Loading pictures…</div>
+  <div class="selectedPanel" id="selectedPanel" hidden>
+    <div class="panelLine">
+      <div class="stripBox">
+        <img id="playerStrip" class="playerStrip" alt="" title="The same box at six moments of this stretch. Click a picture to go there; press × on a picture of someone else to take that part out">
+        <div id="stripRemove" class="stripRemove" hidden></div>
+        <div id="stripWait" class="stripWait">Loading pictures…</div>
+      </div>
     </div>
-    <div class="nameBox">
-      <input id="playerName" maxlength="60" autocomplete="off">
-      <ul id="nameMatches" class="nameMatches" hidden></ul>
+    <div class="panelLine">
+      <div class="nameBox">
+        <input id="playerName" maxlength="60" autocomplete="off">
+        <ul id="nameMatches" class="nameMatches" hidden></ul>
+      </div>
+      <datalist id="playerNames"></datalist>
+      <button id="nameButton">Name</button>
+      <button id="skipPerson" title="Someone you don't know and haven't named yet: give them a new letter (A, B, C...). If they've had a letter before, pick it from the guesses instead. Sort letters out at the end with Group unknown people">Unnamed</button>
     </div>
-    <datalist id="playerNames"></datalist>
-    <button id="nameButton">Name</button>
-    <button id="skipPerson" title="Someone you don't know and haven't named yet: give them a new letter (A, B, C...). If they've had a letter before, pick it from the guesses instead. Sort letters out at the end with Group unknown people">Unnamed</button>
-    <button id="mixedPeople" title="This box follows more than one person: set it aside without a name (or go to each change in the strip and Split box here to name the parts)">Multiple people</button>
-    <button id="notPlayer" title="A real person who isn't playing (scorekeeper, someone waiting, a spectator): set them aside unnamed">Not a player</button>
-    <button id="notPerson" title="Nobody is in this box (a post, a bag, a shadow): set it aside, and keep it as a detector mistake">Not a person</button>
-    <span id="playerChoices" class="playerChoices" title="Who they look most like, best first"></span>
-    <span class="rosterHint">Enter names this stretch, Shift+Enter the whole shirt group, Enter on an empty box names them A, B, C..., Esc cancels</span>
+    <div class="panelLine">
+      <span id="playerChoices" class="playerChoices" title="Who they look most like, best first"></span>
+    </div>
+    <div class="panelLine">
+      <button id="mixedPeople" title="This box follows more than one person: set it aside without a name (or go to each change in the strip and Split box here to name the parts)">Multiple people</button>
+      <button id="notPlayer" title="A real person who isn't playing (scorekeeper, someone waiting, a spectator): set them aside unnamed">Not a player</button>
+      <button id="notPerson" title="Nobody is in this box (a post, a bag, a shadow): set it aside, and keep it as a detector mistake">Not a person</button>
+    </div>
+    <div class="panelLine">
+      <span class="rosterHint">Enter names this stretch, Shift+Enter the whole shirt group, Enter on an empty box names them A, B, C..., Esc cancels</span>
+    </div>
   </div>
   <div class="rosterRow"><span id="rosterList"></span></div>
   <div class="rosterRow">
@@ -1720,7 +1735,6 @@
   const HOLD_LAST_SECONDS = 0.3;
   const MAX_PLAYER_KEYS = 9;
   let knownNames = [];
-  const ZOOM_PAD = 0.25;
   const LETTERS = 26;
   const CHAR_A = 65;
   let playerTracks = null;
@@ -1830,7 +1844,6 @@
       const empty = roster.not_person.includes(track.id);
       const watching = roster.not_player.includes(track.id);
       const skipped = setAside(track.id);
-      if (isSelected) drawZoom(box, bodyOutlineFor(track));
       let colour = owner ? "#3ecf8e" : "#ffb020";
       if (skipped) colour = "#8a8f96";
       if (mixed) colour = "#ff5a5a";
@@ -2070,7 +2083,7 @@
     rebuildOwners();
     drawRoster();
     drawPlayers();
-    fetch("/api/roster", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(roster) })
+    return fetch("/api/roster", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(roster) })
       .then((response) => { if (!response.ok) showSnackbar("Names not saved: the server refused them"); else loadSuggestions(); })
       .catch(() => showSnackbar("Names not saved: the editor server is not running"));
   }
@@ -2298,89 +2311,6 @@
     assignSelected(playerNamed(nextGenericName()), false);
   }
 
-  const bodyOutlines = new Map();  // "track@time" → outline points in track pixels, or null when none was found
-
-  function bodyOutlineFor(track) {
-    // The outline of the body at the sample shown now, fetched once while paused (playback moves too fast).
-    const now = video.currentTime;
-    let sample = null;
-    for (const item of track.samples) {
-      if (item.t > now) break;
-      sample = item;
-    }
-    if (!sample || Math.abs(sample.t - now) > OUTLINE_NEAR_SECONDS) return null;
-    const key = `${track.id}@${sample.t}`;
-    if (bodyOutlines.has(key)) return bodyOutlines.get(key);
-    if (!video.paused) return null;
-    bodyOutlines.set(key, null);
-    fetch(`/api/outline?track=${track.id}&t=${sample.t}`)
-      .then((response) => (response.ok ? response.json() : { outline: null }))
-      .then((answer) => {
-        bodyOutlines.set(key, answer.outline);
-        if (answer.outline && selectedTrackId === track.id) drawPlayers();
-      })
-      .catch(() => bodyOutlines.delete(key));
-    return null;
-  }
-
-  function drawZoom(box, body) {
-    // The selected person close up, with some room around them, beside the name box.
-    const canvas = document.getElementById("playerZoom");
-    if (!video.videoWidth) return;
-    const scaleX = video.videoWidth / FRAME_W, scaleY = video.videoHeight / FRAME_H;
-    const width = box[2] - box[0], height = box[3] - box[1];
-    const pad = ZOOM_PAD * Math.max(width, height);
-    const sx = Math.max(0, (box[0] - pad) * scaleX), sy = Math.max(0, (box[1] - pad) * scaleY);
-    const sw = Math.min(video.videoWidth - sx, (width + 2 * pad) * scaleX);
-    const sh = Math.min(video.videoHeight - sy, (height + 2 * pad) * scaleY);
-    const context = canvas.getContext("2d");
-    context.fillStyle = "#000";
-    context.fillRect(0, 0, canvas.width, canvas.height);
-    const fit = Math.min(canvas.width / sw, canvas.height / sh);
-    const offsetX = (canvas.width - sw * fit) / 2, offsetY = (canvas.height - sh * fit) / 2;
-    context.drawImage(video, sx, sy, sw, sh, offsetX, offsetY, sw * fit, sh * fit);
-    // Dim everything outside the box and mark the feet: when people overlap, the feet show who is meant.
-    const toCanvas = (x, y) => [offsetX + (x * scaleX - sx) * fit, offsetY + (y * scaleY - sy) * fit];
-    const [left, top] = toCanvas(box[0], box[1]), [right, bottom] = toCanvas(box[2], box[3]);
-    if (body) { drawBodyOutline(context, body.map(([x, y]) => toCanvas(x, y)), left, right, bottom); return; }
-    context.fillStyle = "rgba(0,0,0,0.55)";
-    context.fillRect(0, 0, canvas.width, top);
-    context.fillRect(0, bottom, canvas.width, canvas.height - bottom);
-    context.fillRect(0, top, left, bottom - top);
-    context.fillRect(right, top, canvas.width - right, bottom - top);
-    context.strokeStyle = "#ffffff";
-    context.lineWidth = 2;
-    context.strokeRect(left, top, right - left, bottom - top);
-    drawFeet(context, (left + right) / 2, bottom, 7);
-  }
-
-  function drawBodyOutline(context, points, left, right, bottom) {
-    // Dim everything but the person's body, trace it, and mark the feet.
-    const shape = new Path2D();
-    shape.moveTo(...points[0]);
-    for (const point of points.slice(1)) shape.lineTo(...point);
-    shape.closePath();
-    const outside = new Path2D();
-    outside.rect(0, 0, context.canvas.width, context.canvas.height);
-    outside.addPath(shape);
-    context.fillStyle = "rgba(0,0,0,0.55)";
-    context.fill(outside, "evenodd");
-    context.strokeStyle = "#3cdc50";
-    context.lineWidth = 2;
-    context.stroke(shape);
-    drawFeet(context, (left + right) / 2, bottom, 7);
-  }
-
-  function drawFeet(context, x, y, radius) {
-    context.fillStyle = "#ffdc3c";
-    context.strokeStyle = "#000000";
-    context.lineWidth = 2;
-    context.beginPath();
-    context.arc(x, y, radius, 0, 2 * Math.PI);
-    context.fill();
-    context.stroke();
-  }
-
   function nameFromInput(wholeGroup) {
     const name = nameInput.value.trim();
     if (!name) { skipSelected(); return; }
@@ -2388,7 +2318,6 @@
   }
 
   const STRIP_RETRY_MS = 800;
-  const OUTLINE_NEAR_SECONDS = 0.5;  // tracker samples are a few per second; farther off, the body has moved
   const STRIP_MOMENTS = 6;  // must match STRIP_MOMENTS in stretch_strip.py
 
   function stripPicks(count) {
@@ -2399,11 +2328,22 @@
     return [...picks].sort((first, second) => first - second);
   }
 
+  // The strip on screen: which stretch, the time of each picture, and the pictures already taken out. Taking a
+  // picture out greys it rather than reloading, so the strip doesn't jump.
+  let stripShown = { key: "", trackId: null, times: [], removed: new Set() };
+  let cutQueue = Promise.resolve();
+
+  function stripKey(track) {
+    return `${track.id}:${track.samples.length}`;
+  }
+
   function showStrip(trackId) {
-    // The strip, plus a × over each picture to cut that moment's person out of the stretch.
     const track = trackById(trackId);
+    if (!track || stripShown.key === stripKey(track)) return;
     const strip = document.getElementById("playerStrip"), remove = document.getElementById("stripRemove");
     const wait = document.getElementById("stripWait");
+    const picks = stripPicks(track.samples.length);
+    stripShown = { key: stripKey(track), trackId, times: picks.map((index) => track.samples[index].t), removed: new Set() };
     // The × buttons sit over the pictures, so they show only once the pictures have loaded.
     remove.hidden = true;
     wait.hidden = false;
@@ -2418,47 +2358,74 @@
       setTimeout(() => { strip.src = `${source}&retry=1`; }, STRIP_RETRY_MS);
     };
     strip.src = source;
-    const picks = stripPicks(track.samples.length);
-    document.getElementById("stripRemove").replaceChildren(...picks.map((_, tile) => {
+    remove.replaceChildren(...picks.map((_, tile) => {
       const button = document.createElement("button");
       button.textContent = "×";
-      button.title = "Not this person: cut this part out of the stretch, as someone else";
-      button.addEventListener("click", (event) => { event.stopPropagation(); cutStripMoment(trackId, tile); });
+      button.title = "Not this person: take this part out of the stretch";
+      button.addEventListener("click", (event) => { event.stopPropagation(); removeStripPicture(tile); });
       const cell = document.createElement("span");
-      cell.style.cssText = "flex: 1; display: flex; justify-content: center;";
+      cell.className = "stripTile";
       cell.append(button);
       return cell;
     }));
   }
 
-  async function cutStripMoment(trackId, tile) {
-    // Ask the server where the removed picture's person starts and ends, then split there.
-    const track = trackById(trackId);
-    const picks = stripPicks(track.samples.length);
-    if (picks.length < 2) { showSnackbar("Too short to cut: use Multiple people or Not a person"); return; }
-    const query = new URLSearchParams({ track: trackId, drop: picks[tile] });
-    if (tile > 0) query.set("before", picks[tile - 1]);
-    if (tile < picks.length - 1) query.set("after", picks[tile + 1]);
-    // The server measures how long the other person is in view, so just their part is taken out.
+  function greyStripPicture(tile) {
+    stripShown.removed.add(tile);
+    document.getElementById("stripRemove").children[tile]?.classList.add("removed");
+  }
+
+  function removeStripPicture(tile) {
+    // Grey the picture at once; the server then finds how long that other person is in view, one × at a time.
+    const shown = stripShown;
+    const kept = shown.times.filter((_, index) => !shown.removed.has(index));
+    if (kept.length < 2) { showSnackbar("That's the last picture: use Multiple people or Not a person"); return; }
+    greyStripPicture(tile);
+    cutQueue = cutQueue.then(() => cutStripPicture(shown, tile)).catch(() => {
+      shown.removed.delete(tile);
+      document.getElementById("stripRemove").children[tile]?.classList.remove("removed");
+      showSnackbar("Couldn't remove that picture");
+    });
+  }
+
+  async function cutStripPicture(shown, tile) {
+    const track = trackById(shown.trackId);
+    const indexAt = (time) => track.samples.findIndex((sample) => sample.t === time);
+    const drop = indexAt(shown.times[tile]);
+    if (drop < 0) return;  // already taken out with an earlier picture's part
+    const neighbour = (step) => {
+      for (let other = tile + step; other >= 0 && other < shown.times.length; other += step) {
+        const index = shown.removed.has(other) ? -1 : indexAt(shown.times[other]);
+        if (index >= 0) return index;
+      }
+      return null;
+    };
+    const query = new URLSearchParams({ track: shown.trackId, drop });
+    const before = neighbour(-1), after = neighbour(1);
+    if (before !== null) query.set("before", before);
+    if (after !== null) query.set("after", after);
     const response = await fetch(`/api/cut?${query}`);
-    if (!response.ok) { showSnackbar("Couldn't remove that picture"); return; }
+    if (!response.ok) throw new Error(`cut refused: ${response.status}`);
     const { start, end } = await response.json();
-    roster.removed.push({ track: trackId, start, end });
+    roster.removed.push({ track: shown.trackId, start, end });
     rebuildTracks();
-    saveRoster();
-    selectTrack(trackId);
-    showSnackbar("Picture removed. Undo naming puts it back.");
+    // Any other picture inside the removed part went with it.
+    shown.times.forEach((time, index) => {
+      if (inRemoval(time, { start, end })) greyStripPicture(index);
+    });
+    if (stripShown === shown) stripShown.key = stripKey(trackById(shown.trackId));
+    await saveRoster();
   }
 
   function seekToStripMoment(event) {
     // Clicking a picture in the strip goes to that moment, keeping the stretch selected, ready to split.
     const track = selectedTrack();
     if (!track) return;
-    const picks = stripPicks(track.samples.length);
+    const times = stripShown.times;
     const strip = event.currentTarget;
-    const tile = Math.min(picks.length - 1, Math.floor(event.offsetX / (strip.clientWidth / picks.length)));
+    const tile = Math.min(times.length - 1, Math.floor(event.offsetX / (strip.clientWidth / times.length)));
     const keep = track.id;
-    video.currentTime = track.samples[picks[tile]].t;
+    video.currentTime = times[tile];
     video.addEventListener("seeked", () => selectTrack(keep), { once: true });
   }
 

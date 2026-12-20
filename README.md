@@ -118,12 +118,11 @@ guesses and don't count as ground truth (`player_boxes.json` marks each box `ver
 that stretch yourself. A stretch you split gets its own appearance, so neither half inherits the other person. When a court is fitted, people who spend most of their stretch off it (scorekeepers and people waiting
 by the sidelines) are drawn faintly and left out of guesses, Next unnamed and the rally count; servers behind
 the end lines still count. Guesses are limited to people on or near the fitted court when there is one, and
-never put one name on two people at the same time. A close-up of the person shows beside the name box, with their body outlined (torchvision's Mask R-CNN,
-BSD-3 code and COCO weights, downloaded once, about 170 MB, the first time an outline is needed; when paused,
-and falling back to the box when no body matches it). The person meant has a yellow dot at their feet, both on the video and in the close-up, which dims everything
-outside their box; a strip beside it shows the same box at six moments of the stretch, for when they
-stand in front of or behind someone. If one picture in the strip shows someone else (the tracker swapped who it
-follows for a while), press the **×** on that picture: the editor finds where that person's part starts and
+never put one name on two people at the same time. The person meant has a yellow dot at their feet on the video. Above the name box, a strip shows them at six
+moments of the stretch with their body outlined in green (torchvision's Mask R-CNN, BSD-3 code and COCO
+weights, downloaded once, about 170 MB; the box is drawn instead when no body matches it), for when they stand
+in front of or behind someone. If one picture in the strip shows someone else (the tracker swapped who it
+follows for a while), press the **×** on that picture: it greys out at once, and the editor finds where that person's part starts and
 ends by appearance and removes just that part, so the rest stays one stretch (with its name, if it has one).
 People seen only after play stops (the last fast ball, plus a moment for it to land), when everyone huddles
 and high-fives, are drawn faintly and not offered for naming either. You can also click a

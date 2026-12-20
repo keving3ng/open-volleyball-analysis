@@ -117,7 +117,11 @@
   .unknownCard strong { min-width: 36px; font-size: 20px; text-align: center; }
   .unknownCard .cardFields { display: flex; flex-direction: column; gap: 6px; }
   .unknownCard input { width: 240px; font-size: 14px; padding: 4px 6px; }
-  .unknownCard img { height: 110px; border-radius: 4px; background: #000; }
+  .unknownCard img.featured { height: var(--picture-height); border-radius: 4px; background: #000; }
+  .photoChoices { display: flex; flex-wrap: wrap; gap: 4px; max-width: 560px; }
+  .photoChoices img { height: 80px; border-radius: 3px; background: #000; cursor: pointer; border: 2px solid transparent; }
+  .photoChoices img:hover { border-color: #9aa0a6; }
+  .photoChoices img.chosen { border-color: #ffdc3c; }
   #exportDialog::backdrop, #guessDialog::backdrop { background: rgba(0,0,0,0.6); }
   #guessDialog { background: #1d2024; color: #e8e8e8; border: 1px solid #3a3d42; border-radius: 10px; padding: 18px 22px; width: min(980px, 96vw); }
   #guessDialog h3 { margin: 0 0 8px; font-size: 16px; }
@@ -371,7 +375,7 @@
 </div>
 <dialog id="unknownDialog">
   <h3>Player list</h3>
-  <p class="rosterHint">Everyone named in this video, letters first, each at six moments of their longest stretch. Drag a card
+  <p class="rosterHint">Everyone named in this video, letters first, with their photo. Click another of their pictures to make it their photo. Drag a card
     onto another if they're the same person. Change a name and press Enter to rename them (a name someone else already
     has joins them together). Give a letter a nickname, like "purple shorts", to tell them apart while labelling.</p>
   <div class="mergeRow">Merge <select id="mergeFrom" title="Player to merge"></select> into
@@ -1979,11 +1983,8 @@
     // selected person as them.
     const button = document.createElement("button");
     button.className = "choice";
-    const reference = longestTrackOf(player);
-    if (reference) {
-      button.append(Object.assign(document.createElement("img"),
-        { src: `/api/stretch?track=${reference.id}&moments=1&n=${reference.samples.length}`, alt: "" }));
-    }
+    const photo = photoUrl(player);
+    if (photo) button.append(Object.assign(document.createElement("img"), { src: photo, alt: "" }));
     button.append(Object.assign(document.createElement("span"), { textContent: displayName(player) }));
     if (score !== null) {
       button.title = `${player.name}: looks ${Math.round(score * 100)}% alike`;
@@ -2263,7 +2264,28 @@
 
 
 
+  const MAX_PHOTO_CHOICES = 10;
   const PLACEHOLDER = /^[A-Z]{1,2}$/;  // the letters Unnamed gives; must match PLACEHOLDER_NAME in roster.py
+
+  function photoUrl(player) {
+    // Their chosen picture (a stretch and a moment in it), else the middle of their longest stretch.
+    const track = photoTrackOf(player);
+    if (!track) return null;
+    const moment = player.photo_time != null && track.id === player.photo_track ? `&at=${player.photo_time}` : "";
+    return `/api/stretch?track=${track.id}&moments=1&n=${track.samples.length}${moment}`;
+  }
+
+  function photoTrackOf(player) {
+    // The stretch chosen as their photo in the player list, else their longest.
+    const chosen = player.photo_track != null ? trackById(player.photo_track) : null;
+    if (chosen && ownerByTrack.get(chosen.id) === player) return chosen;
+    return longestTrackOf(player);
+  }
+
+  function ownedTracksOf(player) {
+    return shownTracks.filter((track) => ownerByTrack.get(track.id) === player)
+      .sort((first, second) => second.samples.length - first.samples.length);
+  }
 
   function longestTrackOf(player) {
     const owned = shownTracks.filter((track) => ownerByTrack.get(track.id) === player);
@@ -2292,10 +2314,12 @@
     const card = document.createElement("div");
     card.className = "unknownCard";
     card.draggable = true;
-    const track = longestTrackOf(player);
+    const track = photoTrackOf(player);
     const label = document.createElement("strong");
     label.textContent = displayName(player);
-    const strip = Object.assign(document.createElement("img"), { src: `/api/stretch?track=${track.id}&n=${track.samples.length}`, alt: "" });
+    const strip = Object.assign(document.createElement("img"),
+      { className: "featured", src: photoUrl(player), alt: "",
+        title: "Their photo, used on guesses. Pick another from the pictures beside it" });
     const fields = document.createElement("div");
     fields.className = "cardFields";
     const isLetter = PLACEHOLDER.test(player.name);
@@ -2312,7 +2336,7 @@
       fields.append(nickname);
     }
     for (const input of fields.querySelectorAll("input")) input.addEventListener("keydown", (event) => event.stopPropagation());
-    card.append(label, strip, fields);
+    card.append(label, strip, fields, photoChoices(player));
     card.addEventListener("dragstart", (event) => event.dataTransfer.setData("text/plain", player.id));
     card.addEventListener("dragover", (event) => { event.preventDefault(); card.classList.add("dropTarget"); });
     card.addEventListener("dragleave", () => card.classList.remove("dropTarget"));
@@ -2322,6 +2346,30 @@
       if (from && from !== player) mergeInto(from, player);
     });
     return card;
+  }
+
+  function photoChoices(player) {
+    // Pictures spread over their stretches (several moments of each): clicking one makes it their photo.
+    const owned = ownedTracksOf(player);
+    const perTrack = Math.max(1, Math.ceil(MAX_PHOTO_CHOICES / Math.max(1, owned.length)));
+    const moments = owned.flatMap((track) => stripPicks(track.samples.length).filter((_, index, picks) =>
+      index % Math.max(1, Math.ceil(picks.length / perTrack)) === 0).map((pick) => [track, track.samples[pick].t]));
+    const featured = photoUrl(player);
+    const holder = document.createElement("div");
+    holder.className = "photoChoices";
+    holder.replaceChildren(...moments.slice(0, MAX_PHOTO_CHOICES).map(([track, time]) => {
+      const src = `/api/stretch?track=${track.id}&moments=1&n=${track.samples.length}&at=${time}`;
+      const picture = Object.assign(document.createElement("img"), { src, alt: "", loading: "lazy", title: "Use this as their photo" });
+      picture.classList.toggle("chosen", src === featured);
+      picture.addEventListener("click", () => {
+        player.photo_track = track.id;
+        player.photo_time = time;
+        saveRoster();
+        drawUnknownCards();
+      });
+      return picture;
+    }));
+    return holder;
   }
 
   function displayName(player) {

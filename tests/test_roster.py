@@ -181,3 +181,10 @@ def test_a_player_keeps_a_nickname() -> None:
     assert roster is not None
     assert roster.players[0].nickname == "purple shorts"
     assert roster_from({"players": [{"id": "p1", "name": "A", "nickname": 5}]}) is None
+
+
+def test_a_player_keeps_a_chosen_photo() -> None:
+    roster = roster_from({"players": [{"id": "p1", "name": "A", "photo_track": 42, "photo_time": 12.5}]})
+    assert roster is not None
+    assert (roster.players[0].photo_track, roster.players[0].photo_time) == (42, 12.5)
+    assert roster_from({"players": [{"id": "p1", "name": "A", "photo_track": "42"}]}) is None

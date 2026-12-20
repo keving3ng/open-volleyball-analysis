@@ -139,7 +139,8 @@ If you don't know someone, press **Unnamed** (or Enter on an empty box): they ge
 The guesses include letters, so the same stranger in a later rally is usually offered as `A?`. At the end,
 **Edit player list** shows everyone named in the video side by side, letters first: drag a card onto another if
 they're the same person (or pick two in its Merge boxes), change a name to rename them, or give a letter a nickname ("purple shorts") that shows
-beside it everywhere while you label. **Undo naming** steps back through naming changes, and **Clear all names**
+beside it everywhere while you label. Each card also shows pictures from across that person's stretches: click one to
+make it their photo, the picture used on their guesses. **Undo naming** steps back through naming changes, and **Clear all names**
 removes every name, skip and split in the video to start again (Undo naming brings them back until you reload).
 You can also click any box, or press a player's number (1-9) or click their name instead of
 typing. Each name covers one *stretch*: the same person followed until they were lost from view.

@@ -51,16 +51,24 @@ def _tile(frame: np.ndarray, box: list[float], body: list[tuple[int, int]] | Non
     return tile
 
 
+def _picks(samples: list[dict], moments: int, at: float | None) -> list[int]:
+    if at is None:
+        return spread_picks(len(samples), moments)
+    return [min(range(len(samples)), key=lambda index: abs(float(samples[index]["t"]) - at))]
+
+
 def stretch_strip(video: Path, tracks_path: Path, roster: Roster, track_id: int,
-                  moments: int = STRIP_MOMENTS, outline_for: OutlineFor | None = None) -> bytes | None:
-    """JPEG bytes of the strip, or None when the track is unknown or no frame could be read."""
+                  moments: int = STRIP_MOMENTS, outline_for: OutlineFor | None = None,
+                  at: float | None = None) -> bytes | None:
+    """JPEG bytes of the strip, or None when the track is unknown or no frame could be read. With `at`, just one
+    picture: the stretch's sample nearest that time."""
     tracks = stretches_of(json.loads(tracks_path.read_text())["tracks"], roster)
     track = next((track for track in tracks if int(track["id"]) == track_id), None)
     if track is None:
         return None
     samples = track["samples"]
     tiles = []
-    for index in spread_picks(len(samples), moments):
+    for index in _picks(samples, moments, at):
         time, box = float(samples[index]["t"]), samples[index]["box"]
         frame = frame_at(video, time)
         if frame is None:

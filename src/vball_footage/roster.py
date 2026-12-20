@@ -46,6 +46,10 @@ class Player:
     tracks: list[int] = field(default_factory=list)
     # A reminder for someone without a real name yet ("purple shorts"); shown beside their letter.
     nickname: str = ""
+    # The picture that stands for them on guesses and cards: a stretch and a moment in it, chosen in the player
+    # list. None means the middle of their longest stretch.
+    photo_track: int | None = None
+    photo_time: float | None = None
 
 
 @dataclass(frozen=True)
@@ -104,11 +108,13 @@ def _player_from(item: object) -> Player | None:
         return None
     player_id, name = _text(item.get("id"), MAX_ID_LENGTH), _text(item.get("name"), MAX_NAME_LENGTH)
     groups, tracks = _int_list(item.get("groups", [])), _int_list(item.get("tracks", []))
-    nickname = item.get("nickname", "")
+    nickname, photo_track = item.get("nickname", ""), item.get("photo_track")
     bad_nickname = not isinstance(nickname, str) or len(nickname) > MAX_NAME_LENGTH
-    if player_id is None or name is None or groups is None or tracks is None or bad_nickname:
+    photo_time = _time_or_none(item.get("photo_time"))
+    bad_photo = (photo_track is not None and not _is_int(photo_track)) or photo_time is False
+    if player_id is None or name is None or groups is None or tracks is None or bad_nickname or bad_photo:
         return None
-    return Player(player_id, name, groups, tracks, nickname.strip())
+    return Player(player_id, name, groups, tracks, nickname.strip(), photo_track, photo_time)
 
 
 def _split_from(item: object) -> Split | None:

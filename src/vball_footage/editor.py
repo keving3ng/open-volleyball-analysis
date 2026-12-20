@@ -230,7 +230,7 @@ def make_handler(session: EditorSession, port: int) -> type[BaseHTTPRequestHandl
                 self._send_cut(files, parse_qs(urlsplit(self.path).query))
             elif self.path.startswith("/api/stretch"):
                 query = parse_qs(urlsplit(self.path).query)
-                self._send_stretch(files, query.get("track", [""])[0], query.get("moments", [""])[0])
+                self._send_stretch(files, query)
             elif self.path.startswith("/api/suggestions"):
                 self._send_suggestions(files, parse_qs(urlsplit(self.path).query))
             elif self.path.startswith("/api/court/lines"):
@@ -434,14 +434,19 @@ def make_handler(session: EditorSession, port: int) -> type[BaseHTTPRequestHandl
                 return
             self._send_bytes(json.dumps({"start": start, "end": end}).encode(), "application/json")
 
-        def _send_stretch(self, files: EditorFiles, track_text: str, moments_text: str) -> None:
+        def _send_stretch(self, files: EditorFiles, query: dict[str, list[str]]) -> None:
+            track_text, moments_text = query.get("track", [""])[0], query.get("moments", [""])[0]
+            try:
+                at = float(query["at"][0]) if "at" in query else None
+            except ValueError:
+                at = None
             if not track_text.lstrip("-").isdigit():
                 self.send_error(400, "track must be a whole number")
                 return
             moments = int(moments_text) if moments_text.isdigit() else STRIP_MOMENTS
             review = files.spans_json.parent
             strip = stretch_strip(files.proxy, review / TRACKS_FILE_NAME, read_roster(review / ROSTER_FILE_NAME),
-                                  int(track_text), max(1, min(moments, STRIP_MOMENTS)), OUTLINER.outline)
+                                  int(track_text), max(1, min(moments, STRIP_MOMENTS)), OUTLINER.outline, at)
             if strip is None:
                 self.send_error(404, "No such stretch")
                 return

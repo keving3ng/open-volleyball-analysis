@@ -221,7 +221,6 @@
       <span id="playerChoices" class="playerChoices" title="Who they look most like, best first"></span>
     </div>
     <div class="panelLine">
-      <button id="mixedPeople" title="This box follows more than one person: set it aside without a name (or go to each change in the strip and Split box here to name the parts)">Multiple people</button>
       <button id="notPlayer" title="A real person who isn't playing (scorekeeper, someone waiting, a spectator): set them aside unnamed">Not a player</button>
       <button id="notPerson" title="Nobody is in this box (a post, a bag, a shadow): set it aside, and keep it as a detector mistake">Not a person</button>
     </div>
@@ -2688,7 +2687,7 @@
     // Grey the picture at once; the server then finds how long that other person is in view, one × at a time.
     const shown = stripShown;
     const kept = shown.times.filter((_, index) => !shown.removed.has(index));
-    if (kept.length < 2) { showSnackbar("That's the last picture: use Multiple people or Not a person"); return; }
+    if (kept.length < 2) { showSnackbar("That's the last picture: name it, or use Not a player or Not a person"); return; }
     greyStripPicture(tile);
     cutQueue = cutQueue.then(() => cutStripPicture(shown, tile)).catch(() => {
       shown.removed.delete(tile);
@@ -2829,8 +2828,6 @@
   document.getElementById("someoneClose").addEventListener("click", () => document.getElementById("someoneDialog").close());
   document.getElementById("someoneFilter").addEventListener("input", drawSomeoneCards);
   document.getElementById("someoneFilter").addEventListener("keydown", (event) => event.stopPropagation());
-  document.getElementById("mixedPeople").addEventListener("click",
-    () => setSelectedAside("mixed", "Set aside as several people."));
   document.getElementById("notPlayer").addEventListener("click", () => setSelectedAside("not_player", "Set aside as not playing."));
   document.getElementById("notPerson").addEventListener("click", () => setSelectedAside("not_person", "Set aside as nobody."));
   document.getElementById("undoNames").addEventListener("click", undoAnything);

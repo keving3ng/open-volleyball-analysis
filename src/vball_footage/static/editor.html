@@ -1966,8 +1966,9 @@
   function guessFor(trackId) {
     // One guess, shown on the box and prefilled in the name box: the jointly decided name, else the likeliest.
     const assigned = playerById(suggestions.assign[trackId]);
-    if (assigned) return assigned.name;
-    return (suggestions.choices[trackId] || [])[0]?.name || "";
+    // Shown with any nickname ("B (setter)"); naming with that text names B.
+    const player = assigned || playerById((suggestions.choices[trackId] || [])[0]?.player_id);
+    return player ? displayName(player) : "";
   }
 
   function playerById(id) {
@@ -2000,7 +2001,7 @@
     const prefilled = nameInput.value;
     const buttons = choices.map((choice, index) => {
       const button = choiceButton(playerById(choice.player_id), choice.score);
-      button.classList.toggle("prefilled", choice.name === prefilled);
+      button.classList.toggle("prefilled", displayName(playerById(choice.player_id)) === prefilled);
       button.prepend(Object.assign(document.createElement("span"), { className: "choiceKey", textContent: String(index + 1) }));
       return button;
     });

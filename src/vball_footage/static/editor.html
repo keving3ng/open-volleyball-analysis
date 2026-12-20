@@ -33,7 +33,9 @@
   .playerStrip { cursor: pointer; height: var(--picture-height); border-radius: 4px; background: #000; }
   .playerStrip[src=""] { display: none; }
   .stripBox { position: relative; display: inline-block; min-width: 96px; min-height: var(--picture-height); }
-  .stripBox .stripWait { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: #9aa0a6; font-size: 13px; }
+  .stripBox .stripWait { display: flex; gap: 2px; align-items: center; height: var(--picture-height); color: #9aa0a6; font-size: 13px; }
+  .stripPlaceholder { width: calc(var(--picture-height) * 0.6); height: 100%; background: #2a2d31; border-radius: 3px; }
+  .playerStrip[hidden] { display: none; }
   .stripRemove[hidden], .stripWait[hidden] { display: none; }
   .stripRemove { position: absolute; inset: 0; display: flex; pointer-events: none; }
   .stripRemove button { pointer-events: auto; margin: 4px auto 0 auto; padding: 0 7px; font-size: 16px; line-height: 22px;
@@ -2607,10 +2609,14 @@
     stripShown = { key: stripKey(track), trackId, times: picks.map((index) => track.samples[index].t), removed: new Set() };
     showStripCount();
     // The × buttons sit over the pictures, so they show only once the pictures have loaded.
+    // The last person's pictures are hidden at once and grey placeholders stand in, so nothing on screen
+    // belongs to the wrong person while the new pictures load.
     remove.hidden = true;
+    strip.hidden = true;
     wait.hidden = false;
-    wait.textContent = "Loading pictures…";
-    strip.onload = () => { remove.hidden = false; wait.hidden = true; };
+    wait.replaceChildren(...picks.map(() => Object.assign(document.createElement("span"), { className: "stripPlaceholder" })));
+    wait.title = "Loading pictures…";
+    strip.onload = () => { strip.hidden = false; remove.hidden = false; wait.hidden = true; };
     const source = `/api/stretch?track=${trackId}&n=${track.samples.length}`;
     let retried = false;
     strip.onerror = () => {

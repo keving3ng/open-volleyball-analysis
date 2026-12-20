@@ -25,14 +25,6 @@ def test_choices_rank_the_most_alike_player_first() -> None:
     assert [choice.name for choice in suggester.choices(3)] == ["Sam", "Ali"]
 
 
-def test_players_who_look_nothing_alike_are_not_guessed() -> None:
-    tracks = [_track(1, 0, 5), _track(2, 0, 5), _track(3, 10, 15)]
-    roster = Roster([Player("p1", "Sam", tracks=[1]), Player("p2", "Ali", tracks=[2])], [])
-    suggester = Suggester(tracks, roster, {1: RED, 2: UNLIKE, 3: REDDISH})
-    assert [choice.name for choice in suggester.choices(3)] == ["Sam"]
-    assert [choice.name for choice in suggester.ranked(3)] == ["Sam", "Ali"]
-
-
 def test_a_player_already_on_court_at_that_time_is_not_suggested() -> None:
     tracks = [_track(1, 0, 5), _track(2, 0, 5), _track(3, 10, 15), _track(4, 12, 20)]
     roster = Roster([Player("p1", "Sam", tracks=[1, 4]), Player("p2", "Ali", tracks=[2])], [])

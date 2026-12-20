@@ -166,6 +166,7 @@
     <button id="nameButton">Name</button>
     <button id="skipPerson" title="Someone you don't know and haven't named yet: give them a new letter (A, B, C...). If they've had a letter before, pick it from the guesses instead. Sort letters out at the end with Group unknown people">Unnamed</button>
     <button id="mixedPeople" title="This box follows more than one person: set it aside without a name (or go to each change in the strip and Split box here to name the parts)">Multiple people</button>
+    <button id="notPlayer" title="A real person who isn't playing (scorekeeper, someone waiting, a spectator): set them aside unnamed">Not a player</button>
     <button id="notPerson" title="Nobody is in this box (a post, a bag, a shadow): set it aside, and keep it as a detector mistake">Not a person</button>
     <span id="playerChoices" class="playerChoices" title="Who they look most like, best first"></span>
     <span class="rosterHint">Enter names this stretch, Shift+Enter the whole shirt group, Enter on an empty box names them A, B, C..., Esc cancels</span>
@@ -1711,7 +1712,7 @@
   const LETTERS = 26;
   const CHAR_A = 65;
   let playerTracks = null;
-  let roster = { players: [], splits: [], not_named: [], skipped: [], accepted: [], mixed: [], not_person: [] };
+  let roster = { players: [], splits: [], not_named: [], skipped: [], accepted: [], mixed: [], not_person: [], not_player: [] };
   let suggestions = { ready: false, choices: {}, assign: {} };
   let offCourtIds = new Set();
   let suggestionsSpan = null;
@@ -1803,6 +1804,7 @@
       const isSelected = track.id === selectedTrackId;
       const mixed = roster.mixed.includes(track.id);
       const empty = roster.not_person.includes(track.id);
+      const watching = roster.not_player.includes(track.id);
       const skipped = setAside(track.id);
       if (isSelected) drawZoom(box);
       let colour = owner ? "#3ecf8e" : "#ffb020";
@@ -1830,6 +1832,7 @@
       if (mixed) text = "several";
       if (sideline) text = "";
       if (empty) text = "nobody";
+      if (watching) text = "not playing";
       if (guess) text = `${guess}?`;
       if (owner) text = `${number <= MAX_PLAYER_KEYS ? number + " " : ""}${owner.name}`;
       label.textContent = text;
@@ -2024,7 +2027,7 @@
 
   function clearNames() {
     if (!confirm("Remove every name, skip and split in this video? Undo naming can bring them back until you reload.")) return;
-    roster = { players: [], splits: [], not_named: [], skipped: [], accepted: [], mixed: [], not_person: [] };
+    roster = { players: [], splits: [], not_named: [], skipped: [], accepted: [], mixed: [], not_person: [], not_player: [] };
     clearSelection();
     if (playerTracks) rebuildTracks();  // splits may have changed
     saveRoster();
@@ -2061,6 +2064,7 @@
     roster.skipped = roster.skipped.filter((id) => id !== track.id);
     roster.mixed = roster.mixed.filter((id) => id !== track.id);
     roster.not_person = roster.not_person.filter((id) => id !== track.id);
+    roster.not_player = roster.not_player.filter((id) => id !== track.id);
     roster.not_named = roster.not_named.filter((id) => id !== track.id);
     player.tracks.push(track.id);
   }
@@ -2108,7 +2112,7 @@
 
   function setAside(trackId) {
     // Looked at and left unnamed on purpose: skipped, or following several people.
-    return [roster.skipped, roster.mixed, roster.not_person].some((list) => list.includes(trackId));
+    return [roster.skipped, roster.mixed, roster.not_person, roster.not_player].some((list) => list.includes(trackId));
   }
 
   function setSelectedAside(listName, message) {
@@ -2117,7 +2121,7 @@
     const track = selectedTrack();
     if (!track) { showSnackbar("Click a box first"); return; }
     unnameTrack(track);
-    for (const name of ["skipped", "mixed", "not_person"]) roster[name] = roster[name].filter((id) => id !== track.id);
+    for (const name of ["skipped", "mixed", "not_person", "not_player"]) roster[name] = roster[name].filter((id) => id !== track.id);
     roster[listName].push(track.id);
     saveRoster();
     showSnackbar(`${message} Undo naming brings it back.`);
@@ -2378,6 +2382,7 @@
       roster.accepted = roster.accepted || [];
       roster.mixed = roster.mixed || [];
       roster.not_person = roster.not_person || [];
+      roster.not_player = roster.not_player || [];
       savedRoster = JSON.stringify(roster);
       const known = await fetch("/api/known_names");
       knownNames = known.ok ? (await known.json()).names : [];
@@ -2407,6 +2412,7 @@
   document.getElementById("unknownDone").addEventListener("click", () => document.getElementById("unknownDialog").close());
   document.getElementById("mixedPeople").addEventListener("click",
     () => setSelectedAside("mixed", "Set aside as several people."));
+  document.getElementById("notPlayer").addEventListener("click", () => setSelectedAside("not_player", "Set aside as not playing."));
   document.getElementById("notPerson").addEventListener("click", () => setSelectedAside("not_person", "Set aside as nobody."));
   document.getElementById("undoNames").addEventListener("click", undoNaming);
   document.getElementById("playerStrip").addEventListener("click", seekToStripMoment);

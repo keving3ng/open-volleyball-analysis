@@ -124,7 +124,8 @@ follows for a while), press the **×** on that picture: the editor finds where t
 ends by appearance and cuts it off as an unnamed stretch, and the name stays with the rest. You can also click a
 picture to go there and press **Split box here**; the later part stays selected, so you can split again at the
 next change. Or press **Multiple people** to set the whole box aside unnamed (shown red); it is never guessed,
-and it is kept as a record of where the tracker swapped people. **Not a person** does the same for a box with
+and it is kept as a record of where the tracker swapped people. **Not a player** does the same for a real person who isn't playing (a scorekeeper, someone waiting) that the
+court check let through. **Not a person** does the same for a box with
 nobody in it (a post, a bag, a shadow), and keeps it as a detector mistake.
 
 If you don't know someone, press **Unnamed** (or Enter on an empty box): they get a letter, A, B, C and so on.

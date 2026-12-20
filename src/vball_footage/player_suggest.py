@@ -5,6 +5,7 @@ between it and any track already named for that player. A player who is already 
 overlaps in time is left out: nobody is in two places at once.
 """
 
+from collections import Counter
 from dataclasses import dataclass
 
 import numpy as np
@@ -26,7 +27,7 @@ MOSTLY = 0.5  # a player stands inside on at least this share of their stretch (
 class Choice:
     player_id: str
     name: str
-    score: float
+    score: float | None  # None: no appearance to compare with, offered only to fill the guesses
 
 
 @dataclass(frozen=True)
@@ -113,8 +114,15 @@ class Suggester:
         return [Choice(owner, self._names[owner], round(score, 3)) for owner, score in ranked]
 
     def choices(self, track_id: int) -> list[Choice]:
-        """The guesses shown: the most alike players, however alike they are."""
-        return self.ranked(track_id)[:MAX_CHOICES]
+        """The guesses shown: the most alike players, however alike they are, then, to fill all the cards, the
+        other players free at that time who can't be compared yet, the most seen first (sometimes it's them)."""
+        ranked = self.ranked(track_id)[:MAX_CHOICES]
+        offered = {choice.player_id for choice in ranked}
+        busy = self._busy(self._spans[track_id]) if track_id in self._spans else set()
+        seen = Counter(self._owner.values())
+        others = sorted((owner for owner in self._names if owner not in offered and owner not in busy),
+                        key=lambda owner: -seen[owner])
+        return ranked + [Choice(owner, self._names[owner], None) for owner in others[:MAX_CHOICES - len(ranked)]]
 
     def unnamed_between(self, start: float, end: float) -> list[int]:
         window = TrackSpan(-1, start, end)

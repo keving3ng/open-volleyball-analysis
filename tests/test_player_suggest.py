@@ -39,10 +39,12 @@ def test_assign_never_gives_one_player_two_people_at_once() -> None:
     assert suggester.assign(9, 16) == {4: "p1", 3: "p2"}
 
 
-def test_a_track_without_a_vector_gets_no_choices() -> None:
+def test_a_track_without_a_vector_gets_only_unscored_choices() -> None:
     tracks = [_track(1, 0, 5), _track(3, 10, 15)]
     roster = Roster([Player("p1", "Sam", tracks=[1])], [])
-    assert Suggester(tracks, roster, {1: RED}).choices(3) == []
+    suggester = Suggester(tracks, roster, {1: RED})
+    assert suggester.ranked(3) == []
+    assert [(choice.name, choice.score) for choice in suggester.choices(3)] == [("Sam", None)]
 
 
 def test_only_people_standing_on_the_court_count_as_players() -> None:
@@ -75,7 +77,7 @@ def test_people_skipped_on_purpose_are_not_guessed() -> None:
 def test_names_accepted_in_bulk_do_not_teach_the_guesses() -> None:
     tracks = [_track(1, 0, 5), _track(2, 0, 5), _track(3, 10, 15)]
     roster = Roster([Player("p1", "Sam", tracks=[1]), Player("p2", "Ali", tracks=[2])], [], accepted=[1])
-    assert [choice.name for choice in Suggester(tracks, roster, {1: RED, 2: BLUE, 3: REDDISH}).choices(3)] == ["Ali"]
+    assert [choice.name for choice in Suggester(tracks, roster, {1: RED, 2: BLUE, 3: REDDISH}).ranked(3)] == ["Ali"]
 
 
 def test_the_owner_of_a_part_taken_out_with_x_is_still_guessed_for_the_rest() -> None:
@@ -85,3 +87,14 @@ def test_the_owner_of_a_part_taken_out_with_x_is_still_guessed_for_the_rest() ->
     roster = Roster([Player("p1", "Sam", tracks=[1, 900])], [], removed=[Removal(3, 11.0, 13.0, new_track=900)])
     suggester = Suggester(tracks, roster, {1: RED, 3: REDDISH, 900: RED})
     assert [choice.name for choice in suggester.choices(3)] == ["Sam"]
+
+
+def test_guesses_are_filled_with_free_players_who_cannot_be_compared_yet() -> None:
+    # Sam has a checked stretch to compare with; Kat has a name but no appearance; Lee is on court at the same
+    # time as track 2, so can't be them.
+    tracks = [_track(1, 0, 5), _track(2, 10, 15), _track(3, 20, 25), _track(4, 10, 15)]
+    roster = Roster([Player("p1", "Sam", tracks=[1]), Player("p2", "Kat", tracks=[3]), Player("p3", "Lee", tracks=[4])],
+                    [], accepted=[])
+    suggester = Suggester(tracks, roster, {1: RED, 2: REDDISH})
+    names = [(choice.name, choice.score is None) for choice in suggester.choices(2)]
+    assert names == [("Sam", False), ("Kat", True)]

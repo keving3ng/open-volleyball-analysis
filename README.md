@@ -117,7 +117,8 @@ as `Name?` on the box and filled into the name box, so Enter accepts it; the nex
 buttons below, each with a picture of that person from their longest stretch to compare against (the
 prefilled one is outlined). **Someone else?** after the guesses lists every other named player, most alike first, with a filter
 box. **Check guesses by player** shows one player's photo beside everyone left to name whose likeliest
-guess is them, across the whole video: click the ones that aren't them and press Enter to name the rest. Those
+guess is them, across the whole video: press × on the ones that aren't them (Shift+× takes out a run) or Bad
+box where the box misses the person (it comes back later with another of its pictures), then Enter names the rest. Those
 you took out come back under their next guess. Names given this way count as checked, since each was looked at.
 Names accepted in bulk by older versions show with a dashed box and are kept apart from checked names: they
 don't teach later guesses and don't count as ground truth (`player_boxes.json` marks each box `verified` or

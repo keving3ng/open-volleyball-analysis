@@ -148,6 +148,14 @@
   .reviewTile.notThem img { opacity: 0.35; outline: 3px solid #e53935; }
   .reviewTile.notThem::after { content: "✕"; position: absolute; inset: 0; display: flex; align-items: center;
     justify-content: center; font-size: 40px; color: #e53935; pointer-events: none; }
+  .reviewTile.bad img { opacity: 0.35; outline: 3px solid #ffdc3c; }
+  .reviewTile.bad::after { content: "bad box"; position: absolute; inset: 0; display: flex; align-items: center;
+    justify-content: center; color: #ffdc3c; font-size: 13px; pointer-events: none; }
+  .reviewTile button { position: absolute; left: 50%; transform: translateX(-50%); z-index: 1; color: #fff;
+    background: rgba(0,0,0,0.7); border: 1px solid #fff; }
+  .reviewTile .reviewNot { top: 4px; padding: 0 7px; font-size: 16px; line-height: 22px; border-radius: 12px; }
+  .reviewTile .reviewBad { bottom: 4px; font-size: 12px; border-radius: 4px; white-space: nowrap; }
+  .reviewTile.bad .reviewBad { background: #ffdc3c; color: #000; }
   .guessButtons { display: flex; gap: 10px; }
   #exportDialog h3 { margin: 0 0 12px; font-size: 16px; }
   #exportDialog fieldset { border: 0; padding: 0; margin: 0 0 14px; }
@@ -419,8 +427,8 @@
     <div>
       <h3 id="reviewTitle">Check guesses by player</h3>
       <p class="rosterHint">Everyone left to name whose likeliest guess is this player, from the whole video, longest
-        first. Click any that aren't them (they turn red), then press Enter to name the rest. Those you took out come
-        back under their next guess.</p>
+        first. Press × on any that aren't them (Shift+× takes out a run of them), or Bad box where the box misses
+        the person, then press Enter to name the rest. Those you took out come back under their next guess.</p>
     </div>
   </div>
   <div id="reviewTiles" class="reviewTiles"></div>
@@ -2179,26 +2187,58 @@
     reviewTiles = tracks;
     document.getElementById("reviewTitle").textContent = `Is this ${displayName(player)}? (${tracks.length})`;
     document.getElementById("reviewPhoto").src = photoUrl(player) || "";
+    lastReviewX = null;
     document.getElementById("reviewTiles").replaceChildren(...tracks.map(reviewTile));
     document.getElementById("guessCommit").textContent = `Name the rest ${displayName(player)}`;
     document.getElementById("guessCommit").focus();
     writeAddress();
     // The next player's pictures load in the background, so they show at once.
     const after = ordered.find(([otherId]) => otherId !== playerId && !reviewSkipped.has(otherId));
-    if (after) for (const track of after[1]) new Image().src = reviewTileUrl(track);
+    if (after) for (const track of after[1]) new Image().src = reviewTileUrl(track, reviewMoment(track));
   }
 
-  function reviewTileUrl(track) {
-    return `/api/stretch?track=${track.id}&moments=1&n=${track.samples.length}`;
+  function reviewTileUrl(track, time) {
+    return `/api/stretch?track=${track.id}&moments=1&n=${track.samples.length}&at=${time}`;
   }
 
-  function reviewTile(track) {
+  let lastReviewX = null;  // the tile last taken out with ×, for Shift+× runs
+
+  function reviewMoment(track) {
+    // The middle-most moment whose box wasn't marked bad, so a stretch comes back with a usable picture.
+    const middle = Math.floor(track.samples.length / 2);
+    const usable = track.samples.map((sample, index) => [sample, index]).filter(([sample]) => !isBadBox(track.id, sample.t))
+      .sort((first, second) => Math.abs(first[1] - middle) - Math.abs(second[1] - middle));
+    return (usable[0] || [track.samples[middle]])[0].t;
+  }
+
+  function reviewTile(track, index) {
     const tile = document.createElement("div");
     tile.className = "reviewTile";
     tile.dataset.track = track.id;
-    tile.title = "Click if this isn't them";
-    tile.append(Object.assign(document.createElement("img"), { src: reviewTileUrl(track), alt: "" }));
+    const time = reviewMoment(track);
+    tile.dataset.time = time;
+    tile.append(Object.assign(document.createElement("img"), { src: reviewTileUrl(track, time), alt: "" }));
+    const notThem = Object.assign(document.createElement("button"),
+      { className: "reviewNot", textContent: "×", title: "Not them (Shift+× takes out every one from the last ×)" });
+    notThem.addEventListener("click", (event) => {
+      event.stopPropagation();
+      const tiles = [...document.querySelectorAll("#reviewTiles .reviewTile")];
+      if (event.shiftKey && lastReviewX !== null) {
+        const from = Math.min(lastReviewX, index), to = Math.max(lastReviewX, index);
+        for (const other of tiles.slice(from, to + 1)) other.classList.add("notThem");
+      } else {
+        tile.classList.toggle("notThem");
+      }
+      lastReviewX = index;
+    });
+    const bad = Object.assign(document.createElement("button"),
+      { className: "reviewBad", textContent: "Bad box", title: "The box misses the person here: mark it, and leave them for later" });
+    bad.addEventListener("click", (event) => {
+      event.stopPropagation();
+      tile.classList.toggle("bad");
+    });
     tile.addEventListener("click", () => tile.classList.toggle("notThem"));
+    tile.append(notThem, bad);
     return tile;
   }
 
@@ -2210,6 +2250,11 @@
     for (const tile of document.querySelectorAll("#reviewTiles .reviewTile")) {
       const track = trackById(Number(tile.dataset.track));
       if (!track || ownerByTrack.has(track.id)) continue;
+      if (tile.classList.contains("bad")) {
+        // Kept for tuning the detector; the stretch comes back later with another of its pictures.
+        roster.bad_boxes.push({ track: track.id, t: Number(tile.dataset.time) });
+        continue;
+      }
       if (tile.classList.contains("notThem")) { rejectedGuesses.add(`${track.id}:${player.id}`); continue; }
       nameTrack(track, player);
       named += 1;

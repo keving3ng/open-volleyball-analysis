@@ -2655,9 +2655,19 @@
       roster.bad_boxes = marked ? roster.bad_boxes.filter((box) => !(box.track === trackId && box.t === time))
         : [...roster.bad_boxes, { track: trackId, t: time }];
       cell.classList.toggle("bad", !marked);
+      if (!marked && everyPictureBad(trackId)) {
+        // Nothing left that shows one person clearly: set the stretch aside and move on.
+        setSelectedAside("mixed", "Every picture is a bad box, so this one is set aside unnamed.");
+        return;
+      }
       saveRoster();
     });
     return button;
+  }
+
+  function everyPictureBad(trackId) {
+    if (stripShown.trackId !== trackId || selectedTrackId !== trackId) return false;
+    return stripShown.times.every((time, tile) => stripShown.removed.has(tile) || isBadBox(trackId, time));
   }
 
   function greyStripPicture(tile) {

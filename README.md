@@ -138,7 +138,8 @@ nobody in it (a post, a bag, a shadow), and keeps it as a detector mistake.
 
 Under each strip picture, **Bad box** marks a moment where the box missed its person (it sits between
 people or on empty floor). The stretch keeps its name; the mark is saved in roster.json (`bad_boxes`) as a
-label for tuning the detector. Click it again to unmark.
+label for tuning the detector. Click it again to unmark. When every picture left is a bad box (say a one-picture stretch of two people
+overlapping), the stretch is set aside unnamed and the panel moves on.
 
 If you don't know someone, press **Unnamed** (or Enter on an empty box): they get a letter, A, B, C and so on.
 The guesses include letters, so the same stranger in a later rally is usually offered as `A?`. At the end,

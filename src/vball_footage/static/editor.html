@@ -34,6 +34,12 @@
     background: rgba(0,0,0,0.7); color: #fff; border: 1px solid #fff; border-radius: 12px; }
   .playerZoom { background: #000; border: 2px solid #ffffff; border-radius: 4px; }
   .rosterBar #playerName { width: 260px; font-size: 16px; padding: 6px 8px; }
+  .nameBox { position: relative; display: inline-block; }
+  .nameMatches { position: absolute; z-index: 20; left: 0; right: 0; top: 100%; margin: 2px 0 0; padding: 4px 0;
+                 list-style: none; background: #1f2226; border: 1px solid #3a3f45; border-radius: 4px; }
+  .nameMatches[hidden] { display: none; }
+  .nameMatches li { padding: 5px 10px; cursor: pointer; font-size: 15px; }
+  .nameMatches li.active, .nameMatches li:hover { background: #2f5d9e; }
   .rosterBar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 8px 0; padding: 8px 12px; background: #23262b; border-radius: 6px; font-size: 14px; }
   .rosterBar .rosterPlayer { padding: 4px 10px; border-radius: 4px; background: #2b4a3c; border: 1px solid #3ecf8e; color: #e8e8e8; cursor: pointer; margin-right: 4px; }
   .courtLayer { position: absolute; overflow: visible; pointer-events: none; }
@@ -164,7 +170,10 @@
       <div id="stripRemove" class="stripRemove" hidden></div>
       <div id="stripWait" class="stripWait">Loading pictures…</div>
     </div>
-    <input id="playerName" list="playerNames" maxlength="60" autocomplete="off">
+    <div class="nameBox">
+      <input id="playerName" maxlength="60" autocomplete="off">
+      <ul id="nameMatches" class="nameMatches" hidden></ul>
+    </div>
     <datalist id="playerNames"></datalist>
     <button id="nameButton">Name</button>
     <button id="skipPerson" title="Someone you don't know and haven't named yet: give them a new letter (A, B, C...). If they've had a letter before, pick it from the guesses instead. Sort letters out at the end with Group unknown people">Unnamed</button>
@@ -1999,8 +2008,8 @@
       return chip;
     }));
     // This video's names first, then names from other videos, so a returning player is one pick away.
-    const names = [...new Set([...roster.players.map((player) => player.name), ...knownNames])];
-    document.getElementById("playerNames").replaceChildren(...names.map((name) => new Option(name)));
+    // For the name boxes in Group unknown people.
+    document.getElementById("playerNames").replaceChildren(...realNames().map((name) => new Option(name)));
     for (const id of ["mergeFrom", "mergeInto"]) {
       const select = document.getElementById(id);
       select.replaceChildren(...roster.players.map((player) => new Option(player.name, player.id)));
@@ -2217,6 +2226,70 @@
     saveRoster();
     showSnackbar(`${from.name} is now ${into.name}. Undo naming splits them again.`);
     drawUnknownCards();
+  }
+
+  const MAX_NAME_MATCHES = 8;
+  let nameMatchIndex = -1;
+
+  function realNames() {
+    // Names typed in this video, then names from other videos; never the A, B, C... letters.
+    const names = [...new Set([...roster.players.map((player) => player.name), ...knownNames])];
+    return names.filter((name) => !PLACEHOLDER.test(name));
+  }
+
+  function matchingNames(typed) {
+    // Names starting with what's typed first, then names with a word starting with it (a last name).
+    const text = typed.trim().toLowerCase();
+    if (!text) return [];
+    const names = realNames();
+    const starts = names.filter((name) => name.toLowerCase().startsWith(text));
+    const words = names.filter((name) => !starts.includes(name)
+      && name.toLowerCase().split(/\s+/).some((word) => word.startsWith(text)));
+    return [...starts, ...words].slice(0, MAX_NAME_MATCHES);
+  }
+
+  function showNameMatches() {
+    const list = document.getElementById("nameMatches");
+    const names = matchingNames(nameInput.value);
+    const exact = names.length === 1 && names[0].toLowerCase() === nameInput.value.trim().toLowerCase();
+    nameMatchIndex = -1;
+    list.hidden = !names.length || exact;
+    list.replaceChildren(...names.map((name) => {
+      const item = document.createElement("li");
+      item.textContent = name;
+      // mousedown, not click: click comes after the box loses focus and the list hides.
+      item.addEventListener("mousedown", (event) => { event.preventDefault(); useNameMatch(name); });
+      return item;
+    }));
+  }
+
+  function useNameMatch(name) {
+    nameInput.value = name;
+    document.getElementById("nameMatches").hidden = true;
+    nameInput.focus();
+  }
+
+  function pickNameMatch(event) {
+    // Arrow keys move through the matches, Tab takes the highlighted (or first) one. Enter names whatever is in
+    // the box, so a new name that starts like a known one is never swapped for it.
+    const list = document.getElementById("nameMatches");
+    if (list.hidden) return false;
+    const items = [...list.children];
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      event.preventDefault();
+      const step = event.key === "ArrowDown" ? 1 : -1;
+      nameMatchIndex = (nameMatchIndex + step + items.length) % items.length;
+      items.forEach((item, index) => item.classList.toggle("active", index === nameMatchIndex));
+      nameInput.value = items[nameMatchIndex].textContent;
+      return true;
+    }
+    if (event.key === "Tab") {
+      event.preventDefault();
+      useNameMatch(items[Math.max(0, nameMatchIndex)].textContent);
+      return true;
+    }
+    if (event.key === "Escape") { event.preventDefault(); list.hidden = true; return true; }
+    return false;
   }
 
   function skipSelected() {
@@ -2458,8 +2531,11 @@
   }
 
   document.getElementById("playersToggle").addEventListener("click", togglePlayers);
+  nameInput.addEventListener("input", showNameMatches);
+  nameInput.addEventListener("blur", () => { document.getElementById("nameMatches").hidden = true; });
   nameInput.addEventListener("keydown", (event) => {
     event.stopPropagation();
+    if (pickNameMatch(event)) return;
     if (event.key === "Enter") { event.preventDefault(); nameFromInput(event.shiftKey); return; }
     if (event.key === "Escape") { event.preventDefault(); clearSelection(); return; }
     const digit = /^Digit([1-9])$/.exec(event.code);

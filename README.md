@@ -103,7 +103,8 @@ zone, and in or out.
 Process with `--track` to find people in the rallies. Press **Players** (`P`) in the editor to see a box
 around each person: orange with `?` when unnamed, green with a name when named. Press **Next unnamed**
 (`H`): it goes rally by rally, pauses on the unnamed person seen longest, highlights them and puts the
-cursor in the name box. Type their name (names from any video autocomplete) and press Enter; it then jumps
+cursor in the name box. Type their name and press Enter (as you type, real names from any video are listed, never the A, B, C...
+letters; Tab or the arrow keys take one); it then jumps
 to the next one.
 
 Once a few people are named, the editor guesses the rest by how alike they look (a person

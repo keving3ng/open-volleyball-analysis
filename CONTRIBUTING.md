@@ -32,6 +32,14 @@ Do not commit video files, personal data or real names of people in footage. Dow
 
 By contributing, you agree that your contributions are licensed under the MIT Licence in [LICENSE](LICENSE).
 
+Every commit must carry a Developer Certificate of Origin sign-off, which certifies that you have the right to submit the change under that licence. Add it with `git commit -s`, which appends:
+
+```
+Signed-off-by: Your Name <you@example.com>
+```
+
+Pull requests with unsigned commits will be asked to sign off before they are merged.
+
 ## Conduct
 
 Participation is governed by the [Code of Conduct](CODE_OF_CONDUCT.md).

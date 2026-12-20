@@ -25,6 +25,7 @@
   :root { --picture-height: 160px; }  /* every person picture: strip tiles and guesses alike */
   .playerChoices .choice img { height: var(--picture-height); border-radius: 4px; background: #000; }
   .playerChoices .choice.prefilled { outline: 3px solid #ffdc3c; }
+  .playerChoices .choiceScore { color: #9aa0a6; font-size: 12px; }
   .playerStrip { cursor: pointer; height: var(--picture-height); border-radius: 4px; background: #000; }
   .playerStrip[src=""] { display: none; }
   .stripBox { position: relative; display: inline-block; min-width: 96px; min-height: var(--picture-height); }
@@ -1947,6 +1948,8 @@
           { src: `/api/stretch?track=${reference.id}&moments=1&n=${reference.samples.length}`, alt: "" }));
       }
       button.append(Object.assign(document.createElement("span"), { textContent: choice.name }));
+      button.append(Object.assign(document.createElement("span"),
+        { className: "choiceScore", textContent: `${Math.round(choice.score * 100)}% alike` }));
       button.addEventListener("click", () => assignSelected(player, false));
       return button;
     }));

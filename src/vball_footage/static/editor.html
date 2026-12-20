@@ -112,7 +112,9 @@
   .unknownCards { display: flex; flex-direction: column; gap: 10px; max-height: 70vh; overflow-y: auto; margin: 10px 0; }
   .unknownCard { display: flex; gap: 12px; align-items: center; padding: 6px; border: 2px solid #3a3d42; border-radius: 8px; cursor: grab; }
   .unknownCard.dropTarget { border-color: #ffdc3c; }
-  .unknownCard strong { width: 36px; font-size: 20px; text-align: center; }
+  .unknownCard strong { min-width: 36px; font-size: 20px; text-align: center; }
+  .unknownCard .cardFields { display: flex; flex-direction: column; gap: 6px; }
+  .unknownCard input { width: 240px; font-size: 14px; padding: 4px 6px; }
   .unknownCard img { height: 110px; border-radius: 4px; background: #000; }
   #exportDialog::backdrop, #guessDialog::backdrop { background: rgba(0,0,0,0.6); }
   #guessDialog { background: #1d2024; color: #e8e8e8; border: 1px solid #3a3d42; border-radius: 10px; padding: 18px 22px; width: min(980px, 96vw); }
@@ -196,7 +198,7 @@
       </div>
       <datalist id="playerNames"></datalist>
       <button id="nameButton">Name</button>
-      <button id="skipPerson" title="Someone you don't know and haven't named yet: give them a new letter (A, B, C...). If they've had a letter before, pick it from the guesses instead. Sort letters out at the end with Group unknown people">Unnamed</button>
+      <button id="skipPerson" title="Someone you don't know and haven't named yet: give them a new letter (A, B, C...). If they've had a letter before, pick it from the guesses instead. Sort letters out at the end with Edit player list">Unnamed</button>
     </div>
     <div class="panelLine">
       <span id="playerChoices" class="playerChoices" title="Who they look most like, best first"></span>
@@ -220,7 +222,7 @@
     <select id="mergeFrom" title="Player to merge"></select> into <select id="mergeInto" title="Player to keep"></select>
     <button id="mergePlayers">Merge</button>
     <button id="undoNames" title="Nothing to undo" disabled>Undo naming</button>
-    <button id="groupUnknown" title="See everyone with a letter (A, B, C...) side by side: drag one onto another if they're the same person, or type their real name">Group unknown people</button>
+    <button id="groupUnknown" title="Everyone named in this video side by side: drag one onto another if they're the same person, rename them, or give a letter a nickname">Edit player list</button>
     <button id="clearNames" title="Remove every name, skip and split in this video and start again (Undo naming brings them back)">Clear all names</button>
   </div>
 </div>
@@ -368,9 +370,10 @@
   </div>
 </div>
 <dialog id="unknownDialog">
-  <h3>Group unknown people</h3>
-  <p class="rosterHint">Each card is one letter, shown at six moments of their longest stretch. Drag a card onto another if
-    they're the same person. Type a name on a card if you know who it is.</p>
+  <h3>Player list</h3>
+  <p class="rosterHint">Everyone named in this video, letters first, each at six moments of their longest stretch. Drag a card
+    onto another if they're the same person. Change a name and press Enter to rename them (a name someone else already
+    has joins them together). Give a letter a nickname, like "purple shorts", to tell them apart while labelling.</p>
   <div id="unknownCards" class="unknownCards"></div>
   <div class="guessButtons"><button id="unknownDone">Done</button></div>
 </dialog>
@@ -1896,7 +1899,7 @@
       if (empty) text = "nobody";
       if (watching) text = "not playing";
       if (guess) text = `${guess}?`;
-      if (owner) text = `${number <= MAX_PLAYER_KEYS ? number + " " : ""}${owner.name}`;
+      if (owner) text = `${number <= MAX_PLAYER_KEYS ? number + " " : ""}${displayName(owner)}`;
       label.textContent = text;
       playersLayer.appendChild(label);
     }
@@ -1975,7 +1978,7 @@
       button.append(Object.assign(document.createElement("img"),
         { src: `/api/stretch?track=${reference.id}&moments=1&n=${reference.samples.length}`, alt: "" }));
     }
-    button.append(Object.assign(document.createElement("span"), { textContent: player.name }));
+    button.append(Object.assign(document.createElement("span"), { textContent: displayName(player) }));
     if (score !== null) {
       button.title = `${player.name}: looks ${Math.round(score * 100)}% alike`;
       button.append(Object.assign(document.createElement("span"),
@@ -2070,7 +2073,7 @@
     nameInput.value = guess;
     drawChoices(choices);
     showStrip(trackId);
-    nameInput.placeholder = owner ? `${owner.name}: type to rename, Enter` : "Who is this? Type a name, Enter";
+    nameInput.placeholder = owner ? `${displayName(owner)}: type to rename, Enter` : "Who is this? Type a name, Enter";
     if (guess) nameInput.select();
     document.getElementById("selectedPanel").hidden = false;
     document.getElementById("otherNote").hidden = trackId !== otherNoteTrack;
@@ -2091,13 +2094,13 @@
     list.replaceChildren(...roster.players.map((player, index) => {
       const chip = document.createElement("button");
       chip.className = "rosterPlayer";
-      chip.textContent = `${index < MAX_PLAYER_KEYS ? index + 1 + " " : ""}${player.name}`;
+      chip.textContent = `${index < MAX_PLAYER_KEYS ? index + 1 + " " : ""}${displayName(player)}`;
       chip.title = "Name the selected box as this player (Shift+click: their whole shirt group)";
       chip.addEventListener("click", (event) => assignSelected(player, event.shiftKey));
       return chip;
     }));
     // This video's names first, then names from other videos, so a returning player is one pick away.
-    // For the name boxes in Group unknown people.
+    // For the name boxes in the player list.
     document.getElementById("playerNames").replaceChildren(...realNames().map((name) => new Option(name)));
     for (const id of ["mergeFrom", "mergeInto"]) {
       const select = document.getElementById(id);
@@ -2269,25 +2272,41 @@
   }
 
   function drawUnknownCards() {
-    // One card per letter; dragging a card onto another merges the dragged letter into that one.
-    const unknown = roster.players.filter((player) => PLACEHOLDER.test(player.name) && longestTrackOf(player));
+    // One card per player, letters first (they're the ones to sort out); dragging a card onto another merges the
+    // dragged player into that one.
+    const named = roster.players.filter((player) => longestTrackOf(player));
+    const letters = named.filter((player) => PLACEHOLDER.test(player.name));
+    const real = named.filter((player) => !PLACEHOLDER.test(player.name)).sort((a, b) => a.name.localeCompare(b.name));
     const cards = document.getElementById("unknownCards");
-    if (!unknown.length) { cards.textContent = "Nobody has a letter in this video."; return; }
-    cards.replaceChildren(...unknown.map(unknownCard));
+    if (!named.length) { cards.textContent = "Nobody is named in this video yet."; return; }
+    cards.replaceChildren(...[...letters, ...real].map(playerCard));
   }
 
-  function unknownCard(player) {
+  function playerCard(player) {
     const card = document.createElement("div");
     card.className = "unknownCard";
     card.draggable = true;
     const track = longestTrackOf(player);
     const label = document.createElement("strong");
-    label.textContent = player.name;
+    label.textContent = displayName(player);
     const strip = Object.assign(document.createElement("img"), { src: `/api/stretch?track=${track.id}&n=${track.samples.length}`, alt: "" });
-    const name = Object.assign(document.createElement("input"), { placeholder: "Their name, if you know it", maxLength: 60 });
+    const fields = document.createElement("div");
+    fields.className = "cardFields";
+    const isLetter = PLACEHOLDER.test(player.name);
+    const name = Object.assign(document.createElement("input"),
+      { placeholder: "Their name, if you know it", maxLength: 60, value: isLetter ? "" : player.name });
     name.setAttribute("list", "playerNames");
-    name.addEventListener("keydown", (event) => { if (event.key === "Enter") nameUnknown(player, name.value.trim()); });
-    card.append(label, strip, name);
+    name.addEventListener("keydown", (event) => { if (event.key === "Enter") renamePlayer(player, name.value.trim()); });
+    fields.append(name);
+    if (isLetter) {
+      const nickname = Object.assign(document.createElement("input"),
+        { placeholder: "Nickname, e.g. purple shorts", maxLength: 60, value: player.nickname || "" });
+      nickname.addEventListener("keydown", (event) => { if (event.key === "Enter") setNickname(player, nickname.value.trim()); });
+      nickname.addEventListener("change", () => setNickname(player, nickname.value.trim()));
+      fields.append(nickname);
+    }
+    for (const input of fields.querySelectorAll("input")) input.addEventListener("keydown", (event) => event.stopPropagation());
+    card.append(label, strip, fields);
     card.addEventListener("dragstart", (event) => event.dataTransfer.setData("text/plain", player.id));
     card.addEventListener("dragover", (event) => { event.preventDefault(); card.classList.add("dropTarget"); });
     card.addEventListener("dragleave", () => card.classList.remove("dropTarget"));
@@ -2299,11 +2318,25 @@
     return card;
   }
 
-  function nameUnknown(player, name) {
-    if (!name) return;
+  function displayName(player) {
+    // A letter with its nickname, so "A (purple shorts)" shows wherever they're labelled.
+    return player.nickname ? `${player.name} (${player.nickname})` : player.name;
+  }
+
+  function renamePlayer(player, name) {
+    if (!name || name === player.name) return;
     const known = roster.players.find((item) => item !== player && item.name.toLowerCase() === name.toLowerCase());
     if (known) { mergeInto(player, known); return; }
     player.name = name;
+    if (!PLACEHOLDER.test(name)) player.nickname = "";  // a real name replaces the reminder
+    saveRoster();
+    showSnackbar(`Renamed ${name}.`);
+    drawUnknownCards();
+  }
+
+  function setNickname(player, nickname) {
+    if ((player.nickname || "") === nickname) return;
+    player.nickname = nickname;
     saveRoster();
     drawUnknownCards();
   }
@@ -2311,6 +2344,7 @@
   function mergeInto(from, into) {
     into.groups.push(...from.groups);
     into.tracks.push(...from.tracks);
+    if (!into.nickname && from.nickname) into.nickname = from.nickname;
     roster.players = roster.players.filter((player) => player !== from);
     saveRoster();
     showSnackbar(`${from.name} is now ${into.name}. Undo naming splits them again.`);

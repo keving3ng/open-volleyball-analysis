@@ -174,3 +174,10 @@ def test_a_removed_part_cannot_reuse_a_split_id() -> None:
     payload = {"players": [], "splits": [{"track": 1, "at": 2.0, "new_track": 7}],
                "removed": [{"track": 3, "start": 1.0, "end": 2.0, "new_track": 7}]}
     assert roster_from(payload) is None
+
+
+def test_a_player_keeps_a_nickname() -> None:
+    roster = roster_from({"players": [{"id": "p1", "name": "A", "nickname": " purple shorts "}]})
+    assert roster is not None
+    assert roster.players[0].nickname == "purple shorts"
+    assert roster_from({"players": [{"id": "p1", "name": "A", "nickname": 5}]}) is None

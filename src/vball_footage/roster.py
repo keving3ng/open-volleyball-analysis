@@ -44,6 +44,8 @@ class Player:
     name: str
     groups: list[int] = field(default_factory=list)
     tracks: list[int] = field(default_factory=list)
+    # A reminder for someone without a real name yet ("purple shorts"); shown beside their letter.
+    nickname: str = ""
 
 
 @dataclass(frozen=True)
@@ -102,9 +104,11 @@ def _player_from(item: object) -> Player | None:
         return None
     player_id, name = _text(item.get("id"), MAX_ID_LENGTH), _text(item.get("name"), MAX_NAME_LENGTH)
     groups, tracks = _int_list(item.get("groups", [])), _int_list(item.get("tracks", []))
-    if player_id is None or name is None or groups is None or tracks is None:
+    nickname = item.get("nickname", "")
+    bad_nickname = not isinstance(nickname, str) or len(nickname) > MAX_NAME_LENGTH
+    if player_id is None or name is None or groups is None or tracks is None or bad_nickname:
         return None
-    return Player(player_id, name, groups, tracks)
+    return Player(player_id, name, groups, tracks, nickname.strip())
 
 
 def _split_from(item: object) -> Split | None:

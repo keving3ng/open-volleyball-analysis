@@ -25,6 +25,15 @@ def test_choices_rank_the_most_alike_player_first() -> None:
     assert [choice.name for choice in suggester.choices(3)] == ["Sam", "Ali"]
 
 
+def test_with_few_names_one_odd_stretch_does_not_pull_the_guess() -> None:
+    # Sam has one stretch that looks like Ali's (a mislabel, or someone behind him); the new person is Ali-like.
+    # Against Sam's best stretch alone Sam would win; against his average look Ali does.
+    tracks = [_track(1, 0, 5), _track(2, 6, 9), _track(3, 10, 15), _track(4, 0, 5), _track(5, 20, 25)]
+    roster = Roster([Player("p1", "Sam", tracks=[1, 2, 3]), Player("p2", "Ali", tracks=[4])], [])
+    suggester = Suggester(tracks, roster, {1: RED, 2: RED, 3: _unit(0.6, 0.8), 4: BLUE, 5: _unit(0.62, 0.78)})
+    assert suggester.ranked(5)[0].name == "Ali"
+
+
 def test_a_player_already_on_court_at_that_time_is_not_scored() -> None:
     tracks = [_track(1, 0, 5), _track(2, 0, 5), _track(3, 10, 15), _track(4, 12, 20)]
     roster = Roster([Player("p1", "Sam", tracks=[1, 4]), Player("p2", "Ali", tracks=[2])], [])

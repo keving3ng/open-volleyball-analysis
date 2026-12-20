@@ -112,6 +112,8 @@
   #someoneFilter { width: 260px; font-size: 15px; padding: 5px 8px; margin: 6px 0; }
   .someoneCards { display: flex; flex-wrap: wrap; gap: 8px; max-height: 65vh; overflow-y: auto; margin: 10px 0; }
   #unknownDialog h3 { margin: 0 0 8px; font-size: 16px; }
+  .mergeButton { min-width: 64px; }
+  .mergeButton.mergeActive { background: #ffdc3c; color: #000; }
   .mergeRow { display: flex; gap: 8px; align-items: center; margin: 8px 0; }
   .unknownCards { display: flex; flex-direction: column; gap: 10px; max-height: 70vh; overflow-y: auto; margin: 10px 0; }
   .unknownCard { display: flex; gap: 12px; align-items: center; padding: 6px; border: 2px solid #3a3d42; border-radius: 8px; cursor: grab; }
@@ -2324,6 +2326,7 @@
   }
 
   function openUnknownDialog() {
+    mergeSource = null;
     drawUnknownCards();
     const dialog = document.getElementById("unknownDialog");
     if (!dialog.open) dialog.showModal();
@@ -2367,7 +2370,7 @@
       fields.append(nickname);
     }
     for (const input of fields.querySelectorAll("input")) input.addEventListener("keydown", (event) => event.stopPropagation());
-    card.append(label, strip, fields, photoChoices(player));
+    card.append(mergeButton(player), label, strip, fields, photoChoices(player));
     card.addEventListener("dragstart", (event) => event.dataTransfer.setData("text/plain", player.id));
     card.addEventListener("dragover", (event) => { event.preventDefault(); card.classList.add("dropTarget"); });
     card.addEventListener("dragleave", () => card.classList.remove("dropTarget"));
@@ -2377,6 +2380,32 @@
       if (from && from !== player) mergeInto(from, player);
     });
     return card;
+  }
+
+  let mergeSource = null;  // the player whose Merge was pressed; every other card then offers Into
+
+  function mergeButton(player) {
+    // Merge on one card, then Into on another, joins the first into the second.
+    const button = document.createElement("button");
+    button.className = "mergeButton";
+    if (mergeSource === null) {
+      button.textContent = "Merge";
+      button.title = "Merge this person into someone else: press Into on them next";
+      button.addEventListener("click", () => { mergeSource = player.id; drawUnknownCards(); });
+    } else if (mergeSource === player.id) {
+      button.textContent = "Cancel";
+      button.classList.add("mergeActive");
+      button.addEventListener("click", () => { mergeSource = null; drawUnknownCards(); });
+    } else {
+      button.textContent = "Into";
+      button.title = "Merge the chosen person into this one";
+      button.addEventListener("click", () => {
+        const from = roster.players.find((item) => item.id === mergeSource);
+        mergeSource = null;
+        if (from) mergeInto(from, player); else drawUnknownCards();
+      });
+    }
+    return button;
   }
 
   function photoChoices(player) {

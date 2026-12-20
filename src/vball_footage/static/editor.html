@@ -156,6 +156,11 @@
   .reviewTile .reviewNot { top: 4px; padding: 0 7px; font-size: 16px; line-height: 22px; border-radius: 12px; }
   .reviewTile .reviewBad { bottom: 4px; font-size: 12px; border-radius: 4px; white-space: nowrap; }
   .reviewTile.bad .reviewBad { background: #ffdc3c; color: #000; }
+  .reviewTile .reviewOther { position: static; transform: none; display: block; width: 90px; margin-top: 3px;
+    font-size: 11px; border-radius: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border-color: #777; }
+  .reviewTile.other img { opacity: 0.35; outline: 3px solid #42a5f5; }
+  .reviewTile.other .reviewOther { background: #42a5f5; color: #000; border-color: #42a5f5; }
+  .reviewTile:has(.reviewOther) .reviewBad { bottom: 28px; }
   .reviewTile .reviewExpand { top: 4px; left: auto; right: 3px; transform: none; padding: 0 4px; font-size: 13px;
     line-height: 20px; border-radius: 4px; }
   .reviewZoom { position: absolute; inset: 0; z-index: 2; background: rgba(15,17,20,0.94); display: flex;
@@ -434,9 +439,10 @@
     <img id="reviewPhoto" alt="">
     <div>
       <h3 id="reviewTitle">Check guesses by player</h3>
-      <p class="rosterHint">Everyone left to name whose likeliest guess is this player, from the whole video, longest
-        first. Press × on any that aren't them (Shift+× takes out a run of them), or Bad box where the box misses
-        the person, then press Enter to name the rest. Those you took out come back under their next guess.</p>
+      <p class="rosterHint">Everyone left to name whose likeliest guess is this player, from the whole video, least
+        sure first: mistakes gather at the top. Press × on any that aren't them (Shift+× takes out a run of them),
+        "or …" when it's the next likeliest player instead, or Bad box where the box misses the person, then press
+        Enter to name the rest. Those you took out come back under their next guess.</p>
     </div>
   </div>
   <div id="reviewTiles" class="reviewTiles"></div>
@@ -2179,6 +2185,7 @@
   // Checking guesses by player: everyone left to name whose likeliest guess is one player, confirmed at once.
   const MAX_REVIEW_TILES = 40;
   const reviewSkipped = new Set();  // players left for now with Next player
+  const reviewSecondGuess = new Map();  // track id -> the next likeliest player, offered on its picture
   let reviewTiles = [];  // the tracks shown for reviewPlayerId
   let reviewPlayerId = null;
 
@@ -2208,10 +2215,13 @@
     // or more were in the first quarter in that order, so once the pictures look right the rest can be trusted.
     const byPlayer = new Map();
     const score = new Map();
+    reviewSecondGuess.clear();
     for (const track of namingQueue()) {
       const guess = likeliestGuess(track.id, choices);
       if (!guess) continue;
       score.set(track.id, guess.score);
+      const second = (choices[track.id] || []).find((choice) => choice.score !== null && choice.player_id !== guess.player_id);
+      if (second) reviewSecondGuess.set(track.id, second.player_id);
       if (!byPlayer.has(guess.player_id)) byPlayer.set(guess.player_id, []);
       byPlayer.get(guess.player_id).push(track);
     }
@@ -2292,8 +2302,9 @@
       const tiles = [...document.querySelectorAll("#reviewTiles .reviewTile")];
       if (event.shiftKey && lastReviewX !== null) {
         const from = Math.min(lastReviewX, index), to = Math.max(lastReviewX, index);
-        for (const other of tiles.slice(from, to + 1)) other.classList.add("notThem");
+        for (const other of tiles.slice(from, to + 1)) { other.classList.remove("other"); other.classList.add("notThem"); }
       } else {
+        tile.classList.remove("other");
         tile.classList.toggle("notThem");
       }
       lastReviewX = index;
@@ -2311,9 +2322,24 @@
       document.getElementById("reviewZoomImage").src = stripUrl(track);
       document.getElementById("reviewZoom").hidden = false;
     });
-    tile.addEventListener("click", () => tile.classList.toggle("notThem"));
+    tile.addEventListener("click", () => { tile.classList.remove("other"); tile.classList.toggle("notThem"); });
     tile.append(notThem, bad, expand);
+    const second = playerById(reviewSecondGuess.get(track.id));
+    if (second) tile.append(otherPlayerButton(tile, second));
     return tile;
+  }
+
+  function otherPlayerButton(tile, player) {
+    // The next likeliest player, one click away: named them on Enter instead of coming back later.
+    const button = Object.assign(document.createElement("button"),
+      { className: "reviewOther", textContent: `or ${displayName(player)}`, title: `It's ${displayName(player)}: name them that on Enter` });
+    tile.dataset.other = player.id;
+    button.addEventListener("click", (event) => {
+      event.stopPropagation();
+      tile.classList.remove("notThem");
+      tile.classList.toggle("other");
+    });
+    return button;
   }
 
   function commitGuesses() {
@@ -2330,6 +2356,12 @@
         continue;
       }
       if (tile.classList.contains("notThem")) { roster.not_them.push({ track: track.id, player: player.id }); continue; }
+      const other = tile.classList.contains("other") ? playerById(tile.dataset.other) : null;
+      if (other) {
+        nameTrack(track, other);
+        roster.batch_checked.push(track.id);
+        continue;
+      }
       nameTrack(track, player);
       roster.batch_checked.push(track.id);
       named += 1;

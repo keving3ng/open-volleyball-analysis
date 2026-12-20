@@ -124,7 +124,8 @@ prefilled one is outlined). **Someone else?** after the guesses lists every othe
 box. **Check guesses by player** shows one player's photo beside everyone left to name whose likeliest
 guess is them, across the whole video, least sure first (the wrong guesses gather at the top, so once the
 pictures look right the rest can be trusted): press × on the ones that aren't them (Shift+× takes out a run) or Bad
-box where the box misses the person (it comes back later with another of its pictures), then Enter names the rest. ⤢ on a picture shows that stretch bigger, at six moments. Those
+box where the box misses the person (it comes back later with another of its pictures), or "or …" under a
+picture when it's the next likeliest player instead, then Enter names the rest. ⤢ on a picture shows that stretch bigger, at six moments. Those
 you took out come back under their next guess, and that player is never guessed for them again. Names given this way count as checked, since each was looked at.
 Names accepted in bulk by older versions show with a dashed box and are kept apart from checked names: they
 don't teach later guesses and don't count as ground truth (`player_boxes.json` marks each box `verified` or

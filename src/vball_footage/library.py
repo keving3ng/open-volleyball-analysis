@@ -127,6 +127,9 @@ def thumbnail_for(entry: LibraryEntry) -> Path:
     return path
 
 
+OPEN_VIDEO_FILE_NAME = ".open_video"
+
+
 class FolderLibrary:
     """Processed videos under a folder, rescanned on every listing so newly cut videos appear."""
 
@@ -135,6 +138,16 @@ class FolderLibrary:
         self._entries = find_videos(root)
         self._jobs: list[ProcessingJob] = []
         self._durations: dict[Path, float] = {}
+
+    def remembered_video(self) -> str | None:
+        """The id of the video last opened, kept in the library folder across restarts."""
+        path = self._root / OPEN_VIDEO_FILE_NAME
+        if not path.exists():
+            return None
+        return path.read_text().strip() or None
+
+    def remember_video(self, video_id: str) -> None:
+        (self._root / OPEN_VIDEO_FILE_NAME).write_text(video_id + "\n")
 
     def listing(self) -> list[dict[str, object]]:
         self._entries = find_videos(self._root)

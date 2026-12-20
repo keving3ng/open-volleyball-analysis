@@ -25,6 +25,7 @@ def test_find_videos_lists_processed_folders_only(tmp_path: Path) -> None:
 class _FakeLibrary:
     def __init__(self, files: list[EditorFiles]) -> None:
         self._files = files
+        self.remembered: str | None = None
 
     def listing(self) -> list[dict[str, object]]:
         return [{"id": f"id-{f.proxy.parent.name}", "name": f.proxy.parent.name} for f in self._files]
@@ -40,6 +41,12 @@ class _FakeLibrary:
 
     def jobs(self) -> list[dict[str, object]]:
         return []
+
+    def remembered_video(self) -> str | None:
+        return self.remembered
+
+    def remember_video(self, video_id: str) -> None:
+        self.remembered = video_id
 
 
 def _files(name: str) -> EditorFiles:
@@ -111,3 +118,17 @@ def test_title_file_names_and_orders_videos(tmp_path: Path) -> None:
 def test_roster_paths_cover_every_library_video() -> None:
     session = EditorSession(None, _FakeLibrary([_files("a"), _files("b")]))
     assert session.roster_paths() == [_files(name).spans_json.parent / "roster.json" for name in ("a", "b")]
+
+
+def test_session_reopens_the_last_video_after_a_restart() -> None:
+    # Regression: a restarted server had no video open, so an open editor page got 409 on every request.
+    library = _FakeLibrary([_files("a"), _files("b")])
+    EditorSession(None, library).open(1)
+    assert EditorSession(None, library).files == _files("b")
+
+
+def test_folder_library_remembers_the_open_video(tmp_path: Path) -> None:
+    library = FolderLibrary(tmp_path)
+    assert library.remembered_video() is None
+    library.remember_video("abc")
+    assert FolderLibrary(tmp_path).remembered_video() == "abc"

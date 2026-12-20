@@ -88,6 +88,10 @@ class VideoLibrary(Protocol):
 
     def jobs(self) -> list[dict[str, object]]: ...
 
+    def remembered_video(self) -> str | None: ...
+
+    def remember_video(self, video_id: str) -> None: ...
+
 
 class EditorSession:
     """The video being edited. With a library, the editor can switch to another processed video."""
@@ -98,6 +102,11 @@ class EditorSession:
         self._files = files
         self._render_job = RenderJob()
         self._current_index: int | None = None
+        # Reopen the video that was open when the server last stopped, so an editor page left open keeps
+        # working across a restart instead of every request failing with "No video open".
+        remembered = library.remembered_video() if library is not None else None
+        if remembered is not None:
+            self.open_by_id(remembered)
 
     @property
     def files(self) -> EditorFiles | None:
@@ -157,6 +166,9 @@ class EditorSession:
                 return False
             self._files = self._library.files_for(index)
             self._current_index = index
+        video_id = self._library.listing()[index].get("id")
+        if isinstance(video_id, str):
+            self._library.remember_video(video_id)
         return True
 
 

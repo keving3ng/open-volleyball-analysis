@@ -2798,14 +2798,14 @@
     mergeInto(from, into);
   }
 
-  function nextUnnamedTarget(skipTrackId = null) {
+  function nextUnnamedTarget(skipTrackIds = new Set()) {
     // Rally by rally: the unnamed person seen longest in this rally, else the first rally after it with one.
     const current = currentRally();
     const ordered = autoSpans.filter((span) => !current || span.start >= current.start);
     for (const span of ordered) {
       let best = null;
       for (const track of shownTracks) {
-        if (track.id === skipTrackId || ownerByTrack.has(track.id) || setAside(track.id) || notForNaming(track)) continue;
+        if (skipTrackIds.has(track.id) || ownerByTrack.has(track.id) || setAside(track.id) || notForNaming(track)) continue;
         const inside = track.samples.filter((sample) => span.start <= sample.t && sample.t <= span.end);
         if (inside.length > (best?.inside.length ?? 0)) best = { track, inside };
       }
@@ -2830,15 +2830,32 @@
   }
 
   const fetchedAhead = new Set();
+  const FETCH_AHEAD = 2;
+
+  function comingUp(currentTrackId) {
+    // Who comes after this person, in order: the other people from a ×, then the next unnamed.
+    const upcoming = otherQueue.map(trackById).filter((track) => track && track.id !== currentTrackId && !ownerByTrack.has(track.id));
+    const skip = new Set([currentTrackId, ...upcoming.map((track) => track.id)]);
+    while (upcoming.length < FETCH_AHEAD) {
+      const next = nextUnnamedTarget(skip)?.track;
+      if (!next) break;
+      upcoming.push(next);
+      skip.add(next.id);
+    }
+    return upcoming.slice(0, FETCH_AHEAD);
+  }
 
   function fetchNextStripAhead(currentTrackId) {
-    // While this person is named, fetch who comes next (the other person from a ×, else the next unnamed), so
-    // their pictures show at once.
-    const queued = otherQueue.map(trackById).find((track) => track && !ownerByTrack.has(track.id));
-    const next = queued || nextUnnamedTarget(currentTrackId)?.track;
-    if (!next || fetchedAhead.has(stripUrl(next))) return;
-    fetchedAhead.add(stripUrl(next));
-    new Image().src = stripUrl(next);
+    // While this person is named, fetch the next two people's pictures, one after the other, so they show at once.
+    const urls = comingUp(currentTrackId).map(stripUrl).filter((url) => !fetchedAhead.has(url));
+    const fetchFrom = (index) => {
+      if (index >= urls.length) return;
+      fetchedAhead.add(urls[index]);
+      const picture = new Image();
+      picture.onload = picture.onerror = () => fetchFrom(index + 1);
+      picture.src = urls[index];
+    };
+    fetchFrom(0);
   }
 
 

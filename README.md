@@ -96,7 +96,9 @@ the video grows as you drag a point towards its edge. Then **Save court**; corne
 for the end line nearest the camera. Courts are often not regulation size, so positions are kept as
 shares of the court's length and width; fill in the court's size and net height only if you know them.
 The court is saved to `review/court.json`, and later steps use it to tell which side of the net, which
-zone, and in or out.
+zone, and in or out. If the camera was knocked or moved partway through, go to that moment and press **Camera
+moved here**: the fit from then on becomes its own, starting as a copy of the one before, and seeking across
+the move shows each part's fit.
 
 ### Naming players
 

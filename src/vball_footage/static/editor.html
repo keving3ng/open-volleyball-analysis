@@ -269,6 +269,7 @@
   <label>width m <input type="number" id="courtWidth" min="0" step="0.1"></label>
   <label>net height m <input type="number" id="netHeight" min="0" step="0.01"></label>
   <button id="courtSave">Save court</button>
+  <button id="cameraMoved" title="The camera was knocked or moved at this moment: fit the court again from here on, keeping the fit before">Camera moved here</button>
   <button id="courtGuess" title="Throw away the dragged points and start from a fresh guess">Start again from a guess</button>
   <label title="Show the painted lines found in the frame, and snap court corners to where they cross"><input type="checkbox" id="courtSnap" checked> Lines and snapping</label>
   <button id="courtLines" title="Find the painted lines in the frame showing now; corners snap where they cross (hold Alt to place freely)">Find lines in this frame</button>
@@ -1438,7 +1439,8 @@
   // The server accepts points up to one frame beyond each edge.
   const COURT_LIMITS = { minX: -FRAME_W, maxX: 2 * FRAME_W, minY: -FRAME_H, maxY: 2 * FRAME_H };
   const CORNER_NAMES = ["near left corner", "near right corner", "far right corner", "far left corner"];
-  let courtMap = null;
+  let courtMap = null;  // the fit in use at the time showing: one of courtMaps
+  let courtMaps = [];  // one fit per stretch of time the camera stood still, in time order
   let courtSaved = false;
   let courtShown = false;
 
@@ -1604,9 +1606,45 @@
   }
 
   function showCourtNote() {
-    document.getElementById("courtNote").textContent = courtSaved
+    const which = courtMaps.length > 1
+      ? ` This fit is for ${clock(courtMap.valid_from)} to ${courtMap.valid_to == null ? "the end" : clock(courtMap.valid_to)}.` : "";
+    document.getElementById("courtNote").textContent = (courtSaved
       ? "Court saved. Drag any point to adjust it."
-      : "Drag the yellow court corners onto the court lines, and the blue net post tops and white post feet onto the posts. Corners can go off the edge of the video.";
+      : "Drag the yellow court corners onto the court lines, and the blue net post tops and white post feet onto the posts. Corners can go off the edge of the video.") + which;
+  }
+
+  function courtMapAt(time) {
+    // As map_at in court.py: the last fit that starts at or before the time and has not ended.
+    let current = courtMaps[0] || null;
+    for (const map of courtMaps) {
+      if (map.valid_from <= time && (map.valid_to == null || time < map.valid_to)) current = map;
+    }
+    return current;
+  }
+
+  function showCourtMapForTime() {
+    // Seeking across a camera move shows that part's fit.
+    if (!courtShown || !courtMaps.length) return;
+    const map = courtMapAt(video.currentTime);
+    if (map === courtMap) return;
+    courtMap = map;
+    showCourtNote();
+    drawCourt();
+  }
+
+  function cameraMovedHere() {
+    // The camera was knocked or moved: from now on a fit of its own, starting as a copy of the one before.
+    const time = Math.round(video.currentTime * 100) / 100;
+    const before = courtMapAt(time);
+    if (!before || Math.abs(time - before.valid_from) < 1) { showSnackbar("A fit already starts here"); return; }
+    const after = { ...editableCourt(before), valid_from: time, valid_to: before.valid_to ?? null };
+    before.valid_to = time;
+    courtMaps = [...courtMaps, after].sort((first, second) => first.valid_from - second.valid_from);
+    courtMap = after;
+    courtSaved = false;
+    showCourtNote();
+    drawCourt();
+    showSnackbar(`New fit from ${clock(time)}: drag it onto the court as it is now, then Save court`);
   }
 
   function readSizeInput(id) {
@@ -1725,7 +1763,8 @@
   async function loadCourt() {
     const state = await (await fetch("/api/court")).json();
     const first = state.maps[0];
-    courtMap = editableCourt(first);
+    courtMaps = state.maps.map(editableCourt);
+    courtMap = courtMapAt(video.currentTime);
     courtSaved = state.saved;
     document.getElementById("courtLength").value = first.length_m ?? "";
     document.getElementById("courtWidth").value = first.width_m ?? "";
@@ -1735,15 +1774,19 @@
   }
 
   async function saveCourt() {
-    const map = { ...courtMap, source: "person", length_m: readSizeInput("courtLength"),
-                  width_m: readSizeInput("courtWidth"), net_height_m: readSizeInput("netHeight") };
+    // Every fit is saved together; the sizes are the court's, so the same in each.
+    const sizes = { length_m: readSizeInput("courtLength"), width_m: readSizeInput("courtWidth"),
+                    net_height_m: readSizeInput("netHeight") };
+    const maps = courtMaps.map((item) => ({ ...item, ...sizes, source: item === courtMap ? "person" : item.source }));
     const response = await fetch("/api/court", { method: "PUT", headers: { "Content-Type": "application/json" },
-                                                 body: JSON.stringify({ maps: [map] }) });
+                                                 body: JSON.stringify({ maps }) });
     if (!response.ok) {
       document.getElementById("courtNote").textContent = "Could not save: the corners must go round the court without crossing.";
       return;
     }
-    courtMap = map;
+    const index = courtMaps.indexOf(courtMap);
+    courtMaps = maps;
+    courtMap = maps[index];
     courtSaved = true;
     showCourtNote();
   }
@@ -1802,7 +1845,10 @@
   document.getElementById("courtGuess").addEventListener("click", async () => {
     // A fresh guess ignores the saved court until the person saves again.
     const state = await (await fetch("/api/court?guess=1")).json();
-    courtMap = editableCourt(state.maps[0]);
+    // Only the fit showing starts again; its time range stays.
+    const fresh = { ...editableCourt(state.maps[0]), valid_from: courtMap.valid_from, valid_to: courtMap.valid_to ?? null };
+    courtMaps = courtMaps.map((item) => (item === courtMap ? fresh : item));
+    courtMap = fresh;
     courtSaved = false;
     showCourtNote();
     fitCourtView();
@@ -1827,6 +1873,8 @@
   }).observe(courtBar);
   video.addEventListener("loadedmetadata", () => { if (courtShown) placeCourtLayer(); });
   video.addEventListener("seeked", drawCourtStill);
+  video.addEventListener("seeked", showCourtMapForTime);
+  document.getElementById("cameraMoved").addEventListener("click", cameraMovedHere);
 
 
   // ---- Players: boxes from review/tracks.json, names in review/roster.json. A name covers one track

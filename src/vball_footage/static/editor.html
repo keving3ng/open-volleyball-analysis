@@ -1983,6 +1983,7 @@
   }
 
   const SUGGESTIONS_RETRY_MS = 2000;
+  let prefilledGuess = "";  // what selectTrack put in the name box, to tell it from typing
 
   async function loadSuggestions() {
     const span = currentRally();
@@ -2004,8 +2005,12 @@
     suggestions = await response.json();
     offCourtIds = new Set(suggestions.off_court || []);  // for the whole video, kept between rallies
     document.getElementById("acceptRally").disabled = Object.keys(suggestions.assign).length === 0;
-    // Guesses arrived after a person was picked: fill them in, unless a name is already being typed.
-    if (selectedTrackId !== null && !ownerByTrack.has(selectedTrackId) && !nameInput.value) selectTrack(selectedTrackId);
+    // New guesses (after any change to the names, the player list included): show them for the selected person.
+    // The name box is refilled only if it still holds the earlier guess, never over what's being typed.
+    if (selectedTrackId !== null && !ownerByTrack.has(selectedTrackId)) {
+      if (!nameInput.value || nameInput.value === prefilledGuess) selectTrack(selectedTrackId);
+      else drawChoices(suggestions.choices[selectedTrackId] || []);
+    }
     showRallyCount();  // people off the court no longer count
     drawPlayers();
   }
@@ -2132,8 +2137,12 @@
     writeAddress();
     const owner = ownerByTrack.get(trackId);
     const choices = owner ? [] : (suggestions.choices[trackId] || []);
+    // Moving to someone in another rally: fetch that rally's guesses now rather than waiting for playback to
+    // notice; they fill in when they arrive.
+    if (currentRally() !== suggestionsSpan) loadSuggestions();
     const guess = owner ? "" : guessFor(trackId);
     nameInput.value = guess;
+    prefilledGuess = guess;
     drawChoices(choices);
     showStrip(trackId);
     nameInput.placeholder = owner ? `${displayName(owner)}: type to rename, Enter` : "Who is this? Type a name, Enter";

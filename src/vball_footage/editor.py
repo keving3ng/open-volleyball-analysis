@@ -628,7 +628,9 @@ def suggestions_between(review_dir: Path, video: Path, start: float, end: float)
     stretches = stretches_of(tracks, roster)
     players_only = on_court_tracks(stretches, maps) if maps else None
     off_court = sorted({int(track["id"]) for track in stretches} - players_only) if players_only is not None else []
-    unnamed = [track_id for track_id in suggester.unnamed_between(start, end) if track_id not in off_court]
+    # Guesses for everyone unnamed, off the court too: whoever is picked (even before the off-court list reaches
+    # the page) always has guesses.
+    unnamed = suggester.unnamed_between(start, end)
     choices = {str(track_id): [asdict(choice) for choice in suggester.choices(track_id)] for track_id in unnamed}
     ranked = {str(track_id): [asdict(choice) for choice in suggester.ranked(track_id)] for track_id in unnamed}
     assign = {str(track_id): owner for track_id, owner in suggester.assign(start, end, players_only).items()}

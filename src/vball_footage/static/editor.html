@@ -426,6 +426,7 @@
   function setView(start, end) {
     view = { start: Math.max(0, start), end: Math.min(duration, end) };
     render();
+    writeAddress();
   }
 
   function showStartZoom() { setView(0, duration * ZOOM_FRACTION); }
@@ -529,6 +530,7 @@
 
   function setActive(which) {
     activeTrim = which;
+    writeAddress();
     document.getElementById("activeText").textContent = which;
     if (which === "start") showStartZoom(); else showEndZoom();
     requestSeek(which === "start" ? trim.start : trim.end);
@@ -536,6 +538,7 @@
 
   function showPanel(trimMode) {
     inTrimMode = trimMode;
+    writeAddress();
     document.getElementById("trimPanel").style.display = trimMode ? "flex" : "none";
     document.getElementById("mainPanel").style.display = trimMode ? "none" : "flex";
     document.getElementById("clipBar").style.display = trimMode ? "none" : "block";
@@ -1865,6 +1868,7 @@
       .map(([trackId, playerId]) => guessRow(Number(trackId), playerId)));
     if (!rows.children.length) { showSnackbar("No guesses left in this rally"); return; }
     document.getElementById("guessDialog").showModal();
+    writeAddress();
   }
 
   function guessRow(trackId, playerId) {
@@ -2325,6 +2329,7 @@
 
   function toggleKeysSheet() {
     keysOverlay.hidden = !keysOverlay.hidden;
+    writeAddress();
   }
 
   document.getElementById("keysButton").addEventListener("click", toggleKeysSheet);
@@ -2401,6 +2406,7 @@
   renderButton.addEventListener("click", () => {
     renderEstimate();
     exportDialog.showModal();
+    writeAddress();
   });
   document.getElementById("exportCancel").addEventListener("click", () => exportDialog.close());
   document.getElementById("exportForm").addEventListener("input", renderEstimate);
@@ -2446,7 +2452,28 @@
   // The address keeps where you are (mode, time, selected person), so a reload after an update lands back there.
   // Every view that matters belongs in the address: add a parameter here rather than keeping it only in memory.
   const ADDRESS_WRITE_SECONDS = 1;
-  let restoringAddress = false;
+  const VIEW_SAME_SECONDS = 0.5;
+  // Dialogs and sheets the address can reopen, by the name it uses for them.
+  const DIALOGS = { export: "exportDialog", guesses: "guessDialog", keys: "keysOverlay" };
+
+  function openDialogName() {
+    for (const [name, id] of Object.entries(DIALOGS)) {
+      const element = document.getElementById(id);
+      if (element.open || (element.tagName !== "DIALOG" && !element.hidden)) return name;
+    }
+    return null;
+  }
+
+  function reopenDialog(name) {
+    if (name === "keys") toggleKeysSheet();
+    if (name === "export") renderButton.click();
+    if (name === "guesses" && playersShown) acceptRally();
+  }
+
+  for (const id of ["exportDialog", "guessDialog"]) {
+    document.getElementById(id).addEventListener("close", () => writeAddress());
+  }
+  let restoringAddress = true;  // until the address has been read, nothing may overwrite it
   let lastAddressWrite = 0;
 
   function writeAddress() {
@@ -2459,6 +2486,10 @@
     if (courtShown) mode = "court";
     set("mode", mode);
     set("person", playersShown && selectedTrackId !== null ? String(selectedTrackId) : null);
+    set("panel", inTrimMode ? `trim-${activeTrim}` : null);
+    const wholeMatch = Math.abs(view.start - trim.start) < VIEW_SAME_SECONDS && Math.abs(view.end - trim.end) < VIEW_SAME_SECONDS;
+    set("view", inTrimMode || wholeMatch || view.end <= view.start ? null : `${view.start.toFixed(1)}-${view.end.toFixed(1)}`);
+    set("dialog", openDialogName());
     history.replaceState(null, "", `${window.location.pathname}?${params}`);
     lastAddressWrite = Date.now();
   }
@@ -2470,6 +2501,9 @@
     const person = params.get("person");
     restoringAddress = true;
     try {
+      // The trim panel first: choosing its handle moves the playhead, which the saved time then overrides.
+      const panel = params.get("panel");
+      if (panel === "trim-start" || panel === "trim-end") { showPanel(true); setActive(panel.slice("trim-".length)); }
       if (Number.isFinite(time) && time > 0) {
         const index = autoSpans.findIndex((span) => span.start <= time && time <= span.end);
         if (index >= 0) selectClip(index, false);
@@ -2478,6 +2512,9 @@
       if (mode === "players") await togglePlayers();
       if (mode === "court") await toggleCourt();
       if (mode === "players" && person !== null && trackById(Number(person))) selectTrack(Number(person));
+      const [viewStart, viewEnd] = (params.get("view") || "").split("-").map(Number);
+      if (!inTrimMode && viewEnd > viewStart) setView(viewStart, viewEnd);
+      if (params.get("dialog")) reopenDialog(params.get("dialog"));
     } finally {
       restoringAddress = false;
     }

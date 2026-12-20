@@ -129,3 +129,9 @@ def test_roster_keeps_boxes_set_aside_as_several_people() -> None:
     assert roster is not None
     assert roster.mixed == [9]
     assert roster_from({"players": [], "mixed": ["9"]}) is None
+
+
+def test_roster_keeps_boxes_with_nobody_in_them() -> None:
+    roster = roster_from({"players": [], "not_person": [4]})
+    assert roster is not None
+    assert roster.not_person == [4]

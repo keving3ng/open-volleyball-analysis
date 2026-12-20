@@ -3,7 +3,7 @@
 review/roster.json (names never leave the computer; work/ is git-ignored):
     {"players": [{"id": "p1", "name": "Sam", "groups": [3, 7], "tracks": [120]}],
      "splits": [{"track": 12, "at": 431.5, "new_track": 3002}], "not_named": [44], "skipped": [51], "accepted": [130],
-     "mixed": [77]}
+     "mixed": [77], "not_person": [80]}
 
 A player owns whole appearance groups (every track the tracker grouped together) and single tracks.
 A track named directly wins over its group; a track in `not_named` has no name even if its group has one.
@@ -11,6 +11,8 @@ A track in `skipped` was looked at and left unnamed on purpose (someone unknown,
 no name, and the editor's Next unnamed passes over it.
 A track in `mixed` follows more than one person (the tracker swapped who it follows) and was set aside rather
 than split: it has no name, is never guessed, and is counted as a tracker identity switch.
+A track in `not_person` is a box with nobody in it (the detector saw a person in a post, a bag or a shadow):
+it has no name, is never guessed, and marks a false detection for tuning the detector.
 A split cuts a track at a time: samples from then on become `new_track`, which can be named on its own.
 
 Track and group ids change whenever the tracker changes, so every save also writes the names box by box
@@ -59,6 +61,7 @@ class Roster:
     # person checked, so they neither count as ground truth nor teach the guesses.
     accepted: list[int] = field(default_factory=list)
     mixed: list[int] = field(default_factory=list)
+    not_person: list[int] = field(default_factory=list)
 
 
 def is_verified(track_id: int, roster: Roster) -> bool:
@@ -116,7 +119,8 @@ def roster_from(payload: object) -> Roster | None:
     skipped = _int_list(payload.get("skipped", []))
     accepted = _int_list(payload.get("accepted", []))
     mixed = _int_list(payload.get("mixed", []))
-    if not_named is None or skipped is None or accepted is None or mixed is None:
+    not_person = _int_list(payload.get("not_person", []))
+    if any(value is None for value in (not_named, skipped, accepted, mixed, not_person)):
         return None
     if not isinstance(raw_players, list) or not isinstance(raw_splits, list) or len(raw_players) > MAX_PLAYERS:
         return None
@@ -130,7 +134,8 @@ def roster_from(payload: object) -> Roster | None:
     new_tracks = [split.new_track for split in splits if split is not None]
     if len(set(new_tracks)) != len(new_tracks):
         return None
-    return Roster(valid_players, [split for split in splits if split is not None], not_named, skipped, accepted, mixed)
+    return Roster(valid_players, [split for split in splits if split is not None], not_named, skipped, accepted, mixed,
+                  not_person)
 
 
 def read_roster(path: Path) -> Roster:

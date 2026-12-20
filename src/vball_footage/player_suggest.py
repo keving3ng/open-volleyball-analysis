@@ -13,10 +13,6 @@ import numpy as np
 from vball_footage.court import CourtMap, map_at, to_court
 from vball_footage.roster import Roster, is_verified, player_for, stretches_of
 
-# A guess is named automatically only when it beats the next likeliest player by this much. On the first
-# 538 stretches named by hand (home gym, each guessed from all the others) this named 83% of them and 98.4% of
-# those were right; with no margin, 93% were right.
-AUTO_MARGIN = 0.02
 MAX_CHOICES = 7  # the eighth card in the editor is "Someone else?", which lists the rest
 # How far outside the fitted court someone may stand and still count as a player, as a share of the court's
 # width or length. Servers stand well behind the end lines; along the sidelines sit the scorekeepers, people
@@ -128,21 +124,6 @@ class Suggester:
         others = sorted((owner for owner in self._names if owner not in offered),
                         key=lambda owner: (owner in busy, -seen[owner]))
         return ranked + [Choice(owner, self._names[owner], None) for owner in others[:MAX_CHOICES - len(ranked)]]
-
-    def confident_names(self, track_ids: list[int]) -> dict[int, str]:
-        """A name for each of these stretches whose likeliest player clearly beats the next, most clear-cut first,
-        never giving one player two stretches at the same moment."""
-        candidates = []
-        for track_id in track_ids:
-            ranked = sorted(self.scores(track_id).items(), key=lambda item: -item[1])
-            if len(ranked) >= 2 and ranked[0][1] - ranked[1][1] >= AUTO_MARGIN:
-                candidates.append((ranked[0][1] - ranked[1][1], track_id, ranked[0][0]))
-        given: dict[int, str] = {}
-        for _, track_id, owner in sorted(candidates, reverse=True):
-            span = self._spans[track_id]
-            if not any(other == owner and overlaps(self._spans[other_id], span) for other_id, other in given.items()):
-                given[track_id] = owner
-        return given
 
     def unnamed_between(self, start: float, end: float) -> list[int]:
         window = TrackSpan(-1, start, end)

@@ -1,7 +1,6 @@
 """Local timeline editor: serves a page on localhost where spans can be trimmed by hand."""
 
 import json
-import math
 import re
 import threading
 from concurrent.futures import ThreadPoolExecutor
@@ -240,9 +239,6 @@ def make_handler(session: EditorSession, port: int) -> type[BaseHTTPRequestHandl
             elif self.path.startswith("/api/stretch"):
                 query = parse_qs(urlsplit(self.path).query)
                 self._send_stretch(files, query)
-            elif self.path == "/api/confident_names":
-                self._send_bytes(json.dumps(confident_names(files.spans_json.parent, files.proxy)).encode(),
-                                 "application/json")
             elif self.path.startswith("/api/suggestions"):
                 self._send_suggestions(files, parse_qs(urlsplit(self.path).query))
             elif self.path.startswith("/api/court/lines"):
@@ -644,18 +640,6 @@ def _build_suggester(review_dir: Path, video: Path) -> tuple[Suggester, set[int]
     players_only = on_court_tracks(stretches, maps) if maps else None
     off_court = sorted({int(track["id"]) for track in stretches} - players_only) if players_only is not None else []
     return Suggester(tracks, roster, vectors), players_only, off_court
-
-
-def confident_names(review_dir: Path, video: Path) -> dict[str, str]:
-    """For the whole video: a name for each unnamed person on court whose likeliest player clearly beats the
-    next (see AUTO_MARGIN), as {stretch id: player id}."""
-    built = _build_suggester(review_dir, video)
-    if built is None:
-        return {}
-    suggester, players_only, _ = built
-    unnamed = [track_id for track_id in suggester.unnamed_between(0.0, math.inf)
-               if players_only is None or track_id in players_only]
-    return {str(track_id): owner for track_id, owner in suggester.confident_names(unnamed).items()}
 
 
 def suggestions_between(review_dir: Path, video: Path, start: float, end: float) -> dict[str, object]:

@@ -2203,11 +2203,15 @@
   }
 
   function reviewCandidates(choices) {
-    // Per player, the stretches left to name that the guesses give them, longest first, never two at once.
+    // Per player, the stretches left to name that the guesses give them (the longest kept when two are at
+    // once), shown least alike first: on the home gym's hidden names, all 7 wrong guesses among 121 clips of 2 s
+    // or more were in the first quarter in that order, so once the pictures look right the rest can be trusted.
     const byPlayer = new Map();
+    const score = new Map();
     for (const track of namingQueue()) {
       const guess = likeliestGuess(track.id, choices);
       if (!guess) continue;
+      score.set(track.id, guess.score);
       if (!byPlayer.has(guess.player_id)) byPlayer.set(guess.player_id, []);
       byPlayer.get(guess.player_id).push(track);
     }
@@ -2220,7 +2224,7 @@
         if ([...taken, ...kept].some((other) => sameTime(other, track))) continue;
         kept.push(track);
       }
-      byPlayer.set(playerId, kept);
+      byPlayer.set(playerId, kept.sort((first, second) => score.get(first.id) - score.get(second.id)));
     }
     return byPlayer;
   }
@@ -2247,7 +2251,7 @@
     const player = playerById(playerId);
     reviewPlayerId = playerId;
     reviewTiles = tracks;
-    document.getElementById("reviewTitle").textContent = `Is this ${displayName(player)}? (${tracks.length})`;
+    document.getElementById("reviewTitle").textContent = `Is this ${displayName(player)}? (${tracks.length}, least sure first)`;
     document.getElementById("reviewPhoto").src = photoUrl(player) || "";
     lastReviewX = null;
     document.getElementById("reviewZoom").hidden = true;

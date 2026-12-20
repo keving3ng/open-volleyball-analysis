@@ -5,7 +5,7 @@ import cv2
 import numpy as np
 
 from vball_footage.roster import Roster
-from vball_footage.stretch_strip import TILE_HEIGHT, stretch_strip
+from vball_footage.stretch_strip import TILE_HEIGHT, TileCache, stretch_strip
 
 
 def _video(path: Path, frames: int) -> None:
@@ -25,3 +25,14 @@ def test_strip_shows_one_tile_per_moment_and_none_for_an_unknown_track(tmp_path:
     image = cv2.imdecode(np.frombuffer(strip, np.uint8), cv2.IMREAD_COLOR)
     assert image.shape[0] == TILE_HEIGHT
     assert stretch_strip(video, tracks, Roster([], []), 8) is None
+
+
+def test_tile_cache_keeps_the_newest_up_to_its_limit() -> None:
+    cache = TileCache(limit=2)
+    tile = np.zeros((1, 1, 3), dtype=np.uint8)
+    cache.put(("a",), tile)
+    cache.put(("b",), tile)
+    assert cache.get(("a",)) is not None  # "a" is now the newest
+    cache.put(("c",), tile)
+    assert cache.get(("b",)) is None
+    assert cache.get(("a",)) is not None

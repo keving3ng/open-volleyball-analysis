@@ -2622,8 +2622,11 @@
     wait.hidden = false;
     wait.replaceChildren(...picks.map(() => Object.assign(document.createElement("span"), { className: "stripPlaceholder" })));
     wait.title = "Loading pictures…";
-    strip.onload = () => { strip.hidden = false; remove.hidden = false; wait.hidden = true; };
-    const source = `/api/stretch?track=${trackId}&n=${track.samples.length}`;
+    strip.onload = () => {
+      strip.hidden = false; remove.hidden = false; wait.hidden = true;
+      fetchNextStripAhead(trackId);
+    };
+    const source = stripUrl(track);
     let retried = false;
     strip.onerror = () => {
       // A stretch made by a split this moment may not be saved yet: try once more after the save.
@@ -2790,24 +2793,47 @@
     mergeInto(from, into);
   }
 
-  function nextUnnamed() {
+  function nextUnnamedTarget(skipTrackId = null) {
     // Rally by rally: the unnamed person seen longest in this rally, else the first rally after it with one.
     const current = currentRally();
     const ordered = autoSpans.filter((span) => !current || span.start >= current.start);
     for (const span of ordered) {
       let best = null;
       for (const track of shownTracks) {
-        if (ownerByTrack.has(track.id) || setAside(track.id) || notForNaming(track)) continue;
+        if (track.id === skipTrackId || ownerByTrack.has(track.id) || setAside(track.id) || notForNaming(track)) continue;
         const inside = track.samples.filter((sample) => span.start <= sample.t && sample.t <= span.end);
         if (inside.length > (best?.inside.length ?? 0)) best = { track, inside };
       }
-      if (!best) continue;
-      video.currentTime = best.inside[Math.floor(best.inside.length / 2)].t;
-      selectTrack(best.track.id);
+      if (best) return { track: best.track, time: best.inside[Math.floor(best.inside.length / 2)].t };
+    }
+    return null;
+  }
+
+  function nextUnnamed() {
+    const target = nextUnnamedTarget();
+    if (!target) {
+      showSnackbar("Everyone is named from this rally on");
+      clearSelection();
       return;
     }
-    showSnackbar("Everyone is named from this rally on");
-    clearSelection();
+    video.currentTime = target.time;
+    selectTrack(target.track.id);
+  }
+
+  function stripUrl(track) {
+    return `/api/stretch?track=${track.id}&n=${track.samples.length}`;
+  }
+
+  const fetchedAhead = new Set();
+
+  function fetchNextStripAhead(currentTrackId) {
+    // While this person is named, fetch who comes next (the other person from a ×, else the next unnamed), so
+    // their pictures show at once.
+    const queued = otherQueue.map(trackById).find((track) => track && !ownerByTrack.has(track.id));
+    const next = queued || nextUnnamedTarget(currentTrackId)?.track;
+    if (!next || fetchedAhead.has(stripUrl(next))) return;
+    fetchedAhead.add(stripUrl(next));
+    new Image().src = stripUrl(next);
   }
 
 

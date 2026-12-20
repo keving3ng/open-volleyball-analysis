@@ -2,6 +2,8 @@
 when, at the moment on screen, they stand in front of or behind someone else."""
 
 import json
+import threading
+from collections import OrderedDict
 from collections.abc import Callable
 from pathlib import Path
 
@@ -22,6 +24,7 @@ BODY_COLOUR = (80, 220, 60)  # green, in OpenCV's blue-green-red order
 FOOT_COLOUR = (60, 220, 255)
 LINE_WIDTH = 3
 FOOT_RADIUS = 7
+MAX_CACHED_TILES = 1000  # about 70 MB: every picture of a few hundred people
 
 
 # The body outline of the person in a box at a time, in frame pixels, or None when it can't be found.
@@ -51,6 +54,33 @@ def _tile(frame: np.ndarray, box: list[float], body: list[tuple[int, int]] | Non
     return tile
 
 
+class TileCache:
+    """Finished pictures by video, time and box, newest kept, so a strip or photo shown again (a guess card, the
+    next person's strip fetched ahead) is ready without reading the video or finding the body again."""
+
+    def __init__(self, limit: int = MAX_CACHED_TILES) -> None:
+        self._limit = limit
+        self._tiles: OrderedDict[tuple, np.ndarray] = OrderedDict()
+        self._lock = threading.Lock()
+
+    def get(self, key: tuple) -> np.ndarray | None:
+        with self._lock:
+            tile = self._tiles.get(key)
+            if tile is not None:
+                self._tiles.move_to_end(key)
+            return tile
+
+    def put(self, key: tuple, tile: np.ndarray) -> None:
+        with self._lock:
+            self._tiles[key] = tile
+            self._tiles.move_to_end(key)
+            while len(self._tiles) > self._limit:
+                self._tiles.popitem(last=False)
+
+
+TILES = TileCache()
+
+
 def _picks(samples: list[dict], moments: int, at: float | None) -> list[int]:
     if at is None:
         return spread_picks(len(samples), moments)
@@ -70,12 +100,24 @@ def stretch_strip(video: Path, tracks_path: Path, roster: Roster, track_id: int,
     tiles = []
     for index in _picks(samples, moments, at):
         time, box = float(samples[index]["t"]), samples[index]["box"]
-        frame = frame_at(video, time)
-        if frame is None:
-            continue
-        body = outline_for(frame, time, tuple(box)) if outline_for else None
-        tiles.append(_tile(frame, box, body))
+        tile = _cached_tile(video, time, box, outline_for)
+        if tile is not None:
+            tiles.append(tile)
     if not tiles:
         return None
     ok, encoded = cv2.imencode(".jpg", np.hstack(tiles), [cv2.IMWRITE_JPEG_QUALITY, JPEG_QUALITY])
     return encoded.tobytes() if ok else None
+
+
+def _cached_tile(video: Path, time: float, box: list[float], outline_for: OutlineFor | None) -> np.ndarray | None:
+    key = (str(video), time, tuple(box), outline_for is not None)
+    tile = TILES.get(key)
+    if tile is not None:
+        return tile
+    frame = frame_at(video, time)
+    if frame is None:
+        return None
+    body = outline_for(frame, time, tuple(box)) if outline_for else None
+    tile = _tile(frame, box, body)
+    TILES.put(key, tile)
+    return tile

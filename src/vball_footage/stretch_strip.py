@@ -2,6 +2,7 @@
 when, at the moment on screen, they stand in front of or behind someone else."""
 
 import json
+from collections.abc import Callable
 from pathlib import Path
 
 import cv2
@@ -22,15 +23,24 @@ LINE_WIDTH = 3
 FOOT_RADIUS = 7
 
 
-def _tile(frame: np.ndarray, box: list[float]) -> np.ndarray:
-    """The box with some room around it, fitted into a tile, the box outlined and a dot at the feet."""
+# The body outline of the person in a box at a time, in frame pixels, or None when it can't be found.
+OutlineFor = Callable[[np.ndarray, float, tuple[float, float, float, float]], list[tuple[int, int]] | None]
+
+
+def _tile(frame: np.ndarray, box: list[float], body: list[tuple[int, int]] | None = None) -> np.ndarray:
+    """The box with some room around it, fitted into a tile, the person outlined (their body when known, else
+    the box) and a dot at the feet."""
     x1, y1, x2, y2 = box
     pad = CROP_PAD * max(x2 - x1, y2 - y1)
     height, width = frame.shape[:2]
     left, top = int(max(0, x1 - pad)), int(max(0, y1 - pad))
     right, bottom = int(min(width, x2 + pad)), int(min(height, y2 + pad))
     crop = frame[top:bottom, left:right].copy()
-    cv2.rectangle(crop, (int(x1 - left), int(y1 - top)), (int(x2 - left), int(y2 - top)), BOX_COLOUR, LINE_WIDTH)
+    if body:
+        points = np.array([(x - left, y - top) for x, y in body], dtype=np.int32)
+        cv2.polylines(crop, [points], isClosed=True, color=BOX_COLOUR, thickness=LINE_WIDTH)
+    else:
+        cv2.rectangle(crop, (int(x1 - left), int(y1 - top)), (int(x2 - left), int(y2 - top)), BOX_COLOUR, LINE_WIDTH)
     cv2.circle(crop, (int((x1 + x2) / 2 - left), int(y2 - top)), FOOT_RADIUS, FOOT_COLOUR, -1)
     scale = min(TILE_WIDTH / crop.shape[1], TILE_HEIGHT / crop.shape[0])
     resized = cv2.resize(crop, (max(1, int(crop.shape[1] * scale)), max(1, int(crop.shape[0] * scale))))
@@ -41,7 +51,7 @@ def _tile(frame: np.ndarray, box: list[float]) -> np.ndarray:
 
 
 def stretch_strip(video: Path, tracks_path: Path, roster: Roster, track_id: int,
-                  moments: int = STRIP_MOMENTS) -> bytes | None:
+                  moments: int = STRIP_MOMENTS, outline_for: OutlineFor | None = None) -> bytes | None:
     """JPEG bytes of the strip, or None when the track is unknown or no frame could be read."""
     tracks = stretches_of(json.loads(tracks_path.read_text())["tracks"], roster)
     track = next((track for track in tracks if int(track["id"]) == track_id), None)
@@ -50,9 +60,12 @@ def stretch_strip(video: Path, tracks_path: Path, roster: Roster, track_id: int,
     samples = track["samples"]
     tiles = []
     for index in spread_picks(len(samples), moments):
-        frame = frame_at(video, float(samples[index]["t"]))
-        if frame is not None:
-            tiles.append(_tile(frame, samples[index]["box"]))
+        time, box = float(samples[index]["t"]), samples[index]["box"]
+        frame = frame_at(video, time)
+        if frame is None:
+            continue
+        body = outline_for(frame, time, tuple(box)) if outline_for else None
+        tiles.append(_tile(frame, box, body))
     if not tiles:
         return None
     ok, encoded = cv2.imencode(".jpg", np.hstack(tiles), [cv2.IMWRITE_JPEG_QUALITY, JPEG_QUALITY])

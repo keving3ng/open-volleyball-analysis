@@ -12,6 +12,7 @@ from urllib.parse import parse_qs, quote, urlsplit
 import numpy as np
 
 from vball_footage.ball import fast_ball_seconds, last_fast_ball_times, read_ball_track
+from vball_footage.body_outline import Outliner
 from vball_footage.court import (
     COURT_FILE_NAME,
     court_maps_from,
@@ -62,6 +63,7 @@ MAX_BODY_BYTES = 1024 * 1024
 # A clip with less fast, high ball than this is shown as "check": in tests on 7 gyms it caught every
 # false clip, and also flagged real failed serves, so it marks clips for review and never removes them.
 CHECK_FAST_BALL_SECONDS = 1.0
+SAME_SAMPLE_SECONDS = 0.01
 BALL_LANDS_SECONDS = 1.5  # from the last fast ball to the ball being down
 
 
@@ -227,6 +229,8 @@ def make_handler(session: EditorSession, port: int) -> type[BaseHTTPRequestHandl
                 self._send_bytes(json.dumps(asdict(roster)).encode(), "application/json")
             elif self.path.startswith("/api/cut"):
                 self._send_cut(files, parse_qs(urlsplit(self.path).query))
+            elif self.path.startswith("/api/outline"):
+                self._send_outline(files, parse_qs(urlsplit(self.path).query))
             elif self.path.startswith("/api/stretch"):
                 query = parse_qs(urlsplit(self.path).query)
                 self._send_stretch(files, query.get("track", [""])[0], query.get("moments", [""])[0])
@@ -440,11 +444,20 @@ def make_handler(session: EditorSession, port: int) -> type[BaseHTTPRequestHandl
             moments = int(moments_text) if moments_text.isdigit() else STRIP_MOMENTS
             review = files.spans_json.parent
             strip = stretch_strip(files.proxy, review / TRACKS_FILE_NAME, read_roster(review / ROSTER_FILE_NAME),
-                                  int(track_text), max(1, min(moments, STRIP_MOMENTS)))
+                                  int(track_text), max(1, min(moments, STRIP_MOMENTS)), OUTLINER.outline)
             if strip is None:
                 self.send_error(404, "No such stretch")
                 return
             self._send_bytes(strip, "image/jpeg")
+
+        def _send_outline(self, files: EditorFiles, query: dict[str, list[str]]) -> None:
+            try:
+                track_id, time = int(query["track"][0]), float(query["t"][0])
+            except (KeyError, ValueError):
+                self.send_error(400, "track and t are needed")
+                return
+            body = outline_at(files.proxy, files.spans_json.parent, track_id, time)
+            self._send_bytes(json.dumps({"outline": body}).encode(), "application/json")
 
         def _send_suggestions(self, files: EditorFiles, query: dict[str, list[str]]) -> None:
             try:
@@ -564,6 +577,22 @@ def _byte_range(match: re.Match[str] | None, size: int) -> tuple[int, int]:
 
 _SPLIT_VECTORS: dict[tuple[int, float, float], np.ndarray] = {}
 _REID_MODEL: list[ReidModel] = []
+OUTLINER = Outliner()
+
+
+def outline_at(video: Path, review_dir: Path, track_id: int, time: float) -> list[tuple[int, int]] | None:
+    """The body outline of a stretch's person at one of its sample times, or None when it can't be found."""
+    tracks = stretches_of(json.loads((review_dir / TRACKS_FILE_NAME).read_text())["tracks"],
+                          read_roster(review_dir / ROSTER_FILE_NAME))
+    track = next((track for track in tracks if int(track["id"]) == track_id), None)
+    sample = next((sample for sample in track["samples"] if abs(float(sample["t"]) - time) < SAME_SAMPLE_SECONDS),
+                  None) if track else None
+    if sample is None:
+        return None
+    frame = frame_at(video, float(sample["t"]))
+    if frame is None:
+        return None
+    return OUTLINER.outline(frame, float(sample["t"]), tuple(sample["box"]))
 
 
 def reid_model() -> ReidModel:

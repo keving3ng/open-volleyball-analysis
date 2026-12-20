@@ -1821,7 +1821,7 @@
       const empty = roster.not_person.includes(track.id);
       const watching = roster.not_player.includes(track.id);
       const skipped = setAside(track.id);
-      if (isSelected) drawZoom(box);
+      if (isSelected) drawZoom(box, bodyOutlineFor(track));
       let colour = owner ? "#3ecf8e" : "#ffb020";
       if (skipped) colour = "#8a8f96";
       if (mixed) colour = "#ff5a5a";
@@ -2225,7 +2225,32 @@
     assignSelected(playerNamed(nextGenericName()), false);
   }
 
-  function drawZoom(box) {
+  const bodyOutlines = new Map();  // "track@time" → outline points in track pixels, or null when none was found
+
+  function bodyOutlineFor(track) {
+    // The outline of the body at the sample shown now, fetched once while paused (playback moves too fast).
+    const now = video.currentTime;
+    let sample = null;
+    for (const item of track.samples) {
+      if (item.t > now) break;
+      sample = item;
+    }
+    if (!sample || Math.abs(sample.t - now) > OUTLINE_NEAR_SECONDS) return null;
+    const key = `${track.id}@${sample.t}`;
+    if (bodyOutlines.has(key)) return bodyOutlines.get(key);
+    if (!video.paused) return null;
+    bodyOutlines.set(key, null);
+    fetch(`/api/outline?track=${track.id}&t=${sample.t}`)
+      .then((response) => (response.ok ? response.json() : { outline: null }))
+      .then((answer) => {
+        bodyOutlines.set(key, answer.outline);
+        if (answer.outline && selectedTrackId === track.id) drawPlayers();
+      })
+      .catch(() => bodyOutlines.delete(key));
+    return null;
+  }
+
+  function drawZoom(box, body) {
     // The selected person close up, with some room around them, beside the name box.
     const canvas = document.getElementById("playerZoom");
     if (!video.videoWidth) return;
@@ -2244,6 +2269,7 @@
     // Dim everything outside the box and mark the feet: when people overlap, the feet show who is meant.
     const toCanvas = (x, y) => [offsetX + (x * scaleX - sx) * fit, offsetY + (y * scaleY - sy) * fit];
     const [left, top] = toCanvas(box[0], box[1]), [right, bottom] = toCanvas(box[2], box[3]);
+    if (body) { drawBodyOutline(context, body.map(([x, y]) => toCanvas(x, y)), left, right, bottom); return; }
     context.fillStyle = "rgba(0,0,0,0.55)";
     context.fillRect(0, 0, canvas.width, top);
     context.fillRect(0, bottom, canvas.width, canvas.height - bottom);
@@ -2252,6 +2278,23 @@
     context.strokeStyle = "#ffffff";
     context.lineWidth = 2;
     context.strokeRect(left, top, right - left, bottom - top);
+    drawFeet(context, (left + right) / 2, bottom, 7);
+  }
+
+  function drawBodyOutline(context, points, left, right, bottom) {
+    // Dim everything but the person's body, trace it, and mark the feet.
+    const shape = new Path2D();
+    shape.moveTo(...points[0]);
+    for (const point of points.slice(1)) shape.lineTo(...point);
+    shape.closePath();
+    const outside = new Path2D();
+    outside.rect(0, 0, context.canvas.width, context.canvas.height);
+    outside.addPath(shape);
+    context.fillStyle = "rgba(0,0,0,0.55)";
+    context.fill(outside, "evenodd");
+    context.strokeStyle = "#ffffff";
+    context.lineWidth = 2;
+    context.stroke(shape);
     drawFeet(context, (left + right) / 2, bottom, 7);
   }
 
@@ -2272,6 +2315,7 @@
   }
 
   const STRIP_RETRY_MS = 800;
+  const OUTLINE_NEAR_SECONDS = 0.5;  // tracker samples are a few per second; farther off, the body has moved
   const STRIP_MOMENTS = 6;  // must match STRIP_MOMENTS in stretch_strip.py
 
   function stripPicks(count) {

@@ -135,6 +135,10 @@ and it is kept as a record of where the tracker swapped people. **Not a player**
 court check let through. **Not a person** does the same for a box with
 nobody in it (a post, a bag, a shadow), and keeps it as a detector mistake.
 
+Under each strip picture, **Bad box** marks a moment where the box missed its person (it sits between
+people or on empty floor). The stretch keeps its name; the mark is saved in roster.json (`bad_boxes`) as a
+label for tuning the detector. Click it again to unmark.
+
 If you don't know someone, press **Unnamed** (or Enter on an empty box): they get a letter, A, B, C and so on.
 The guesses include letters, so the same stranger in a later rally is usually offered as `A?`. At the end,
 **Edit player list** shows everyone named in the video side by side, letters first: drag a card onto another if

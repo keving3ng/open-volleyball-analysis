@@ -188,3 +188,18 @@ def test_a_player_keeps_a_chosen_photo() -> None:
     assert roster is not None
     assert (roster.players[0].photo_track, roster.players[0].photo_time) == (42, 12.5)
     assert roster_from({"players": [{"id": "p1", "name": "A", "photo_track": "42"}]}) is None
+
+
+@pytest.mark.parametrize(("bad_boxes", "valid"), [
+    ([{"track": 4, "t": 12.5}], True),
+    ([{"track": 4, "t": 12}], True),
+    ([{"track": "4", "t": 12.5}], False),
+    ([{"track": 4, "t": "soon"}], False),
+    ([{"track": 4}], False),
+    ({"track": 4, "t": 1.0}, False),
+])
+def test_bad_boxes_are_read_or_rejected(bad_boxes: object, valid: bool) -> None:
+    roster = roster_from({"players": [], "splits": [], "bad_boxes": bad_boxes})
+    assert (roster is not None) == valid
+    if roster is not None:
+        assert roster.bad_boxes[0].track == 4

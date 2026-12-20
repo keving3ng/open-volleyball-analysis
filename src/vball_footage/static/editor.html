@@ -46,7 +46,11 @@
   .panelLine { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
   .stripCount { min-width: 44px; text-align: center; color: #9aa0a6; font-size: 13px; line-height: 1.3; }
   .stripCount strong { display: block; color: #e8e8e8; font-size: 22px; }
-  .stripTile { position: relative; flex: 1; display: flex; justify-content: center; align-items: flex-start; }
+  .stripTile { position: relative; flex: 1; display: flex; flex-direction: column; justify-content: space-between; align-items: center; }
+  .stripRemove button.badBoxButton { margin: 0 auto 4px auto; font-size: 12px; border-radius: 4px; }
+  .stripTile.bad::after { content: "bad box"; position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+    background: rgba(120,60,20,0.55); color: #fff; font-size: 13px; pointer-events: none; }
+  .stripTile.bad .badBoxButton { position: relative; z-index: 1; background: #ffdc3c; color: #000; }
   .stripTile.removed::after { content: ""; position: absolute; inset: 0; background: rgba(40,42,46,0.8); }
   .stripTile.removed button { visibility: hidden; }
   .rosterBar #playerName { width: 260px; font-size: 16px; padding: 6px 8px; }
@@ -1800,7 +1804,7 @@
   const LETTERS = 26;
   const CHAR_A = 65;
   let playerTracks = null;
-  let roster = { players: [], splits: [], not_named: [], skipped: [], accepted: [], mixed: [], not_person: [], not_player: [], removed: [] };
+  let roster = { players: [], splits: [], not_named: [], skipped: [], accepted: [], mixed: [], not_person: [], not_player: [], removed: [], bad_boxes: [] };
   let suggestions = { ready: false, choices: {}, assign: {} };
   let offCourtIds = new Set();
   let playWindows = [];  // the part of each clip with play in it; after it people huddle and high-five
@@ -2178,7 +2182,7 @@
 
   function clearNames() {
     if (!confirm("Remove every name, skip and split in this video? Undo can bring them back until you reload.")) return;
-    roster = { players: [], splits: [], not_named: [], skipped: [], accepted: [], mixed: [], not_person: [], not_player: [], removed: [] };
+    roster = { players: [], splits: [], not_named: [], skipped: [], accepted: [], mixed: [], not_person: [], not_player: [], removed: [], bad_boxes: [] };
     clearSelection();
     if (playerTracks) rebuildTracks();  // splits may have changed
     saveRoster();
@@ -2614,9 +2618,31 @@
       button.addEventListener("click", (event) => { event.stopPropagation(); removeStripPicture(tile); });
       const cell = document.createElement("span");
       cell.className = "stripTile";
-      cell.append(button);
+      cell.classList.toggle("bad", isBadBox(trackId, stripShown.times[tile]));
+      cell.append(button, badBoxButton(trackId, stripShown.times[tile], cell));
       return cell;
     }));
+  }
+
+  function isBadBox(trackId, time) {
+    return roster.bad_boxes.some((box) => box.track === trackId && box.t === time);
+  }
+
+  function badBoxButton(trackId, time, cell) {
+    // The box missed its person (between people, on empty floor): kept in the stretch, saved to tune the detector.
+    const button = document.createElement("button");
+    button.className = "badBoxButton";
+    button.textContent = "Bad box";
+    button.title = "The box misses the person here: mark it as a detection mistake (click again to unmark)";
+    button.addEventListener("click", (event) => {
+      event.stopPropagation();
+      const marked = isBadBox(trackId, time);
+      roster.bad_boxes = marked ? roster.bad_boxes.filter((box) => !(box.track === trackId && box.t === time))
+        : [...roster.bad_boxes, { track: trackId, t: time }];
+      cell.classList.toggle("bad", !marked);
+      saveRoster();
+    });
+    return button;
   }
 
   function greyStripPicture(tile) {

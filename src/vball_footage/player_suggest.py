@@ -68,6 +68,7 @@ class Suggester:
             if owner is not None:
                 self._owner[track_id] = owner
         self._names = {player.id: player.name for player in roster.players}
+        self._skipped = set(roster.skipped)  # looked at and left unnamed on purpose: never guessed
 
     def _busy(self, span: TrackSpan) -> set[str]:
         return {owner for track_id, owner in self._owner.items()
@@ -93,7 +94,7 @@ class Suggester:
     def unnamed_between(self, start: float, end: float) -> list[int]:
         window = TrackSpan(-1, start, end)
         return [track_id for track_id, span in self._spans.items()
-                if track_id not in self._owner and overlaps(span, window)]
+                if track_id not in self._owner and track_id not in self._skipped and overlaps(span, window)]
 
     def assign(self, start: float, end: float, players_only: set[int] | None = None) -> dict[int, str]:
         """A name for each unnamed track in the range, decided together: the most alike pairs first, and a

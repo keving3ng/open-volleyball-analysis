@@ -21,6 +21,8 @@
   .rosterRow[hidden] { display: none; }
   .rosterHint { color: #9aa0a6; font-size: 13px; }
   .playerChoices button { margin-right: 6px; }
+  .playerStrip { height: 200px; border-radius: 4px; background: #000; }
+  .playerStrip[src=""] { display: none; }
   .playerZoom { background: #000; border: 2px solid #ffffff; border-radius: 4px; }
   .rosterBar #playerName { width: 260px; font-size: 16px; padding: 6px 8px; }
   .rosterBar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 8px 0; padding: 8px 12px; background: #23262b; border-radius: 6px; font-size: 14px; }
@@ -133,11 +135,13 @@
 <div class="rosterBar" id="rosterBar" hidden>
   <div class="rosterRow"><span id="rosterNote"></span></div>
   <div class="rosterRow" id="selectedPanel" hidden>
-    <canvas id="playerZoom" class="playerZoom" width="180" height="270" title="The selected person, close up"></canvas>
+    <canvas id="playerZoom" class="playerZoom" width="180" height="270" title="The selected person, close up; the yellow dot is at their feet"></canvas>
+    <img id="playerStrip" class="playerStrip" alt="" title="The same person at other moments of this stretch">
     <input id="playerName" list="playerNames" maxlength="60" autocomplete="off">
     <datalist id="playerNames"></datalist>
     <button id="nameButton">Name</button>
     <button id="skipPerson" title="Don't know them: name them A, B, C... for now (rename later with Merge)">Skip</button>
+    <button id="skipAgain" title="Someone you already skipped once: leave them unnamed, without a new letter (Next unnamed won't come back to them)">Skip again</button>
     <span id="playerChoices" class="playerChoices" title="Who they look most like, best first"></span>
     <span class="rosterHint">Enter names this stretch, Shift+Enter the whole shirt group, Enter on an empty box names them A, B, C..., Esc cancels</span>
   </div>
@@ -1754,6 +1758,11 @@
       rect.addEventListener("pointerdown", (event) => { event.stopPropagation(); selectTrack(track.id); });
       rect.addEventListener("click", (event) => event.stopPropagation());
       playersLayer.appendChild(rect);
+      if (isSelected) {
+        // The feet of the person meant: a box can take in people standing behind them.
+        playersLayer.appendChild(svgElement("circle", { cx: (box[0] + box[2]) / 2, cy: box[3], r: 14, fill: "#ffdc3c",
+          stroke: "#000", "stroke-width": 4, "pointer-events": "none" }));
+      }
       const number = owner ? roster.players.indexOf(owner) + 1 : 0;
       const label = svgElement("text", { x: box[0] + 6, y: box[1] - 10, fill: colour, "font-size": 44, "font-weight": 700,
         stroke: "#000", "stroke-width": 8, "paint-order": "stroke", "pointer-events": "none" });
@@ -1872,6 +1881,7 @@
     const guess = owner ? "" : guessName(trackById(trackId)) || playerById(suggestions.assign[trackId])?.name || choices[0]?.name || "";
     nameInput.value = guess;
     drawChoices(choices);
+    document.getElementById("playerStrip").src = `/api/stretch?track=${trackId}`;
     nameInput.placeholder = owner ? `${owner.name}: type to rename, Enter` : "Who is this? Type a name, Enter";
     if (guess) nameInput.select();
     document.getElementById("selectedPanel").hidden = false;
@@ -1977,6 +1987,16 @@
     }
   }
 
+  function skipAgain() {
+    // Seen before and not worth a name: no new letter, just left out of Next unnamed and the guesses.
+    const track = selectedTrack();
+    if (!track) { showSnackbar("Click a box first"); return; }
+    unnameTrack(track);
+    if (!roster.skipped.includes(track.id)) roster.skipped.push(track.id);
+    saveRoster();
+    if (document.getElementById("autoNext").checked) nextUnnamed(); else clearSelection();
+  }
+
   function skipSelected() {
     // Someone unknown: give them a placeholder name (A, B, C...) so they can be told apart and renamed later.
     if (!selectedTrack()) { showSnackbar("Click a box first"); return; }
@@ -1997,7 +2017,30 @@
     context.fillStyle = "#000";
     context.fillRect(0, 0, canvas.width, canvas.height);
     const fit = Math.min(canvas.width / sw, canvas.height / sh);
-    context.drawImage(video, sx, sy, sw, sh, (canvas.width - sw * fit) / 2, (canvas.height - sh * fit) / 2, sw * fit, sh * fit);
+    const offsetX = (canvas.width - sw * fit) / 2, offsetY = (canvas.height - sh * fit) / 2;
+    context.drawImage(video, sx, sy, sw, sh, offsetX, offsetY, sw * fit, sh * fit);
+    // Dim everything outside the box and mark the feet: when people overlap, the feet show who is meant.
+    const toCanvas = (x, y) => [offsetX + (x * scaleX - sx) * fit, offsetY + (y * scaleY - sy) * fit];
+    const [left, top] = toCanvas(box[0], box[1]), [right, bottom] = toCanvas(box[2], box[3]);
+    context.fillStyle = "rgba(0,0,0,0.55)";
+    context.fillRect(0, 0, canvas.width, top);
+    context.fillRect(0, bottom, canvas.width, canvas.height - bottom);
+    context.fillRect(0, top, left, bottom - top);
+    context.fillRect(right, top, canvas.width - right, bottom - top);
+    context.strokeStyle = "#ffffff";
+    context.lineWidth = 2;
+    context.strokeRect(left, top, right - left, bottom - top);
+    drawFeet(context, (left + right) / 2, bottom, 7);
+  }
+
+  function drawFeet(context, x, y, radius) {
+    context.fillStyle = "#ffdc3c";
+    context.strokeStyle = "#000000";
+    context.lineWidth = 2;
+    context.beginPath();
+    context.arc(x, y, radius, 0, 2 * Math.PI);
+    context.fill();
+    context.stroke();
   }
 
   function nameFromInput(wholeGroup) {
@@ -2083,6 +2126,7 @@
   });
   document.getElementById("nameButton").addEventListener("click", () => nameFromInput(false));
   document.getElementById("skipPerson").addEventListener("click", skipSelected);
+  document.getElementById("skipAgain").addEventListener("click", skipAgain);
   document.getElementById("acceptRally").addEventListener("click", acceptRally);
   document.getElementById("splitTrack").addEventListener("click", splitSelected);
   document.getElementById("unnameBox").addEventListener("click", () => {

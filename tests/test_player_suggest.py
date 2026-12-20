@@ -49,3 +49,9 @@ def test_only_people_standing_on_the_court_count_as_players() -> None:
     player = {"id": 1, "samples": [{"t": 0, "box": [40, 20, 60, 50]}]}
     watcher = {"id": 2, "samples": [{"t": 0, "box": [180, 20, 200, 50]}]}
     assert on_court_tracks([player, watcher], [court]) == {1}
+
+
+def test_people_skipped_on_purpose_are_not_guessed() -> None:
+    tracks = [_track(1, 0, 5), _track(3, 10, 15)]
+    roster = Roster([Player("p1", "Sam", tracks=[1])], [], skipped=[3])
+    assert Suggester(tracks, roster, {1: RED, 3: REDDISH}).assign(9, 16) == {}

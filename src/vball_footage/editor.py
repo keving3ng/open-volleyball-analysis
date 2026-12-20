@@ -42,6 +42,7 @@ from vball_footage.roster import (
     write_named_boxes,
     write_roster,
 )
+from vball_footage.stretch_strip import stretch_strip
 
 STATIC_DIR = Path(__file__).parent / "static"
 CHUNK_BYTES = 1024 * 1024
@@ -201,6 +202,8 @@ def make_handler(session: EditorSession, port: int) -> type[BaseHTTPRequestHandl
             elif self.path == "/api/roster":
                 roster = read_roster(files.spans_json.parent / ROSTER_FILE_NAME)
                 self._send_bytes(json.dumps(asdict(roster)).encode(), "application/json")
+            elif self.path.startswith("/api/stretch"):
+                self._send_stretch(files, parse_qs(urlsplit(self.path).query).get("track", [""])[0])
             elif self.path.startswith("/api/suggestions"):
                 self._send_suggestions(files, parse_qs(urlsplit(self.path).query))
             elif self.path.startswith("/api/court/lines"):
@@ -385,6 +388,18 @@ def make_handler(session: EditorSession, port: int) -> type[BaseHTTPRequestHandl
         def _origin_allowed(self) -> bool:
             origin = self.headers.get("Origin")
             return origin is None or origin in allowed_origins
+
+        def _send_stretch(self, files: EditorFiles, track_text: str) -> None:
+            if not track_text.lstrip("-").isdigit():
+                self.send_error(400, "track must be a whole number")
+                return
+            review = files.spans_json.parent
+            strip = stretch_strip(files.proxy, review / TRACKS_FILE_NAME, read_roster(review / ROSTER_FILE_NAME),
+                                  int(track_text))
+            if strip is None:
+                self.send_error(404, "No such stretch")
+                return
+            self._send_bytes(strip, "image/jpeg")
 
         def _send_suggestions(self, files: EditorFiles, query: dict[str, list[str]]) -> None:
             try:

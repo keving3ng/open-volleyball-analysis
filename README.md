@@ -111,9 +111,12 @@ re-identification model, OSNet-AIN, run by the `recognise_players` step of `--tr
 as `Name?` on the box and filled into the name box, so Enter accepts it; the next two likeliest names are
 buttons below. **Accept guesses for this rally** names every guessed person in the rally at once, so you
 only fix the wrong ones. Guesses are limited to people on or near the fitted court when there is one, and
-never put one name on two people at the same time. A close-up of the person shows beside the name box. If you don't know someone, press **Skip**
+never put one name on two people at the same time. A close-up of the person shows beside the name box. The person meant has a yellow dot at their feet, both on the video and in the close-up, which dims everything
+outside their box; a strip beside it shows the same person at other moments of the stretch, for when they
+stand in front of or behind someone. If you don't know someone, press **Skip**
 (or Enter on an empty box): they get a placeholder name, A, B, C and so on, so the same stranger can be
-recognised across rallies; **Merge** a placeholder into a real name later.
+recognised across rallies; **Merge** a placeholder into a real name later. For someone you've already skipped once, press **Skip again**: they stay unnamed
+without a new letter, and are never guessed or offered by Next unnamed again.
 You can also click any box, or press a player's number (1-9) or click their name instead of
 typing. Each name covers one *stretch*: the same person followed until they were lost from view.
 Shift+Enter (or Shift with the number) names everyone in the same shirt group at once; shirts are often a

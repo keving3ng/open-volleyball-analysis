@@ -2153,6 +2153,7 @@
   }
 
   function drawRoster() {
+    document.getElementById("groupUnknown").textContent = `Edit player list (${roster.players.length})`;
     document.getElementById("nextUnnamed").textContent = roster.players.length ? "Continue naming" : "Start naming";
     if (shownTracks.length) warmPlayerPhotos();
     // For the name boxes in the player list.

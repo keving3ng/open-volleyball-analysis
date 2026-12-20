@@ -1982,12 +1982,25 @@
     return autoSpans.find((clip) => clip.start <= video.currentTime && video.currentTime <= clip.end) || null;
   }
 
+  const SUGGESTIONS_RETRY_MS = 2000;
+
   async function loadSuggestions() {
     const span = currentRally();
     suggestionsSpan = span;
     if (!span) { suggestions = { ready: false, choices: {}, assign: {} }; drawPlayers(); return; }
-    const response = await fetch(`/api/suggestions?start=${span.start}&end=${span.end}`);
-    if (!response.ok || suggestionsSpan !== span) return;
+    let response = null;
+    try {
+      response = await fetch(`/api/suggestions?start=${span.start}&end=${span.end}`);
+    } catch (error) {
+      console.warn("Guesses not loaded, trying again", error);  // the server restarting, say
+    }
+    if (suggestionsSpan !== span) return;
+    if (!response || !response.ok) {
+      // Never stay without guesses for this rally: ask again shortly.
+      suggestionsSpan = null;
+      setTimeout(() => { if (suggestionsSpan === null) loadSuggestions(); }, SUGGESTIONS_RETRY_MS);
+      return;
+    }
     suggestions = await response.json();
     offCourtIds = new Set(suggestions.off_court || []);  // for the whole video, kept between rallies
     document.getElementById("acceptRally").disabled = Object.keys(suggestions.assign).length === 0;

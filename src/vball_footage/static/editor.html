@@ -2496,27 +2496,37 @@
     return names.filter((name) => !PLACEHOLDER.test(name));
   }
 
+  function nameOptions() {
+    // What the name boxes can suggest: real names, and letters that have a nickname ("B (setter)"), found by
+    // their nickname. `name` is what goes in the box; `words` is what typing matches.
+    const real = realNames().map((name) => ({ label: name, name, words: name.toLowerCase() }));
+    const nicknamed = roster.players.filter((player) => PLACEHOLDER.test(player.name) && player.nickname)
+      .map((player) => ({ label: displayName(player), name: player.name, words: player.nickname.toLowerCase() }));
+    return [...real, ...nicknamed];
+  }
+
   function matchingNames(typed) {
-    // Names starting with what's typed first, then names with a word starting with it (a last name).
+    // Starting with what's typed first, then with a word starting with it (a last name, a word of a nickname).
     const text = typed.trim().toLowerCase();
     if (!text) return [];
-    const names = realNames();
-    const starts = names.filter((name) => name.toLowerCase().startsWith(text));
-    const words = names.filter((name) => !starts.includes(name)
-      && name.toLowerCase().split(/\s+/).some((word) => word.startsWith(text)));
+    const options = nameOptions();
+    const starts = options.filter((option) => option.words.startsWith(text));
+    const words = options.filter((option) => !starts.includes(option)
+      && option.words.split(/\s+/).some((word) => word.startsWith(text)));
     return [...starts, ...words].slice(0, MAX_NAME_MATCHES);
   }
 
   function showNameMatches(input, list) {
-    const names = matchingNames(input.value);
-    const exact = names.length === 1 && names[0].toLowerCase() === input.value.trim().toLowerCase();
+    const options = matchingNames(input.value);
+    const exact = options.length === 1 && options[0].name.toLowerCase() === input.value.trim().toLowerCase();
     nameMatchIndex = -1;
-    list.hidden = !names.length || exact;
-    list.replaceChildren(...names.map((name) => {
+    list.hidden = !options.length || exact;
+    list.replaceChildren(...options.map((option) => {
       const item = document.createElement("li");
-      item.textContent = name;
+      item.textContent = option.label;
+      item.dataset.name = option.name;
       // mousedown, not click: click comes after the box loses focus and the list hides.
-      item.addEventListener("mousedown", (event) => { event.preventDefault(); useNameMatch(input, list, name); });
+      item.addEventListener("mousedown", (event) => { event.preventDefault(); useNameMatch(input, list, option.name); });
       return item;
     }));
   }
@@ -2544,12 +2554,12 @@
       const step = event.key === "ArrowDown" ? 1 : -1;
       nameMatchIndex = (nameMatchIndex + step + items.length) % items.length;
       items.forEach((item, index) => item.classList.toggle("active", index === nameMatchIndex));
-      input.value = items[nameMatchIndex].textContent;
+      input.value = items[nameMatchIndex].dataset.name;
       return true;
     }
     if (event.key === "Tab") {
       event.preventDefault();
-      useNameMatch(input, list, items[Math.max(0, nameMatchIndex)].textContent);
+      useNameMatch(input, list, items[Math.max(0, nameMatchIndex)].dataset.name);
       return true;
     }
     if (event.key === "Escape") { event.preventDefault(); list.hidden = true; return true; }

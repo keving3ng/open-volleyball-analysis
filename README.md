@@ -125,7 +125,7 @@ not) until you name that stretch yourself. A stretch you split gets its own appe
 by the sidelines) are drawn faintly and left out of guesses, Continue naming and the progress count; servers behind
 the end lines still count. Guesses are limited to people on or near the fitted court when there is one, and
 never put one name on two people at the same time. The person meant has a yellow dot at their feet on the video. Above the name box, a strip shows them at six
-moments of the stretch with their body outlined in green (torchvision's Mask R-CNN, BSD-3 code and COCO
+moments of the stretch with their body outlined in green (torchvision's Mask R-CNN v2, BSD-3 code and COCO
 weights, downloaded once, about 170 MB; the box is drawn instead when no body matches it), for when they stand
 in front of or behind someone. If one picture in the strip shows someone else (the tracker swapped who it
 follows for a while), press the **×** on that picture: it greys out at once, and the editor finds where that person's part starts and

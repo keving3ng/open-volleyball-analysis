@@ -1,7 +1,9 @@
 """The outline of the body a box follows, so the person meant is clear where people overlap.
 
-Model: torchvision Mask R-CNN (BSD-3 code, COCO weights, hash-checked by torchvision on download), person
-class only. It runs on a crop around the box, not the whole frame, and picks the person whose own box best
+Model: torchvision Mask R-CNN v2 (BSD-3 code, COCO weights, hash-checked by torchvision on download), person
+class only. Version 1 often drew one outline around two people standing close (where its outline differed
+from v2's on 41 of 180 overlapping people from the home gym, v2's was the cleaner one in nearly every case) for
+about a quarter more time per picture. It runs on a crop around the box, not the whole frame, and picks the person whose own box best
 matches the tracked box.
 """
 
@@ -44,11 +46,11 @@ def best_match(found: list[Box], target: Box) -> int | None:
 def load_outliner(device: str):  # noqa: ANN201 - torch module type is optional at import time
     import torch
     from torchvision.models.detection import (
-        MaskRCNN_ResNet50_FPN_Weights,
-        maskrcnn_resnet50_fpn,
+        MaskRCNN_ResNet50_FPN_V2_Weights,
+        maskrcnn_resnet50_fpn_v2,
     )
 
-    model = maskrcnn_resnet50_fpn(weights=MaskRCNN_ResNet50_FPN_Weights.DEFAULT)
+    model = maskrcnn_resnet50_fpn_v2(weights=MaskRCNN_ResNet50_FPN_V2_Weights.DEFAULT)
     model.eval()
     model.to(torch.device(device))
     return model

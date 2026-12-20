@@ -98,7 +98,8 @@ shares of the court's length and width; fill in the court's size and net height 
 The court is saved to `review/court.json`, and later steps use it to tell which side of the net, which
 zone, and in or out. If the camera was knocked or moved partway through, go to that moment and press **Camera
 moved here**: the fit from then on becomes its own, starting as a copy of the one before, and seeking across
-the move shows each part's fit.
+the move shows each part's fit. The editor also looks for such moves itself (comparing the still parts of the picture
+before and after each moment) and says in the court bar when one has no fit of its own yet.
 
 ### Naming players
 

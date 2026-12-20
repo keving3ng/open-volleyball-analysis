@@ -1634,7 +1634,25 @@
       ? ` This fit is for ${clock(courtMap.valid_from)} to ${courtMap.valid_to == null ? "the end" : clock(courtMap.valid_to)}.` : "";
     document.getElementById("courtNote").textContent = (courtSaved
       ? "Court saved. Drag any point to adjust it."
-      : "Drag the yellow court corners onto the court lines, and the blue net post tops and white post feet onto the posts. Corners can go off the edge of the video.") + which;
+      : "Drag the yellow court corners onto the court lines, and the blue net post tops and white post feet onto the posts. Corners can go off the edge of the video.") + which + unfittedMoveNote();
+  }
+
+  // Times the camera itself seems to move (found from the still parts of the picture); fetched once.
+  let cameraMoves = [];
+  const FIT_NEAR_MOVE_SECONDS = 30;  // a fit starting this close after a move covers it
+
+  async function loadCameraMoves() {
+    cameraMoves = (await (await fetch("/api/camera_moves")).json()).moves;
+    showCourtNote();
+  }
+
+  function unfittedMoveNote() {
+    // A move with no fit starting near it leaves the court lines in the wrong place from then on.
+    const unfitted = cameraMoves.filter((move) => !courtMaps.some((map) =>
+      map.valid_from >= move.start - FIT_NEAR_MOVE_SECONDS && map.valid_from <= move.end + FIT_NEAR_MOVE_SECONDS));
+    if (!unfitted.length) return "";
+    const times = unfitted.map((move) => clock(move.end)).join(", ");
+    return ` The camera seems to move around ${times}: go just after it and press Camera moved here.`;
   }
 
   function courtMapAt(time) {
@@ -1831,7 +1849,10 @@
     if (playersShown) placeLayer(playersLayer);
     if (!courtShown) return;
     placeCourtLayer();
-    if (!courtMap) await loadCourt();
+    if (!courtMap) {
+      await loadCourt();
+      loadCameraMoves();
+    }
     fitCourtView();
     if (!courtFrameShown) {
       await showClearFrame();

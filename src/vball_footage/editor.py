@@ -19,6 +19,7 @@ from vball_footage.ball import (
     read_ball_track,
 )
 from vball_footage.body_outline import Outliner
+from vball_footage.camera_moves import camera_moves
 from vball_footage.court import (
     COURT_FILE_NAME,
     court_maps_from,
@@ -270,6 +271,10 @@ def make_handler(session: EditorSession, port: int) -> type[BaseHTTPRequestHandl
                 self._send_suggestions(files, parse_qs(urlsplit(self.path).query))
             elif self.path.startswith("/api/court/lines"):
                 self._send_court_lines(files, parse_qs(urlsplit(self.path).query).get("t", ["0"])[0])
+            elif self.path == "/api/camera_moves":
+                moves = camera_moves(files.proxy, files.spans_json.parent)
+                body = {"moves": [{"start": start, "end": end} for start, end in moves]}
+                self._send_bytes(json.dumps(body).encode(), "application/json")
             elif self.path == "/api/stats":
                 self._send_bytes(json.dumps({"players": _player_stats(files)}).encode(), "application/json")
             elif self.path == "/api/touches":

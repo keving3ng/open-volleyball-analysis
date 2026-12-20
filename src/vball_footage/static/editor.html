@@ -44,6 +44,8 @@
   .selectedPanel.arriving { animation: arrive 0.35s ease-out; }
   @keyframes arrive { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
   .panelLine { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .stripCount { min-width: 44px; text-align: center; color: #9aa0a6; font-size: 13px; line-height: 1.3; }
+  .stripCount strong { display: block; color: #e8e8e8; font-size: 22px; }
   .stripTile { position: relative; flex: 1; display: flex; justify-content: center; align-items: flex-start; }
   .stripTile.removed::after { content: ""; position: absolute; inset: 0; background: rgba(40,42,46,0.8); }
   .stripTile.removed button { visibility: hidden; }
@@ -190,6 +192,7 @@
   <div class="rosterRow"><span id="rosterNote"></span></div>
   <div class="selectedPanel" id="selectedPanel" hidden>
     <div class="panelLine">
+      <span id="stripCount" class="stripCount" title="How many pictures this strip shows, and how many are still kept"></span>
       <div class="stripBox">
         <img id="playerStrip" class="playerStrip" alt="" title="The same box at six moments of this stretch. Click a picture to go there; press × on a picture of someone else to take that part out">
         <div id="stripRemove" class="stripRemove" hidden></div>
@@ -2537,6 +2540,7 @@
     const wait = document.getElementById("stripWait");
     const picks = stripPicks(track.samples.length);
     stripShown = { key: stripKey(track), trackId, times: picks.map((index) => track.samples[index].t), removed: new Set() };
+    showStripCount();
     // The × buttons sit over the pictures, so they show only once the pictures have loaded.
     remove.hidden = true;
     wait.hidden = false;
@@ -2566,6 +2570,16 @@
   function greyStripPicture(tile) {
     stripShown.removed.add(tile);
     document.getElementById("stripRemove").children[tile]?.classList.add("removed");
+    showStripCount();
+  }
+
+  function showStripCount() {
+    // On the left of the strip: how many pictures to expect, and how many are kept once some are taken out.
+    const total = stripShown.times.length, kept = total - stripShown.removed.size;
+    const holder = document.getElementById("stripCount");
+    const word = total === 1 ? "picture" : "pictures";
+    holder.replaceChildren(Object.assign(document.createElement("strong"), { textContent: String(total) }),
+      document.createTextNode(kept === total ? word : `${kept} kept`));
   }
 
   let otherNoteTrack = null;  // the stretch the "other person" note is about

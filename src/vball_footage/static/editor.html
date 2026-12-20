@@ -25,7 +25,10 @@
   :root { --picture-height: 160px; }  /* every person picture: strip tiles and guesses alike */
   .playerChoices .choice img { height: var(--picture-height); border-radius: 4px; background: #000; }
   .playerChoices .choice.prefilled { outline: 3px solid #ffdc3c; }
-  .playerChoices .choiceScore { color: #9aa0a6; font-size: 12px; }
+  .playerChoices .choiceScore, .someoneCards .choiceScore { color: #9aa0a6; font-size: 12px; }
+  .someoneCards .choice { display: inline-flex; flex-direction: column; align-items: center; gap: 4px; padding: 4px; }
+  .someoneCards .choice img { height: var(--picture-height); border-radius: 4px; background: #000; }
+  .playerChoices .someoneElse { align-self: center; height: 40px; }
   .playerStrip { cursor: pointer; height: var(--picture-height); border-radius: 4px; background: #000; }
   .playerStrip[src=""] { display: none; }
   .stripBox { position: relative; display: inline-block; min-width: 96px; min-height: var(--picture-height); }
@@ -100,7 +103,11 @@
   #snackbar.visible { opacity: 1; }
   #exportDialog { background: #1d2024; color: #e8e8e8; border: 1px solid #3a3d42; border-radius: 10px; padding: 18px 22px; width: min(460px, 92vw); }
   #unknownDialog { background: #1d2024; color: #e8e8e8; border: 1px solid #3a3d42; border-radius: 10px; padding: 18px 22px; width: min(1100px, 96vw); }
-  #unknownDialog::backdrop { background: rgba(0,0,0,0.6); }
+  #unknownDialog::backdrop, #someoneDialog::backdrop { background: rgba(0,0,0,0.6); }
+  #someoneDialog { background: #1d2024; color: #e8e8e8; border: 1px solid #3a3d42; border-radius: 10px; padding: 18px 22px; width: min(1100px, 96vw); }
+  #someoneDialog h3 { margin: 0 0 8px; font-size: 16px; }
+  #someoneFilter { width: 260px; font-size: 15px; padding: 5px 8px; margin: 6px 0; }
+  .someoneCards { display: flex; flex-wrap: wrap; gap: 8px; max-height: 65vh; overflow-y: auto; margin: 10px 0; }
   #unknownDialog h3 { margin: 0 0 8px; font-size: 16px; }
   .unknownCards { display: flex; flex-direction: column; gap: 10px; max-height: 70vh; overflow-y: auto; margin: 10px 0; }
   .unknownCard { display: flex; gap: 12px; align-items: center; padding: 6px; border: 2px solid #3a3d42; border-radius: 8px; cursor: grab; }
@@ -366,6 +373,15 @@
     they're the same person. Type a name on a card if you know who it is.</p>
   <div id="unknownCards" class="unknownCards"></div>
   <div class="guessButtons"><button id="unknownDone">Done</button></div>
+</dialog>
+
+<dialog id="someoneDialog">
+  <h3>Someone else?</h3>
+  <p class="rosterHint">Everyone else named so far, most alike first. Click one to name the selected person.
+    Those without a % have no checked picture to compare with yet, or are already on court at that moment.</p>
+  <input id="someoneFilter" placeholder="Filter by name" autocomplete="off">
+  <div id="someoneCards" class="someoneCards"></div>
+  <div class="guessButtons"><button id="someoneClose">Close</button></div>
 </dialog>
 
 <dialog id="guessDialog">
@@ -1936,23 +1952,71 @@
     // The prefilled guess is outlined: Enter accepts it.
     const holder = document.getElementById("playerChoices");
     const prefilled = nameInput.value;
-    holder.replaceChildren(...choices.map((choice) => {
-      const player = playerById(choice.player_id);
-      const button = document.createElement("button");
-      button.className = "choice";
+    const buttons = choices.map((choice) => {
+      const button = choiceButton(playerById(choice.player_id), choice.score);
       button.classList.toggle("prefilled", choice.name === prefilled);
-      button.title = `${choice.name}: looks ${Math.round(choice.score * 100)}% alike`;
-      const reference = player ? longestTrackOf(player) : null;
-      if (reference) {
-        button.append(Object.assign(document.createElement("img"),
-          { src: `/api/stretch?track=${reference.id}&moments=1&n=${reference.samples.length}`, alt: "" }));
-      }
-      button.append(Object.assign(document.createElement("span"), { textContent: choice.name }));
-      button.append(Object.assign(document.createElement("span"),
-        { className: "choiceScore", textContent: `${Math.round(choice.score * 100)}% alike` }));
-      button.addEventListener("click", () => assignSelected(player, false));
       return button;
-    }));
+    });
+    const more = document.createElement("button");
+    more.className = "choice someoneElse";
+    more.textContent = "Someone else?";
+    more.title = "Everyone else named so far, most alike first";
+    more.addEventListener("click", openSomeoneDialog);
+    holder.replaceChildren(...buttons, more);
+  }
+
+  function choiceButton(player, score) {
+    // A player's picture from their longest stretch, their name and how alike they look; clicking names the
+    // selected person as them.
+    const button = document.createElement("button");
+    button.className = "choice";
+    const reference = longestTrackOf(player);
+    if (reference) {
+      button.append(Object.assign(document.createElement("img"),
+        { src: `/api/stretch?track=${reference.id}&moments=1&n=${reference.samples.length}`, alt: "" }));
+    }
+    button.append(Object.assign(document.createElement("span"), { textContent: player.name }));
+    if (score !== null) {
+      button.title = `${player.name}: looks ${Math.round(score * 100)}% alike`;
+      button.append(Object.assign(document.createElement("span"),
+        { className: "choiceScore", textContent: `${Math.round(score * 100)}% alike` }));
+    }
+    button.addEventListener("click", () => {
+      document.getElementById("someoneDialog").close();
+      assignSelected(player, false);
+    });
+    return button;
+  }
+
+  function openSomeoneDialog() {
+    if (!selectedTrack()) { showSnackbar("Click a box first"); return; }
+    const filter = document.getElementById("someoneFilter");
+    filter.value = "";
+    drawSomeoneCards();
+    const dialog = document.getElementById("someoneDialog");
+    if (!dialog.open) dialog.showModal();
+    filter.focus();
+    writeAddress();
+  }
+
+  function drawSomeoneCards() {
+    // Everyone with a real name not already offered as a guess: ranked by how alike they look, then the rest
+    // by name: those have no checked picture to compare with, or are already on court at that moment.
+    const trackId = selectedTrackId;
+    const shown = new Set((suggestions.choices[trackId] || []).map((choice) => choice.player_id));
+    const ranked = (suggestions.ranked?.[trackId] || []).filter((choice) => !shown.has(choice.player_id));
+    const rankedIds = new Set(ranked.map((choice) => choice.player_id));
+    const typed = document.getElementById("someoneFilter").value.trim().toLowerCase();
+    const wanted = (player) => player && !PLACEHOLDER.test(player.name) && player.name.toLowerCase().includes(typed);
+    const scored = ranked.map((choice) => [playerById(choice.player_id), choice.score]).filter(([player]) => wanted(player));
+    const unscored = roster.players
+      .filter((player) => wanted(player) && !rankedIds.has(player.id) && !shown.has(player.id))
+      .sort((first, second) => first.name.localeCompare(second.name))
+      .map((player) => [player, null]);
+    const cards = document.getElementById("someoneCards");
+    const all = [...scored, ...unscored];
+    if (!all.length) { cards.textContent = "Nobody else to offer. Type their name in the name box instead."; return; }
+    cards.replaceChildren(...all.map(([player, score]) => choiceButton(player, score)));
   }
 
   function acceptRally() {
@@ -2559,6 +2623,9 @@
   document.getElementById("skipPerson").addEventListener("click", skipSelected);
   document.getElementById("groupUnknown").addEventListener("click", openUnknownDialog);
   document.getElementById("unknownDone").addEventListener("click", () => document.getElementById("unknownDialog").close());
+  document.getElementById("someoneClose").addEventListener("click", () => document.getElementById("someoneDialog").close());
+  document.getElementById("someoneFilter").addEventListener("input", drawSomeoneCards);
+  document.getElementById("someoneFilter").addEventListener("keydown", (event) => event.stopPropagation());
   document.getElementById("mixedPeople").addEventListener("click",
     () => setSelectedAside("mixed", "Set aside as several people."));
   document.getElementById("notPlayer").addEventListener("click", () => setSelectedAside("not_player", "Set aside as not playing."));
@@ -2770,7 +2837,8 @@
   const ADDRESS_WRITE_SECONDS = 1;
   const VIEW_SAME_SECONDS = 0.5;
   // Dialogs and sheets the address can reopen, by the name it uses for them.
-  const DIALOGS = { export: "exportDialog", guesses: "guessDialog", keys: "keysOverlay", unknown: "unknownDialog" };
+  const DIALOGS = { export: "exportDialog", guesses: "guessDialog", keys: "keysOverlay", unknown: "unknownDialog",
+    someone: "someoneDialog" };
 
   function openDialogName() {
     for (const [name, id] of Object.entries(DIALOGS)) {
@@ -2785,9 +2853,10 @@
     if (name === "export") renderButton.click();
     if (name === "guesses" && playersShown) acceptRally();
     if (name === "unknown" && playersShown) openUnknownDialog();
+    if (name === "someone" && selectedTrack()) openSomeoneDialog();
   }
 
-  for (const id of ["exportDialog", "guessDialog", "unknownDialog"]) {
+  for (const id of ["exportDialog", "guessDialog", "unknownDialog", "someoneDialog"]) {
     document.getElementById(id).addEventListener("close", () => writeAddress());
   }
   let restoringAddress = true;  // until the address has been read, nothing may overwrite it

@@ -111,7 +111,8 @@ Once a few people are named, the editor guesses the rest by how alike they look 
 re-identification model, OSNet-AIN, run by the `recognise_players` step of `--track`). The guess is shown
 as `Name?` on the box and filled into the name box, so Enter accepts it; the next two likeliest names are
 buttons below, each with a picture of that person from their longest stretch to compare against (the
-prefilled one is outlined). **Check guesses for this rally** lists every guessed person in the rally, each beside a strip
+prefilled one is outlined). **Someone else?** after the guesses lists every other named player, most alike first, with a filter
+box. **Check guesses for this rally** lists every guessed person in the rally, each beside a strip
 of them at four moments, so you can fix a name or untick someone before naming the ticked ones. Names given
 this way show with a dashed box and are kept apart from names you give one by one: they don't teach later
 guesses and don't count as ground truth (`player_boxes.json` marks each box `verified` or not) until you name

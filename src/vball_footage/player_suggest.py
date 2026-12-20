@@ -107,10 +107,14 @@ class Suggester:
             best[owner] = max(best.get(owner, -1.0), float(vector @ self._vectors[other_id]))
         return best
 
-    def choices(self, track_id: int) -> list[Choice]:
-        alike = [(owner, score) for owner, score in self.scores(track_id).items() if score >= MIN_CHOICE_SCORE]
-        ranked = sorted(alike, key=lambda item: -item[1])[:MAX_CHOICES]
+    def ranked(self, track_id: int) -> list[Choice]:
+        """Every free player, most alike first: the full list behind "Someone else?"."""
+        ranked = sorted(self.scores(track_id).items(), key=lambda item: -item[1])
         return [Choice(owner, self._names[owner], round(score, 3)) for owner, score in ranked]
+
+    def choices(self, track_id: int) -> list[Choice]:
+        """The guesses shown: the most alike players, leaving out those that look unlike this person."""
+        return [choice for choice in self.ranked(track_id) if choice.score >= MIN_CHOICE_SCORE][:MAX_CHOICES]
 
     def unnamed_between(self, start: float, end: float) -> list[int]:
         window = TrackSpan(-1, start, end)

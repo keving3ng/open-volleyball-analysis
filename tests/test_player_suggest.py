@@ -30,6 +30,7 @@ def test_players_who_look_nothing_alike_are_not_guessed() -> None:
     roster = Roster([Player("p1", "Sam", tracks=[1]), Player("p2", "Ali", tracks=[2])], [])
     suggester = Suggester(tracks, roster, {1: RED, 2: UNLIKE, 3: REDDISH})
     assert [choice.name for choice in suggester.choices(3)] == ["Sam"]
+    assert [choice.name for choice in suggester.ranked(3)] == ["Sam", "Ali"]
 
 
 def test_a_player_already_on_court_at_that_time_is_not_suggested() -> None:

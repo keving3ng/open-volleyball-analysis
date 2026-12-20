@@ -612,10 +612,11 @@ def suggestions_between(review_dir: Path, video: Path, start: float, end: float)
     stretches = stretches_of(tracks, roster)
     players_only = on_court_tracks(stretches, maps) if maps else None
     off_court = sorted({int(track["id"]) for track in stretches} - players_only) if players_only is not None else []
-    choices = {str(track_id): [asdict(choice) for choice in suggester.choices(track_id)]
-               for track_id in suggester.unnamed_between(start, end) if track_id not in off_court}
+    unnamed = [track_id for track_id in suggester.unnamed_between(start, end) if track_id not in off_court]
+    choices = {str(track_id): [asdict(choice) for choice in suggester.choices(track_id)] for track_id in unnamed}
+    ranked = {str(track_id): [asdict(choice) for choice in suggester.ranked(track_id)] for track_id in unnamed}
     assign = {str(track_id): owner for track_id, owner in suggester.assign(start, end, players_only).items()}
-    return {"ready": True, "choices": choices, "assign": assign, "off_court": off_court}
+    return {"ready": True, "choices": choices, "ranked": ranked, "assign": assign, "off_court": off_court}
 
 
 def court_lines_at(video: Path, time: float) -> list[FloorLine]:

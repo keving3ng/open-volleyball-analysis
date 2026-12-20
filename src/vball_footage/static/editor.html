@@ -1892,7 +1892,7 @@
   const LETTERS = 26;
   const CHAR_A = 65;
   let playerTracks = null;
-  let roster = { players: [], splits: [], not_named: [], skipped: [], accepted: [], mixed: [], not_person: [], not_player: [], removed: [], bad_boxes: [] };
+  let roster = { players: [], splits: [], not_named: [], skipped: [], accepted: [], mixed: [], not_person: [], not_player: [], removed: [], bad_boxes: [], not_them: [], batch_checked: [] };
   let suggestions = { ready: false, choices: {}, assign: {} };
   let offCourtIds = new Set();
   let playWindows = [];  // the part of each clip with play in it; after it people huddle and high-five
@@ -2178,7 +2178,6 @@
 
   // Checking guesses by player: everyone left to name whose likeliest guess is one player, confirmed at once.
   const MAX_REVIEW_TILES = 40;
-  const rejectedGuesses = new Set();  // "track:player" taken out this session: offered under their next guess
   const reviewSkipped = new Set();  // players left for now with Next player
   let reviewTiles = [];  // the tracks shown for reviewPlayerId
   let reviewPlayerId = null;
@@ -2197,7 +2196,10 @@
 
   function likeliestGuess(trackId, choices) {
     // The best-scored guess not already taken out for this person.
-    return (choices[trackId] || []).find((choice) => choice.score !== null && !rejectedGuesses.has(`${trackId}:${choice.player_id}`));
+    // The server no longer guesses a player for a stretch a person said is not them (roster.not_them); this
+    // covers the moment between saving that and the new guesses arriving.
+    const ruledOut = new Set(roster.not_them.filter((pair) => pair.track === trackId).map((pair) => pair.player));
+    return (choices[trackId] || []).find((choice) => choice.score !== null && !ruledOut.has(choice.player_id));
   }
 
   function reviewCandidates(choices) {
@@ -2323,8 +2325,9 @@
         roster.bad_boxes.push({ track: track.id, t: Number(tile.dataset.time) });
         continue;
       }
-      if (tile.classList.contains("notThem")) { rejectedGuesses.add(`${track.id}:${player.id}`); continue; }
+      if (tile.classList.contains("notThem")) { roster.not_them.push({ track: track.id, player: player.id }); continue; }
       nameTrack(track, player);
+      roster.batch_checked.push(track.id);
       named += 1;
     }
     showSnackbar(`Named ${named} as ${displayName(player)}`, PICKED_MS);
@@ -2441,7 +2444,7 @@
 
   function clearNames() {
     if (!confirm("Remove every name, skip and split in this video? Undo can bring them back until you reload.")) return;
-    roster = { players: [], splits: [], not_named: [], skipped: [], accepted: [], mixed: [], not_person: [], not_player: [], removed: [], bad_boxes: [] };
+    roster = { players: [], splits: [], not_named: [], skipped: [], accepted: [], mixed: [], not_person: [], not_player: [], removed: [], bad_boxes: [], not_them: [], batch_checked: [] };
     clearSelection();
     if (playerTracks) rebuildTracks();  // splits may have changed
     saveRoster();
@@ -2484,6 +2487,8 @@
     roster.not_person = roster.not_person.filter((id) => id !== track.id);
     roster.not_player = roster.not_player.filter((id) => id !== track.id);
     roster.not_named = roster.not_named.filter((id) => id !== track.id);
+    roster.batch_checked = roster.batch_checked.filter((id) => id !== track.id);
+    roster.not_them = roster.not_them.filter((pair) => !(pair.track === track.id && pair.player === player.id));
     player.tracks.push(track.id);
   }
 
@@ -3235,6 +3240,9 @@
       roster.not_person = roster.not_person || [];
       roster.not_player = roster.not_player || [];
       roster.removed = roster.removed || [];
+      roster.bad_boxes = roster.bad_boxes || [];
+      roster.not_them = roster.not_them || [];
+      roster.batch_checked = roster.batch_checked || [];
       savedRoster = JSON.stringify(roster);
       const known = await fetch("/api/known_names");
       knownNames = known.ok ? (await known.json()).names : [];

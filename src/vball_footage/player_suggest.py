@@ -97,6 +97,9 @@ class Suggester:
         # Left unnamed on purpose, following several people, nobody at all, or not playing: never guessed.
         self._skipped = {*roster.skipped, *roster.mixed, *roster.not_person, *roster.not_player}
         self._apart = _apart_in_time(roster)
+        self._ruled_out: dict[int, set[str]] = {}  # players a person said a stretch is not
+        for pair in roster.not_them:
+            self._ruled_out.setdefault(pair.track, set()).add(pair.player)
         self._by_average = True  # until the learned view is on
         self._learn_from_names()
 
@@ -133,10 +136,10 @@ class Suggester:
         vector = self._vectors.get(track_id)
         if vector is None:
             return {}
-        busy = self._busy(self._spans[track_id])
+        unavailable = self._busy(self._spans[track_id]) | self._ruled_out.get(track_id, set())
         looks: dict[str, list[np.ndarray]] = {}
         for other_id, owner in self._gallery.items():
-            if owner in busy or other_id == track_id or other_id not in self._vectors:
+            if owner in unavailable or other_id == track_id or other_id not in self._vectors:
                 continue
             looks.setdefault(owner, []).append(self._vectors[other_id])
         if self._by_average:
@@ -151,13 +154,15 @@ class Suggester:
     def choices(self, track_id: int) -> list[Choice]:
         """The guesses shown: the most alike players, however alike they are, then the rest of the roster to fill
         all the cards (the same people play the whole game): first those free at that time, then those named on
-        another box at that moment (a name there may be wrong), the most seen first within each."""
+        another box at that moment (a name there may be wrong), then those a person said it is not, the most seen
+        first within each."""
         ranked = self.ranked(track_id)[:MAX_CHOICES]
         offered = {choice.player_id for choice in ranked}
         busy = self._busy(self._spans[track_id]) if track_id in self._spans else set()
         seen = Counter(self._owner.values())
+        ruled_out = self._ruled_out.get(track_id, set())
         others = sorted((owner for owner in self._names if owner not in offered),
-                        key=lambda owner: (owner in busy, -seen[owner]))
+                        key=lambda owner: (owner in ruled_out, owner in busy, -seen[owner]))
         return ranked + [Choice(owner, self._names[owner], None) for owner in others[:MAX_CHOICES - len(ranked)]]
 
     def unnamed_between(self, start: float, end: float) -> list[int]:

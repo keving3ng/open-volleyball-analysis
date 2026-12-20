@@ -203,3 +203,17 @@ def test_bad_boxes_are_read_or_rejected(bad_boxes: object, valid: bool) -> None:
     assert (roster is not None) == valid
     if roster is not None:
         assert roster.bad_boxes[0].track == 4
+
+
+@pytest.mark.parametrize(("not_them", "valid"), [
+    ([{"track": 4, "player": "p2"}], True),
+    ([{"track": "4", "player": "p2"}], False),
+    ([{"track": 4}], False),
+    ([{"track": 4, "player": ""}], False),
+    ({"track": 4, "player": "p2"}, False),
+])
+def test_guesses_taken_out_are_read_or_rejected(not_them: object, valid: bool) -> None:
+    roster = roster_from({"players": [], "splits": [], "not_them": not_them, "batch_checked": [4]})
+    assert (roster is not None) == valid
+    if roster is not None:
+        assert (roster.not_them[0].track, roster.not_them[0].player, roster.batch_checked) == (4, "p2", [4])

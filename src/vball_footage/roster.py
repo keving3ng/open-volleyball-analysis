@@ -17,6 +17,10 @@ A track in `not_player` is a real person who isn't playing (a scorekeeper, someo
 the on-court check let through: no name, never guessed, and a label for tuning that check.
 A box in `bad_boxes` ({"track": 12, "t": 431.5}) is one moment where the box missed its person (it sits between
 people or on empty floor): the stretch keeps its name, and the box is a label for tuning the detector.
+A pair in `not_them` ({"track": 12, "player": "p3"}) is a guess a person took out: that stretch is not that
+player, so they are never guessed for it again.
+A track in `batch_checked` was named by keeping it among a player's pictures in Check guesses by player, not
+one at a time: it counts as checked, and is listed so how far such names can be trusted can be measured.
 A split cuts a track at a time: samples from then on become `new_track`, which can be named on its own.
 
 Track and group ids change whenever the tracker changes, so every save also writes the names box by box
@@ -82,6 +86,14 @@ class BadBox:
 
 
 @dataclass(frozen=True)
+class NotThem:
+    """A guess a person took out: this stretch is not this player."""
+
+    track: int
+    player: str
+
+
+@dataclass(frozen=True)
 class Roster:
     players: list[Player]
     splits: list[Split]
@@ -95,6 +107,8 @@ class Roster:
     not_player: list[int] = field(default_factory=list)
     removed: list[Removal] = field(default_factory=list)
     bad_boxes: list[BadBox] = field(default_factory=list)
+    not_them: list[NotThem] = field(default_factory=list)
+    batch_checked: list[int] = field(default_factory=list)
 
 
 def is_verified(track_id: int, roster: Roster) -> bool:
@@ -185,6 +199,20 @@ def _bad_boxes_from(value: object) -> list[BadBox] | None:
     return boxes
 
 
+def _not_them_from(value: object) -> list[NotThem] | None:
+    if not isinstance(value, list):
+        return None
+    pairs: list[NotThem] = []
+    for item in value:
+        if not isinstance(item, dict) or not _is_int(item.get("track")):
+            return None
+        player = _text(item.get("player"), MAX_ID_LENGTH)
+        if player is None:
+            return None
+        pairs.append(NotThem(item["track"], player))
+    return pairs
+
+
 def _owned_once(players: list[Player]) -> bool:
     """Each group and each track belongs to at most one player, and ids are unique."""
     groups = [group for player in players for group in player.groups]
@@ -206,7 +234,10 @@ def roster_from(payload: object) -> Roster | None:
     not_player = _int_list(payload.get("not_player", []))
     removed = _removals_from(payload.get("removed", []))
     bad_boxes = _bad_boxes_from(payload.get("bad_boxes", []))
-    if any(value is None for value in (not_named, skipped, accepted, mixed, not_person, not_player, removed, bad_boxes)):
+    not_them = _not_them_from(payload.get("not_them", []))
+    batch_checked = _int_list(payload.get("batch_checked", []))
+    lists = (not_named, skipped, accepted, mixed, not_person, not_player, removed, bad_boxes, not_them, batch_checked)
+    if any(value is None for value in lists):
         return None
     if not isinstance(raw_players, list) or not isinstance(raw_splits, list) or len(raw_players) > MAX_PLAYERS:
         return None
@@ -222,7 +253,7 @@ def roster_from(payload: object) -> Roster | None:
     if len(set(new_tracks)) != len(new_tracks):
         return None
     return Roster(valid_players, [split for split in splits if split is not None], not_named, skipped, accepted, mixed,
-                  not_person, not_player, removed or [], bad_boxes or [])
+                  not_person, not_player, removed or [], bad_boxes or [], not_them or [], batch_checked or [])
 
 
 def read_roster(path: Path) -> Roster:

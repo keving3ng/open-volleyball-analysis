@@ -2,7 +2,7 @@ import numpy as np
 
 from vball_footage.court import CourtMap
 from vball_footage.player_suggest import Suggester, on_court_tracks
-from vball_footage.roster import Player, Removal, Roster
+from vball_footage.roster import NotThem, Player, Removal, Roster
 
 
 def _track(track_id: int, start: float, end: float) -> dict:
@@ -119,3 +119,12 @@ def test_a_player_seen_briefly_twice_at_one_moment_is_still_offered() -> None:
     roster = Roster([Player("p1", "Sam", tracks=[1]), Player("p2", "Ali", tracks=[3])], [])
     suggester = Suggester(tracks, roster, {1: RED, 2: REDDISH, 3: BLUE})
     assert suggester.ranked(2)[0].name == "Sam"
+
+
+def test_a_player_said_not_to_be_this_person_is_not_guessed_again() -> None:
+    tracks = [_track(1, 0, 5), _track(2, 0, 5), _track(3, 10, 15)]
+    roster = Roster([Player("p1", "Sam", tracks=[1]), Player("p2", "Ali", tracks=[2])], [],
+                    not_them=[NotThem(3, "p1")])
+    suggester = Suggester(tracks, roster, {1: RED, 2: BLUE, 3: REDDISH})
+    assert [choice.name for choice in suggester.ranked(3)] == ["Ali"]
+    assert [choice.name for choice in suggester.choices(3)] == ["Ali", "Sam"]

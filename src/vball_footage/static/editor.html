@@ -109,6 +109,7 @@
   #someoneFilter { width: 260px; font-size: 15px; padding: 5px 8px; margin: 6px 0; }
   .someoneCards { display: flex; flex-wrap: wrap; gap: 8px; max-height: 65vh; overflow-y: auto; margin: 10px 0; }
   #unknownDialog h3 { margin: 0 0 8px; font-size: 16px; }
+  .mergeRow { display: flex; gap: 8px; align-items: center; margin: 8px 0; }
   .unknownCards { display: flex; flex-direction: column; gap: 10px; max-height: 70vh; overflow-y: auto; margin: 10px 0; }
   .unknownCard { display: flex; gap: 12px; align-items: center; padding: 6px; border: 2px solid #3a3d42; border-radius: 8px; cursor: grab; }
   .unknownCard.dropTarget { border-color: #ffdc3c; }
@@ -219,8 +220,6 @@
     <label><input type="checkbox" id="autoNext" checked> Jump to the next unnamed after naming</label>
     <button id="splitTrack" title="This box changed to someone else: from the playhead on, treat it as a new stretch">Split box here</button>
     <button id="unnameBox" title="Remove the name from the selected box only">Unname</button>
-    <select id="mergeFrom" title="Player to merge"></select> into <select id="mergeInto" title="Player to keep"></select>
-    <button id="mergePlayers">Merge</button>
     <button id="undoNames" title="Nothing to undo" disabled>Undo naming</button>
     <button id="groupUnknown" title="Everyone named in this video side by side: drag one onto another if they're the same person, rename them, or give a letter a nickname">Edit player list</button>
     <button id="clearNames" title="Remove every name, skip and split in this video and start again (Undo naming brings them back)">Clear all names</button>
@@ -374,6 +373,9 @@
   <p class="rosterHint">Everyone named in this video, letters first, each at six moments of their longest stretch. Drag a card
     onto another if they're the same person. Change a name and press Enter to rename them (a name someone else already
     has joins them together). Give a letter a nickname, like "purple shorts", to tell them apart while labelling.</p>
+  <div class="mergeRow">Merge <select id="mergeFrom" title="Player to merge"></select> into
+    <select id="mergeInto" title="Player to keep"></select> <button id="mergePlayers">Merge</button>
+    <span class="rosterHint">or drag one card onto another</span></div>
   <div id="unknownCards" class="unknownCards"></div>
   <div class="guessButtons"><button id="unknownDone">Done</button></div>
 </dialog>
@@ -2104,7 +2106,7 @@
     document.getElementById("playerNames").replaceChildren(...realNames().map((name) => new Option(name)));
     for (const id of ["mergeFrom", "mergeInto"]) {
       const select = document.getElementById(id);
-      select.replaceChildren(...roster.players.map((player) => new Option(player.name, player.id)));
+      select.replaceChildren(...roster.players.map((player) => new Option(displayName(player), player.id)));
     }
     showRallyCount();
   }

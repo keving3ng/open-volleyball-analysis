@@ -138,7 +138,7 @@ nobody in it (a post, a bag, a shadow), and keeps it as a detector mistake.
 If you don't know someone, press **Unnamed** (or Enter on an empty box): they get a letter, A, B, C and so on.
 The guesses include letters, so the same stranger in a later rally is usually offered as `A?`. At the end,
 **Edit player list** shows everyone named in the video side by side, letters first: drag a card onto another if
-they're the same person, change a name to rename them, or give a letter a nickname ("purple shorts") that shows
+they're the same person (or pick two in its Merge boxes), change a name to rename them, or give a letter a nickname ("purple shorts") that shows
 beside it everywhere while you label. **Undo naming** steps back through naming changes, and **Clear all names**
 removes every name, skip and split in the video to start again (Undo naming brings them back until you reload).
 You can also click any box, or press a player's number (1-9) or click their name instead of

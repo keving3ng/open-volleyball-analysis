@@ -31,7 +31,12 @@ from vball_footage.export import (
     render_export,
 )
 from vball_footage.player_suggest import Suggester, on_court_tracks, split_touched
-from vball_footage.reid import EMBEDDINGS_FILE_NAME, read_track_embeddings
+from vball_footage.reid import (
+    EMBEDDINGS_FILE_NAME,
+    ReidModel,
+    embed_tracks,
+    read_track_embeddings,
+)
 from vball_footage.render_job import RenderJob
 from vball_footage.review import read_trim, write_spans_json, write_trim_json
 from vball_footage.roster import (
@@ -46,6 +51,7 @@ from vball_footage.roster import (
     write_named_boxes,
     write_roster,
 )
+from vball_footage.stretch_cut import cut_times
 from vball_footage.stretch_strip import stretch_strip
 
 STATIC_DIR = Path(__file__).parent / "static"
@@ -206,6 +212,8 @@ def make_handler(session: EditorSession, port: int) -> type[BaseHTTPRequestHandl
             elif self.path == "/api/roster":
                 roster = read_roster(files.spans_json.parent / ROSTER_FILE_NAME)
                 self._send_bytes(json.dumps(asdict(roster)).encode(), "application/json")
+            elif self.path.startswith("/api/cut"):
+                self._send_cut(files, parse_qs(urlsplit(self.path).query))
             elif self.path.startswith("/api/stretch"):
                 self._send_stretch(files, parse_qs(urlsplit(self.path).query).get("track", [""])[0])
             elif self.path.startswith("/api/suggestions"):
@@ -393,6 +401,24 @@ def make_handler(session: EditorSession, port: int) -> type[BaseHTTPRequestHandl
             origin = self.headers.get("Origin")
             return origin is None or origin in allowed_origins
 
+        def _send_cut(self, files: EditorFiles, query: dict[str, list[str]]) -> None:
+            def index(name: str) -> int | None:
+                text = query.get(name, [""])[0]
+                return int(text) if text.isdigit() else None
+
+            track, drop = index("track"), index("drop")
+            if track is None or drop is None:
+                self.send_error(400, "track and drop must be whole numbers")
+                return
+            review = files.spans_json.parent
+            try:
+                start, end = cut_times(files.proxy, review / TRACKS_FILE_NAME, read_roster(review / ROSTER_FILE_NAME),
+                                       track, (index("before"), drop, index("after")), reid_model())
+            except ValueError as error:
+                self.send_error(400, str(error))
+                return
+            self._send_bytes(json.dumps({"start": start, "end": end}).encode(), "application/json")
+
         def _send_stretch(self, files: EditorFiles, track_text: str) -> None:
             if not track_text.lstrip("-").isdigit():
                 self.send_error(400, "track must be a whole number")
@@ -522,7 +548,14 @@ def _byte_range(match: re.Match[str] | None, size: int) -> tuple[int, int]:
 
 
 _SPLIT_VECTORS: dict[tuple[int, float, float], np.ndarray] = {}
-_REID_MODEL: list[object] = []
+_REID_MODEL: list[ReidModel] = []
+
+
+def reid_model() -> ReidModel:
+    """The re-identification network, loaded on first use and kept for the life of the editor."""
+    if not _REID_MODEL:
+        _REID_MODEL.append(ReidModel())
+    return _REID_MODEL[0]
 
 
 def _split_vectors(video: Path, tracks: list[dict], roster: Roster) -> dict[int, np.ndarray]:
@@ -532,11 +565,7 @@ def _split_vectors(video: Path, tracks: list[dict], roster: Roster) -> dict[int,
     stretches = [track for track in apply_splits(tracks, roster.splits) if int(track["id"]) in touched]
     missing = [track for track in stretches if _stretch_key(track) not in _SPLIT_VECTORS]
     if missing:
-        from vball_footage.reid import ReidModel, embed_tracks
-
-        if not _REID_MODEL:
-            _REID_MODEL.append(ReidModel())
-        fresh = embed_tracks(video, missing, _REID_MODEL[0])
+        fresh = embed_tracks(video, missing, reid_model())
         for track in missing:
             if int(track["id"]) in fresh:
                 _SPLIT_VECTORS[_stretch_key(track)] = fresh[int(track["id"])]

@@ -23,6 +23,10 @@
   .playerChoices button { margin-right: 6px; }
   .playerStrip { cursor: pointer; height: 200px; border-radius: 4px; background: #000; }
   .playerStrip[src=""] { display: none; }
+  .stripBox { position: relative; display: inline-block; }
+  .stripRemove { position: absolute; inset: 0 0 auto 0; display: flex; pointer-events: none; }
+  .stripRemove button { pointer-events: auto; margin: 4px auto 0 auto; padding: 0 7px; font-size: 16px; line-height: 22px;
+    background: rgba(0,0,0,0.7); color: #fff; border: 1px solid #fff; border-radius: 12px; }
   .playerZoom { background: #000; border: 2px solid #ffffff; border-radius: 4px; }
   .rosterBar #playerName { width: 260px; font-size: 16px; padding: 6px 8px; }
   .rosterBar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 8px 0; padding: 8px 12px; background: #23262b; border-radius: 6px; font-size: 14px; }
@@ -74,6 +78,14 @@
   #snackbar { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); background: #e8e8e8; color: #15171a; padding: 10px 18px; border-radius: 6px; opacity: 0; transition: opacity 0.2s; pointer-events: none; }
   #snackbar.visible { opacity: 1; }
   #exportDialog { background: #1d2024; color: #e8e8e8; border: 1px solid #3a3d42; border-radius: 10px; padding: 18px 22px; width: min(460px, 92vw); }
+  #unknownDialog { background: #1d2024; color: #e8e8e8; border: 1px solid #3a3d42; border-radius: 10px; padding: 18px 22px; width: min(1100px, 96vw); }
+  #unknownDialog::backdrop { background: rgba(0,0,0,0.6); }
+  #unknownDialog h3 { margin: 0 0 8px; font-size: 16px; }
+  .unknownCards { display: flex; flex-direction: column; gap: 10px; max-height: 70vh; overflow-y: auto; margin: 10px 0; }
+  .unknownCard { display: flex; gap: 12px; align-items: center; padding: 6px; border: 2px solid #3a3d42; border-radius: 8px; cursor: grab; }
+  .unknownCard.dropTarget { border-color: #ffdc3c; }
+  .unknownCard strong { width: 36px; font-size: 20px; text-align: center; }
+  .unknownCard img { height: 110px; border-radius: 4px; background: #000; }
   #exportDialog::backdrop, #guessDialog::backdrop { background: rgba(0,0,0,0.6); }
   #guessDialog { background: #1d2024; color: #e8e8e8; border: 1px solid #3a3d42; border-radius: 10px; padding: 18px 22px; width: min(980px, 96vw); }
   #guessDialog h3 { margin: 0 0 8px; font-size: 16px; }
@@ -142,14 +154,16 @@
   <div class="rosterRow"><span id="rosterNote"></span></div>
   <div class="rosterRow" id="selectedPanel" hidden>
     <canvas id="playerZoom" class="playerZoom" width="180" height="270" title="The selected person, close up; the yellow dot is at their feet"></canvas>
-    <img id="playerStrip" class="playerStrip" alt="" title="The same box at six moments of this stretch. If it shows different people, click the first picture of a new person to go there, then Split box here">
+    <div class="stripBox">
+      <img id="playerStrip" class="playerStrip" alt="" title="The same box at six moments of this stretch. Click a picture to go there; press × on a picture of someone else to cut that part out">
+      <div id="stripRemove" class="stripRemove"></div>
+    </div>
     <input id="playerName" list="playerNames" maxlength="60" autocomplete="off">
     <datalist id="playerNames"></datalist>
     <button id="nameButton">Name</button>
-    <button id="skipPerson" title="Don't know them: name them A, B, C... for now (rename later with Merge)">Skip</button>
+    <button id="skipPerson" title="Someone you don't know and haven't named yet: give them a new letter (A, B, C...). If they've had a letter before, pick it from the guesses instead. Sort letters out at the end with Group unknown people">Unnamed</button>
     <button id="mixedPeople" title="This box follows more than one person: set it aside without a name (or go to each change in the strip and Split box here to name the parts)">Multiple people</button>
     <button id="notPerson" title="Nobody is in this box (a post, a bag, a shadow): set it aside, and keep it as a detector mistake">Not a person</button>
-    <button id="skipAgain" title="Someone you already skipped once: leave them unnamed, without a new letter (Next unnamed won't come back to them)">Skip again</button>
     <span id="playerChoices" class="playerChoices" title="Who they look most like, best first"></span>
     <span class="rosterHint">Enter names this stretch, Shift+Enter the whole shirt group, Enter on an empty box names them A, B, C..., Esc cancels</span>
   </div>
@@ -163,6 +177,7 @@
     <select id="mergeFrom" title="Player to merge"></select> into <select id="mergeInto" title="Player to keep"></select>
     <button id="mergePlayers">Merge</button>
     <button id="undoNames" title="Nothing to undo" disabled>Undo naming</button>
+    <button id="groupUnknown" title="See everyone with a letter (A, B, C...) side by side: drag one onto another if they're the same person, or type their real name">Group unknown people</button>
     <button id="clearNames" title="Remove every name, skip and split in this video and start again (Undo naming brings them back)">Clear all names</button>
   </div>
 </div>
@@ -309,6 +324,14 @@
     <p class="keysHint">A key only works while its button is on screen. Esc or ? closes this.</p>
   </div>
 </div>
+<dialog id="unknownDialog">
+  <h3>Group unknown people</h3>
+  <p class="rosterHint">Each card is one letter, shown at six moments of their longest stretch. Drag a card onto another if
+    they're the same person. Type a name on a card if you know who it is.</p>
+  <div id="unknownCards" class="unknownCards"></div>
+  <div class="guessButtons"><button id="unknownDone">Done</button></div>
+</dialog>
+
 <dialog id="guessDialog">
   <h3>Check the guesses for this rally</h3>
   <p class="rosterHint">Each row is one person at four moments of their stretch, with the yellow dot at their feet.
@@ -1910,7 +1933,7 @@
     const guess = owner ? "" : guessFor(trackId);
     nameInput.value = guess;
     drawChoices(choices);
-    document.getElementById("playerStrip").src = `/api/stretch?track=${trackId}`;
+    showStrip(trackId);
     nameInput.placeholder = owner ? `${owner.name}: type to rename, Enter` : "Who is this? Type a name, Enter";
     if (guess) nameInput.select();
     document.getElementById("selectedPanel").hidden = false;
@@ -2076,14 +2099,68 @@
   }
 
 
-  function skipAgain() {
-    // Seen before and not worth a name: no new letter, just left out of Next unnamed and the guesses.
-    const track = selectedTrack();
-    if (!track) { showSnackbar("Click a box first"); return; }
-    unnameTrack(track);
-    if (!roster.skipped.includes(track.id)) roster.skipped.push(track.id);
+
+  const PLACEHOLDER = /^[A-Z]{1,2}$/;  // the letters Unnamed gives; must match PLACEHOLDER_NAME in roster.py
+
+  function longestTrackOf(player) {
+    const owned = shownTracks.filter((track) => ownerByTrack.get(track.id) === player);
+    return owned.sort((first, second) => second.samples.length - first.samples.length)[0] ?? null;
+  }
+
+  function openUnknownDialog() {
+    drawUnknownCards();
+    const dialog = document.getElementById("unknownDialog");
+    if (!dialog.open) dialog.showModal();
+    writeAddress();
+  }
+
+  function drawUnknownCards() {
+    // One card per letter; dragging a card onto another merges the dragged letter into that one.
+    const unknown = roster.players.filter((player) => PLACEHOLDER.test(player.name) && longestTrackOf(player));
+    const cards = document.getElementById("unknownCards");
+    if (!unknown.length) { cards.textContent = "Nobody has a letter in this video."; return; }
+    cards.replaceChildren(...unknown.map(unknownCard));
+  }
+
+  function unknownCard(player) {
+    const card = document.createElement("div");
+    card.className = "unknownCard";
+    card.draggable = true;
+    const track = longestTrackOf(player);
+    const label = document.createElement("strong");
+    label.textContent = player.name;
+    const strip = Object.assign(document.createElement("img"), { src: `/api/stretch?track=${track.id}&n=${track.samples.length}`, alt: "" });
+    const name = Object.assign(document.createElement("input"), { placeholder: "Their name, if you know it", maxLength: 60 });
+    name.setAttribute("list", "playerNames");
+    name.addEventListener("keydown", (event) => { if (event.key === "Enter") nameUnknown(player, name.value.trim()); });
+    card.append(label, strip, name);
+    card.addEventListener("dragstart", (event) => event.dataTransfer.setData("text/plain", player.id));
+    card.addEventListener("dragover", (event) => { event.preventDefault(); card.classList.add("dropTarget"); });
+    card.addEventListener("dragleave", () => card.classList.remove("dropTarget"));
+    card.addEventListener("drop", (event) => {
+      event.preventDefault();
+      const from = roster.players.find((item) => item.id === event.dataTransfer.getData("text/plain"));
+      if (from && from !== player) mergeInto(from, player);
+    });
+    return card;
+  }
+
+  function nameUnknown(player, name) {
+    if (!name) return;
+    const known = roster.players.find((item) => item !== player && item.name.toLowerCase() === name.toLowerCase());
+    if (known) { mergeInto(player, known); return; }
+    player.name = name;
     saveRoster();
-    if (document.getElementById("autoNext").checked) nextUnnamed(); else clearSelection();
+    drawUnknownCards();
+  }
+
+  function mergeInto(from, into) {
+    into.groups.push(...from.groups);
+    into.tracks.push(...from.tracks);
+    roster.players = roster.players.filter((player) => player !== from);
+    saveRoster();
+    showSnackbar(`${from.name} is now ${into.name}. Undo naming splits them again.`);
+    drawUnknownCards();
   }
 
   function skipSelected() {
@@ -2148,6 +2225,65 @@
     return [...picks].sort((first, second) => first - second);
   }
 
+  function showStrip(trackId) {
+    // The strip, plus a × over each picture to cut that moment's person out of the stretch.
+    const track = trackById(trackId);
+    document.getElementById("playerStrip").src = `/api/stretch?track=${trackId}&n=${track.samples.length}`;
+    const picks = stripPicks(track.samples.length);
+    document.getElementById("stripRemove").replaceChildren(...picks.map((_, tile) => {
+      const button = document.createElement("button");
+      button.textContent = "×";
+      button.title = "Not this person: cut this part out of the stretch, as someone else";
+      button.addEventListener("click", (event) => { event.stopPropagation(); cutStripMoment(trackId, tile); });
+      const cell = document.createElement("span");
+      cell.style.cssText = "flex: 1; display: flex; justify-content: center;";
+      cell.append(button);
+      return cell;
+    }));
+  }
+
+  async function cutStripMoment(trackId, tile) {
+    // Ask the server where the removed picture's person starts and ends, then split there.
+    const track = trackById(trackId);
+    const picks = stripPicks(track.samples.length);
+    if (picks.length < 2) { showSnackbar("Too short to cut: use Multiple people or Not a person"); return; }
+    const query = new URLSearchParams({ track: trackId, drop: picks[tile] });
+    if (tile > 0) query.set("before", picks[tile - 1]);
+    if (tile < picks.length - 1) query.set("after", picks[tile + 1]);
+    showSnackbar("Finding where that person starts and ends…");
+    const response = await fetch(`/api/cut?${query}`);
+    if (!response.ok) { showSnackbar("Couldn't cut that part out"); return; }
+    const { start, end } = await response.json();
+    selectTrack(applyCut(track, start, end));
+    showSnackbar("Cut out as someone else. Undo naming puts it back.");
+  }
+
+  function applyCut(track, start, end) {
+    // Split off the part from `start` to `end` (either may be the stretch's own end); the name stays with the
+    // rest. Returns the id of a kept part, to stay selected.
+    const owner = ownerByTrack.get(track.id);
+    const wasAccepted = roster.accepted.includes(track.id);
+    let nextId = Math.max(...shownTracks.map((item) => item.id)) + 1;
+    let cutPart = track.id, keptAfter = null;
+    if (start !== null) {
+      cutPart = nextId++;
+      roster.splits.push({ track: track.id, at: start, new_track: cutPart });
+    }
+    if (end !== null) {
+      keptAfter = nextId++;
+      roster.splits.push({ track: cutPart, at: end, new_track: keptAfter });
+    }
+    rebuildTracks();
+    const cutTrack = trackById(cutPart);
+    if (cutTrack) unnameTrack(cutTrack);
+    if (owner && keptAfter !== null && trackById(keptAfter)) {
+      nameTrack(trackById(keptAfter), owner);
+      if (wasAccepted) roster.accepted.push(keptAfter);  // a guessed name stays a guess
+    }
+    saveRoster();
+    return start !== null ? track.id : keptAfter ?? track.id;
+  }
+
   function seekToStripMoment(event) {
     // Clicking a picture in the strip goes to that moment, keeping the stretch selected, ready to split.
     const track = selectedTrack();
@@ -2176,10 +2312,7 @@
     const from = roster.players.find((player) => player.id === document.getElementById("mergeFrom").value);
     const into = roster.players.find((player) => player.id === document.getElementById("mergeInto").value);
     if (!from || !into || from === into) return;
-    into.groups.push(...from.groups);
-    into.tracks.push(...from.tracks);
-    roster.players = roster.players.filter((player) => player !== from);
-    saveRoster();
+    mergeInto(from, into);
   }
 
   function nextUnnamed() {
@@ -2244,7 +2377,8 @@
   });
   document.getElementById("nameButton").addEventListener("click", () => nameFromInput(false));
   document.getElementById("skipPerson").addEventListener("click", skipSelected);
-  document.getElementById("skipAgain").addEventListener("click", skipAgain);
+  document.getElementById("groupUnknown").addEventListener("click", openUnknownDialog);
+  document.getElementById("unknownDone").addEventListener("click", () => document.getElementById("unknownDialog").close());
   document.getElementById("mixedPeople").addEventListener("click",
     () => setSelectedAside("mixed", "Set aside as several people."));
   document.getElementById("notPerson").addEventListener("click", () => setSelectedAside("not_person", "Set aside as nobody."));
@@ -2454,7 +2588,7 @@
   const ADDRESS_WRITE_SECONDS = 1;
   const VIEW_SAME_SECONDS = 0.5;
   // Dialogs and sheets the address can reopen, by the name it uses for them.
-  const DIALOGS = { export: "exportDialog", guesses: "guessDialog", keys: "keysOverlay" };
+  const DIALOGS = { export: "exportDialog", guesses: "guessDialog", keys: "keysOverlay", unknown: "unknownDialog" };
 
   function openDialogName() {
     for (const [name, id] of Object.entries(DIALOGS)) {
@@ -2468,9 +2602,10 @@
     if (name === "keys") toggleKeysSheet();
     if (name === "export") renderButton.click();
     if (name === "guesses" && playersShown) acceptRally();
+    if (name === "unknown" && playersShown) openUnknownDialog();
   }
 
-  for (const id of ["exportDialog", "guessDialog"]) {
+  for (const id of ["exportDialog", "guessDialog", "unknownDialog"]) {
     document.getElementById(id).addEventListener("close", () => writeAddress());
   }
   let restoringAddress = true;  // until the address has been read, nothing may overwrite it

@@ -116,16 +116,19 @@ guesses and don't count as ground truth (`player_boxes.json` marks each box `ver
 that stretch yourself. A stretch you split gets its own appearance, so neither half inherits the other person. Guesses are limited to people on or near the fitted court when there is one, and
 never put one name on two people at the same time. A close-up of the person shows beside the name box. The person meant has a yellow dot at their feet, both on the video and in the close-up, which dims everything
 outside their box; a strip beside it shows the same box at six moments of the stretch, for when they
-stand in front of or behind someone. If the strip shows different people, the tracker swapped who it follows:
-click the first picture of the new person to go there, step to where the box changes, and press **Split box
-here**; the later part stays selected, so you can split again at the next change. Or press **Multiple people**
-to set the whole box aside unnamed (shown red); it is never guessed, and it is kept as a record of where the
-tracker swapped people. **Not a person** does the same for a box with nobody in it (a post, a bag, a shadow), and
-keeps it as a detector mistake. If you don't know someone, press **Skip**
-(or Enter on an empty box): they get a placeholder name, A, B, C and so on, so the same stranger can be
-recognised across rallies; **Merge** a placeholder into a real name later. **Undo naming** steps back through naming changes, and **Clear all names** removes every name, skip and split
-in the video to start again (Undo naming brings them back until you reload). For someone you've already skipped once, press **Skip again**: they stay unnamed
-without a new letter, and are never guessed or offered by Next unnamed again.
+stand in front of or behind someone. If one picture in the strip shows someone else (the tracker swapped who it
+follows for a while), press the **×** on that picture: the editor finds where that person's part starts and
+ends by appearance and cuts it off as an unnamed stretch, and the name stays with the rest. You can also click a
+picture to go there and press **Split box here**; the later part stays selected, so you can split again at the
+next change. Or press **Multiple people** to set the whole box aside unnamed (shown red); it is never guessed,
+and it is kept as a record of where the tracker swapped people. **Not a person** does the same for a box with
+nobody in it (a post, a bag, a shadow), and keeps it as a detector mistake.
+
+If you don't know someone, press **Unnamed** (or Enter on an empty box): they get a letter, A, B, C and so on.
+The guesses include letters, so the same stranger in a later rally is usually offered as `A?`. At the end,
+**Group unknown people** shows every letter side by side: drag a card onto another if they're the same person,
+or type a real name on a card. **Undo naming** steps back through naming changes, and **Clear all names**
+removes every name, skip and split in the video to start again (Undo naming brings them back until you reload).
 You can also click any box, or press a player's number (1-9) or click their name instead of
 typing. Each name covers one *stretch*: the same person followed until they were lost from view.
 Shift+Enter (or Shift with the number) names everyone in the same shirt group at once; shirts are often a

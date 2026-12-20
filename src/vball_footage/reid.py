@@ -76,6 +76,8 @@ def spread_picks(count: int, wanted: int) -> list[int]:
     """`wanted` sample indexes spread evenly from first to last (all of them if there are fewer)."""
     if count <= wanted:
         return list(range(count))
+    if wanted == 1:
+        return [count // 2]  # the middle, the most typical moment of the stretch
     return sorted({round(index * (count - 1) / (wanted - 1)) for index in range(wanted)})
 
 

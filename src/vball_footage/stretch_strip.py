@@ -40,7 +40,8 @@ def _tile(frame: np.ndarray, box: list[float]) -> np.ndarray:
     return tile
 
 
-def stretch_strip(video: Path, tracks_path: Path, roster: Roster, track_id: int) -> bytes | None:
+def stretch_strip(video: Path, tracks_path: Path, roster: Roster, track_id: int,
+                  moments: int = STRIP_MOMENTS) -> bytes | None:
     """JPEG bytes of the strip, or None when the track is unknown or no frame could be read."""
     tracks = apply_splits(json.loads(tracks_path.read_text())["tracks"], roster.splits)
     track = next((track for track in tracks if int(track["id"]) == track_id), None)
@@ -48,7 +49,7 @@ def stretch_strip(video: Path, tracks_path: Path, roster: Roster, track_id: int)
         return None
     samples = track["samples"]
     tiles = []
-    for index in spread_picks(len(samples), STRIP_MOMENTS):
+    for index in spread_picks(len(samples), moments):
         frame = frame_at(video, float(samples[index]["t"]))
         if frame is not None:
             tiles.append(_tile(frame, samples[index]["box"]))

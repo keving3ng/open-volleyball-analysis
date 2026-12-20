@@ -52,7 +52,7 @@ from vball_footage.roster import (
     write_roster,
 )
 from vball_footage.stretch_cut import cut_times
-from vball_footage.stretch_strip import stretch_strip
+from vball_footage.stretch_strip import STRIP_MOMENTS, stretch_strip
 
 STATIC_DIR = Path(__file__).parent / "static"
 CHUNK_BYTES = 1024 * 1024
@@ -215,7 +215,8 @@ def make_handler(session: EditorSession, port: int) -> type[BaseHTTPRequestHandl
             elif self.path.startswith("/api/cut"):
                 self._send_cut(files, parse_qs(urlsplit(self.path).query))
             elif self.path.startswith("/api/stretch"):
-                self._send_stretch(files, parse_qs(urlsplit(self.path).query).get("track", [""])[0])
+                query = parse_qs(urlsplit(self.path).query)
+                self._send_stretch(files, query.get("track", [""])[0], query.get("moments", [""])[0])
             elif self.path.startswith("/api/suggestions"):
                 self._send_suggestions(files, parse_qs(urlsplit(self.path).query))
             elif self.path.startswith("/api/court/lines"):
@@ -419,13 +420,14 @@ def make_handler(session: EditorSession, port: int) -> type[BaseHTTPRequestHandl
                 return
             self._send_bytes(json.dumps({"start": start, "end": end}).encode(), "application/json")
 
-        def _send_stretch(self, files: EditorFiles, track_text: str) -> None:
+        def _send_stretch(self, files: EditorFiles, track_text: str, moments_text: str) -> None:
             if not track_text.lstrip("-").isdigit():
                 self.send_error(400, "track must be a whole number")
                 return
+            moments = int(moments_text) if moments_text.isdigit() else STRIP_MOMENTS
             review = files.spans_json.parent
             strip = stretch_strip(files.proxy, review / TRACKS_FILE_NAME, read_roster(review / ROSTER_FILE_NAME),
-                                  int(track_text))
+                                  int(track_text), max(1, min(moments, STRIP_MOMENTS)))
             if strip is None:
                 self.send_error(404, "No such stretch")
                 return

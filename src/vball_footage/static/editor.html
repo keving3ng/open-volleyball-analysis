@@ -21,6 +21,9 @@
   .rosterRow[hidden] { display: none; }
   .rosterHint { color: #9aa0a6; font-size: 13px; }
   .playerChoices button { margin-right: 6px; }
+  .playerChoices .choice { display: inline-flex; flex-direction: column; align-items: center; gap: 4px; padding: 4px; vertical-align: top; }
+  .playerChoices .choice img { height: 140px; border-radius: 4px; background: #000; }
+  .playerChoices .choice.prefilled { outline: 3px solid #ffdc3c; }
   .playerStrip { cursor: pointer; height: 200px; border-radius: 4px; background: #000; }
   .playerStrip[src=""] { display: none; }
   .stripBox { position: relative; display: inline-block; }
@@ -1874,11 +1877,23 @@
   }
 
   function drawChoices(choices) {
+    // Each guess with a picture of that person from their longest stretch, so the two can be compared.
+    // The prefilled guess is outlined: Enter accepts it.
     const holder = document.getElementById("playerChoices");
+    const prefilled = nameInput.value;
     holder.replaceChildren(...choices.map((choice) => {
+      const player = playerById(choice.player_id);
       const button = document.createElement("button");
-      button.textContent = choice.name;
-      button.addEventListener("click", () => assignSelected(playerById(choice.player_id), false));
+      button.className = "choice";
+      button.classList.toggle("prefilled", choice.name === prefilled);
+      button.title = `${choice.name}: looks ${Math.round(choice.score * 100)}% alike`;
+      const reference = player ? longestTrackOf(player) : null;
+      if (reference) {
+        button.append(Object.assign(document.createElement("img"),
+          { src: `/api/stretch?track=${reference.id}&moments=1&n=${reference.samples.length}`, alt: "" }));
+      }
+      button.append(Object.assign(document.createElement("span"), { textContent: choice.name }));
+      button.addEventListener("click", () => assignSelected(player, false));
       return button;
     }));
   }

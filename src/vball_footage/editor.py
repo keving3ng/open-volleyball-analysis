@@ -35,8 +35,10 @@ from vball_footage.export import (
 from vball_footage.player_suggest import Suggester, on_court_tracks, split_touched
 from vball_footage.reid import (
     EMBEDDINGS_FILE_NAME,
+    OUTLINED,
     ReidModel,
     embed_tracks,
+    embeddings_preparation,
     read_track_embeddings,
     tracks_fingerprint,
 )
@@ -580,8 +582,8 @@ def _byte_range(match: re.Match[str] | None, size: int) -> tuple[int, int]:
     return start, min(end, size - 1)
 
 
-# Per review folder: the stretch vectors read from (and written back to) its stretch_vectors.npz.
-_SPLIT_VECTORS: dict[Path, dict[StretchKey, np.ndarray]] = {}
+# Per review folder and preparation: the stretch vectors read from (and written back to) its stretch_vectors.npz.
+_SPLIT_VECTORS: dict[tuple[Path, str], dict[StretchKey, np.ndarray]] = {}
 _SPLIT_LOCK = threading.Lock()
 _REID_MODEL: list[ReidModel] = []
 OUTLINER = Outliner()
@@ -602,15 +604,19 @@ def reid_model() -> ReidModel:
 
 def _split_vectors(review_dir: Path, video: Path, tracks: list[dict], roster: Roster) -> dict[int, np.ndarray]:
     """Fresh appearance vectors for every stretch a split or × changed, so neither part inherits the other
-    person. Each is worked out once and kept in the review folder (see stretch_vectors.py)."""
+    person. Each is worked out once and kept in the review folder (see stretch_vectors.py), prepared the same
+    way as the tracks' own embeddings so the two compare fairly."""
     touched = split_touched(roster)
     stretches = [track for track in stretches_of(tracks, roster) if int(track["id"]) in touched]
-    path, fingerprint = review_dir / STRETCH_VECTORS_FILE_NAME, tracks_fingerprint(review_dir / TRACKS_FILE_NAME)
+    preparation = embeddings_preparation(review_dir / EMBEDDINGS_FILE_NAME)
+    path = review_dir / STRETCH_VECTORS_FILE_NAME
+    fingerprint = f"{tracks_fingerprint(review_dir / TRACKS_FILE_NAME)}:{preparation}"
+    outline_for = OUTLINER.outline if preparation == OUTLINED else None
     with _SPLIT_LOCK:
-        known = _SPLIT_VECTORS.setdefault(review_dir, read_stretch_vectors(path, fingerprint))
+        known = _SPLIT_VECTORS.setdefault((review_dir, fingerprint), read_stretch_vectors(path, fingerprint))
         missing = [track for track in stretches if _stretch_key(track) not in known]
         if missing:
-            fresh = embed_tracks(video, missing, reid_model())
+            fresh = embed_tracks(video, missing, reid_model(), outline_for)
             for track in missing:
                 if int(track["id"]) in fresh:
                     known[_stretch_key(track)] = fresh[int(track["id"])]

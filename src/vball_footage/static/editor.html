@@ -160,6 +160,8 @@
     <button id="unnameBox" title="Remove the name from the selected box only">Unname</button>
     <select id="mergeFrom" title="Player to merge"></select> into <select id="mergeInto" title="Player to keep"></select>
     <button id="mergePlayers">Merge</button>
+    <button id="undoNames" title="Nothing to undo" disabled>Undo naming</button>
+    <button id="clearNames" title="Remove every name, skip and split in this video and start again (Undo naming brings them back)">Clear all names</button>
   </div>
 </div>
 <div class="courtBar" id="courtBar" hidden>
@@ -1942,8 +1944,44 @@
     note.textContent = `${named} This rally: ${unnamed === 0 ? "everyone named" : `${unnamed} still unnamed`}.`;
   }
 
-  function saveRoster() {
+  // Undo for names: each save first records the roster as it was at the previous save.
+  const rosterHistory = [];
+  let savedRoster = null;
+  const MAX_NAME_UNDO = 200;
+
+  function renderNameUndo() {
+    const button = document.getElementById("undoNames");
+    button.disabled = !rosterHistory.length;
+    button.title = rosterHistory.length ? `Undo the last naming change (${rosterHistory.length} left)` : "Nothing to undo";
+  }
+
+  function undoNaming() {
+    if (!rosterHistory.length) return;
+    roster = JSON.parse(rosterHistory.pop());
+    clearSelection();
+    if (playerTracks) rebuildTracks();  // splits may have changed
+    saveRoster(false);
+    showSnackbar("Undid the last naming change");
+  }
+
+  function clearNames() {
+    if (!confirm("Remove every name, skip and split in this video? Undo naming can bring them back until you reload.")) return;
+    roster = { players: [], splits: [], not_named: [], skipped: [], accepted: [] };
+    clearSelection();
+    if (playerTracks) rebuildTracks();  // splits may have changed
+    saveRoster();
+    showSnackbar("All names cleared. Undo naming brings them back.");
+  }
+
+  function saveRoster(recordUndo = true) {
     // Show the change at once; the save runs in the background.
+    const current = JSON.stringify(roster);
+    if (recordUndo && savedRoster !== null && savedRoster !== current) {
+      rosterHistory.push(savedRoster);
+      if (rosterHistory.length > MAX_NAME_UNDO) rosterHistory.shift();
+    }
+    savedRoster = current;
+    renderNameUndo();
     rebuildOwners();
     drawRoster();
     drawPlayers();
@@ -2119,6 +2157,7 @@
       roster.not_named = roster.not_named || [];
       roster.skipped = roster.skipped || [];
       roster.accepted = roster.accepted || [];
+      savedRoster = JSON.stringify(roster);
       const known = await fetch("/api/known_names");
       knownNames = known.ok ? (await known.json()).names : [];
       if (playerTracks) rebuildTracks();
@@ -2144,6 +2183,8 @@
   document.getElementById("nameButton").addEventListener("click", () => nameFromInput(false));
   document.getElementById("skipPerson").addEventListener("click", skipSelected);
   document.getElementById("skipAgain").addEventListener("click", skipAgain);
+  document.getElementById("undoNames").addEventListener("click", undoNaming);
+  document.getElementById("clearNames").addEventListener("click", clearNames);
   document.getElementById("acceptRally").addEventListener("click", acceptRally);
   document.getElementById("guessCommit").addEventListener("click", commitGuesses);
   document.getElementById("guessCancel").addEventListener("click", () => document.getElementById("guessDialog").close());

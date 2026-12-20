@@ -118,7 +118,8 @@ never put one name on two people at the same time. A close-up of the person show
 outside their box; a strip beside it shows the same person at other moments of the stretch, for when they
 stand in front of or behind someone. If you don't know someone, press **Skip**
 (or Enter on an empty box): they get a placeholder name, A, B, C and so on, so the same stranger can be
-recognised across rallies; **Merge** a placeholder into a real name later. For someone you've already skipped once, press **Skip again**: they stay unnamed
+recognised across rallies; **Merge** a placeholder into a real name later. **Undo naming** steps back through naming changes, and **Clear all names** removes every name, skip and split
+in the video to start again (Undo naming brings them back until you reload). For someone you've already skipped once, press **Skip again**: they stay unnamed
 without a new letter, and are never guessed or offered by Next unnamed again.
 You can also click any box, or press a player's number (1-9) or click their name instead of
 typing. Each name covers one *stretch*: the same person followed until they were lost from view.

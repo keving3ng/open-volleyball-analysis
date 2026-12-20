@@ -180,7 +180,7 @@ def make_handler(session: EditorSession, port: int) -> type[BaseHTTPRequestHandl
                 self._send_bytes((STATIC_DIR / "library.html").read_bytes(), "text/html; charset=utf-8")
             elif route.path == "/edit" and session.has_library:
                 self._edit_library_video(parse_qs(route.query).get("video", [""])[0])
-            elif self.path in ("/", "/edit"):
+            elif route.path in ("/", "/edit"):  # the editor keeps its view in the query string
                 self._send_bytes((STATIC_DIR / "editor.html").read_bytes(), "text/html; charset=utf-8")
             elif self.path.startswith("/api/thumb/"):
                 self._send_thumbnail(self.path.removeprefix("/api/thumb/").split("?")[0])

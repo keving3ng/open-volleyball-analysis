@@ -179,6 +179,10 @@ reported against a 10% target; it overstates dead time, because hand-edited ends
 open-volleyball-score work/benchmark.json --leave-one-out --grid min_density=0.1,0.15,0.2 --grid min_length_seconds=1,2
 ```
 
+The editor keeps where you are in the address: the video, the time, whether Players or Court is open and
+which person is selected (`/edit?video=…&t=525.00&mode=players&person=444`). Reloading, or opening a saved
+link, comes back to the same place.
+
 ### Steps and factors
 
 Processing runs as named steps (`track_ball`, `cut_rallies`, `render_kept`, and `track_players` with

@@ -1594,6 +1594,7 @@
     if (courtShown) video.pause();
     courtBar.hidden = !courtShown;
     document.body.classList.toggle("courtOpen", courtShown);
+    writeAddress();
     player.classList.toggle("courtMode", courtShown);
     fitCourtBar();
     if (!courtShown) clearCourtStage();
@@ -1899,6 +1900,7 @@
   function selectTrack(trackId) {
     video.pause();
     selectedTrackId = trackId;
+    writeAddress();
     const owner = ownerByTrack.get(trackId);
     const choices = owner ? [] : (suggestions.choices[trackId] || []);
     const guess = owner ? "" : guessFor(trackId);
@@ -1914,6 +1916,7 @@
 
   function clearSelection() {
     selectedTrackId = null;
+    writeAddress();
     document.getElementById("selectedPanel").hidden = true;
     nameInput.blur();
     drawPlayers();
@@ -2200,6 +2203,7 @@
     playersShown = !playersShown;
     playersLayer.toggleAttribute("hidden", !playersShown);  // SVG elements have no .hidden property
     rosterBar.hidden = !playersShown;
+    writeAddress();
     if (!playersShown) { clearSelection(); return; }
     placeLayer(playersLayer);
     if (playerTracks === null) {
@@ -2432,10 +2436,70 @@
       end: typeof data.trim_end === "number" ? data.trim_end : duration,
     };
     showPanel(false);
-    if (autoSpans.length) selectClip(0, true);
+    const savedTime = Number(new URLSearchParams(window.location.search).get("t"));
+    if (autoSpans.length && !(savedTime > 0)) selectClip(0, true);
     updateOverlay();
     setStatus(`${autoSpans.length} rally clips.`);
+    await restoreFromAddress();
   }
+
+  // The address keeps where you are (mode, time, selected person), so a reload after an update lands back there.
+  // Every view that matters belongs in the address: add a parameter here rather than keeping it only in memory.
+  const ADDRESS_WRITE_SECONDS = 1;
+  let restoringAddress = false;
+  let lastAddressWrite = 0;
+
+  function writeAddress() {
+    if (restoringAddress) return;
+    const params = new URLSearchParams(window.location.search);
+    const set = (name, value) => { if (value === null || value === "") params.delete(name); else params.set(name, value); };
+    set("t", video.currentTime ? video.currentTime.toFixed(2) : null);
+    let mode = null;
+    if (playersShown) mode = "players";
+    if (courtShown) mode = "court";
+    set("mode", mode);
+    set("person", playersShown && selectedTrackId !== null ? String(selectedTrackId) : null);
+    history.replaceState(null, "", `${window.location.pathname}?${params}`);
+    lastAddressWrite = Date.now();
+  }
+
+  async function restoreFromAddress() {
+    const params = new URLSearchParams(window.location.search);
+    const time = Number(params.get("t"));
+    const mode = params.get("mode");
+    const person = params.get("person");
+    restoringAddress = true;
+    try {
+      if (Number.isFinite(time) && time > 0) {
+        const index = autoSpans.findIndex((span) => span.start <= time && time <= span.end);
+        if (index >= 0) selectClip(index, false);
+        await seekAndWait(time);
+      }
+      if (mode === "players") await togglePlayers();
+      if (mode === "court") await toggleCourt();
+      if (mode === "players" && person !== null && trackById(Number(person))) selectTrack(Number(person));
+    } finally {
+      restoringAddress = false;
+    }
+    writeAddress();
+  }
+
+  const SEEK_WAIT_SECONDS = 3;
+
+  function seekAndWait(time) {
+    // Resolves once the frame is there, or after a few seconds if the video is still loading.
+    return new Promise((resolve) => {
+      video.addEventListener("seeked", resolve, { once: true });
+      setTimeout(resolve, SEEK_WAIT_SECONDS * 1000);
+      video.currentTime = time;
+    });
+  }
+
+  video.addEventListener("seeked", writeAddress);
+  video.addEventListener("pause", writeAddress);
+  video.addEventListener("timeupdate", () => {
+    if (Date.now() - lastAddressWrite > ADDRESS_WRITE_SECONDS * 1000) writeAddress();
+  });
   async function showLibraryLink() {
     const state = await (await fetch("/api/library")).json();
     if (!state.library) return;

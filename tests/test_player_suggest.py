@@ -35,7 +35,7 @@ def test_with_few_names_one_odd_stretch_does_not_pull_the_guess() -> None:
 
 
 def test_a_player_already_on_court_at_that_time_is_not_scored() -> None:
-    tracks = [_track(1, 0, 5), _track(2, 0, 5), _track(3, 10, 15), _track(4, 12, 20)]
+    tracks = [_track(1, 0, 5), _track(2, 0, 5), _track(3, 10, 15), _track(4, 10, 15)]
     roster = Roster([Player("p1", "Sam", tracks=[1, 4]), Player("p2", "Ali", tracks=[2])], [])
     suggester = Suggester(tracks, roster, {1: RED, 2: BLUE, 3: REDDISH, 4: RED})
     assert [choice.name for choice in suggester.ranked(3)] == ["Ali"]
@@ -108,3 +108,14 @@ def test_guesses_are_filled_from_the_whole_roster() -> None:
     names = [(choice.name, choice.score is None) for choice in suggester.choices(2)]
     assert names == [("Sam", False), ("Kat", True), ("Lee", True)]
 
+
+
+def test_a_player_seen_briefly_twice_at_one_moment_is_still_offered() -> None:
+    # Regression: the tracker followed Sam twice for one moment, at the end of one stretch and the start of
+    # the next; ruling him out on any overlap in time hid the right name.
+    sam_before = {"id": 1, "group": None, "samples": [{"t": t, "box": [0, 0, 1, 1]} for t in (0, 1, 2, 3)]}
+    sam_after = {"id": 2, "group": None, "samples": [{"t": t, "box": [0, 0, 1, 1]} for t in (3, 4, 5, 6)]}
+    tracks = [sam_before, sam_after, _track(3, 0, 1)]
+    roster = Roster([Player("p1", "Sam", tracks=[1]), Player("p2", "Ali", tracks=[3])], [])
+    suggester = Suggester(tracks, roster, {1: RED, 2: REDDISH, 3: BLUE})
+    assert suggester.ranked(2)[0].name == "Sam"

@@ -15,6 +15,11 @@ from vball_footage.court import CourtMap, map_at, to_court
 from vball_footage.learned_view import learn_projection, project
 from vball_footage.roster import Roster, is_verified, player_for, stretches_of
 
+# Share of the shorter stretch's moments two stretches must share before one's player is ruled out for the
+# other. On the home gym, ruling out on any overlap in time ruled out the right player for 8 of the 13 wrong
+# first guesses among stretches of 2 s or more; at 0.75 the first guess was right 90.7% / 89.0% of the time
+# (alternate rallies / later half held out) against 90.0% / 88.1%.
+SHARED_FOR_BUSY = 0.75
 MAX_CHOICES = 7  # the eighth card in the editor is "Someone else?", which lists the rest
 # How far outside the fitted court someone may stand and still count as a player, as a share of the court's
 # width or length. Servers stand well behind the end lines; along the sidelines sit the scorekeepers, people
@@ -70,6 +75,7 @@ class Suggester:
     def __init__(self, tracks: list[dict], roster: Roster, vectors: dict[int, np.ndarray]) -> None:
         """`vectors` holds one appearance vector per stretch after the roster's splits (see split_vectors)."""
         self._spans: dict[int, TrackSpan] = {}
+        self._moments: dict[int, set[float]] = {}  # the sample times of each stretch
         self._vectors: dict[int, np.ndarray] = {}
         self._owner: dict[int, str] = {}
         # Only names a person checked one by one teach the guesses: a wrong bulk-accepted name would spread.
@@ -77,6 +83,7 @@ class Suggester:
         for track in stretches_of(tracks, roster):
             track_id = int(track["id"])
             self._spans[track_id] = TrackSpan(track_id, track["samples"][0]["t"], track["samples"][-1]["t"])
+            self._moments[track_id] = {round(sample["t"], 2) for sample in track["samples"]}
             # `vectors` must describe the stretches as split: a whole-track vector mixes both people of a split.
             vector = vectors.get(track_id)
             if vector is not None:
@@ -90,6 +97,7 @@ class Suggester:
         # Left unnamed on purpose, following several people, nobody at all, or not playing: never guessed.
         self._skipped = {*roster.skipped, *roster.mixed, *roster.not_person, *roster.not_player}
         self._apart = _apart_in_time(roster)
+        self._by_average = True  # until the learned view is on
         self._learn_from_names()
 
     def _learn_from_names(self) -> None:
@@ -107,9 +115,17 @@ class Suggester:
 
 
     def _busy(self, span: TrackSpan) -> set[str]:
+        """Players named on another stretch seen at the same moments as this one, so not this person."""
         apart = self._apart.get(span.track_id, set())
         return {owner for track_id, owner in self._owner.items()
-                if track_id != span.track_id and track_id not in apart and overlaps(self._spans[track_id], span)}
+                if track_id != span.track_id and track_id not in apart and overlaps(self._spans[track_id], span)
+                and self._mostly_together(track_id, span.track_id)}
+
+    def _mostly_together(self, first: int, second: int) -> bool:
+        # Two stretches of one person can share a few moments where the tracker briefly followed them twice, or
+        # where a name was slightly off: only sharing much of the shorter stretch means two different people.
+        shared = len(self._moments[first] & self._moments[second])
+        return shared >= SHARED_FOR_BUSY * min(len(self._moments[first]), len(self._moments[second]))
 
     def scores(self, track_id: int) -> dict[str, float]:
         """Every free player's similarity to this track (best match, or to their average look until the learned

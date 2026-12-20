@@ -14,7 +14,8 @@ def _unit(*values: float) -> np.ndarray:
     return vector / np.linalg.norm(vector)
 
 
-RED, BLUE, REDDISH = _unit(1, 0), _unit(0, 1), _unit(0.9, 0.2)
+# Real appearance vectors of different people still score about 0.8 to 0.9 alike, so the toy ones do too.
+RED, BLUE, REDDISH, UNLIKE = _unit(1, 0), _unit(0.7, 0.7), _unit(0.9, 0.2), _unit(0, 1)
 
 
 def test_choices_rank_the_most_alike_player_first() -> None:
@@ -22,6 +23,13 @@ def test_choices_rank_the_most_alike_player_first() -> None:
     roster = Roster([Player("p1", "Sam", tracks=[1]), Player("p2", "Ali", tracks=[2])], [])
     suggester = Suggester(tracks, roster, {1: RED, 2: BLUE, 3: REDDISH})
     assert [choice.name for choice in suggester.choices(3)] == ["Sam", "Ali"]
+
+
+def test_players_who_look_nothing_alike_are_not_guessed() -> None:
+    tracks = [_track(1, 0, 5), _track(2, 0, 5), _track(3, 10, 15)]
+    roster = Roster([Player("p1", "Sam", tracks=[1]), Player("p2", "Ali", tracks=[2])], [])
+    suggester = Suggester(tracks, roster, {1: RED, 2: UNLIKE, 3: REDDISH})
+    assert [choice.name for choice in suggester.choices(3)] == ["Sam"]
 
 
 def test_a_player_already_on_court_at_that_time_is_not_suggested() -> None:

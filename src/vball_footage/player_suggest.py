@@ -12,7 +12,10 @@ import numpy as np
 from vball_footage.court import CourtMap, map_at, to_court
 from vball_footage.roster import Roster, is_verified, player_for, stretches_of
 
-MAX_CHOICES = 3
+MAX_CHOICES = 8
+# Guesses less alike than this aren't shown. On the home gym the middle guess scores about 0.88 and one in
+# twenty of the top three scores below 0.79, so this keeps the plausible ones and drops the long tail.
+MIN_CHOICE_SCORE = 0.8
 # How far outside the fitted court someone may stand and still count as a player, as a share of the court's
 # width or length. Servers stand well behind the end lines; along the sidelines sit the scorekeepers, people
 # waiting and bags, so the side margin is tight. Checked on the home gym: every person it leaves out sat by the
@@ -105,7 +108,8 @@ class Suggester:
         return best
 
     def choices(self, track_id: int) -> list[Choice]:
-        ranked = sorted(self.scores(track_id).items(), key=lambda item: -item[1])[:MAX_CHOICES]
+        alike = [(owner, score) for owner, score in self.scores(track_id).items() if score >= MIN_CHOICE_SCORE]
+        ranked = sorted(alike, key=lambda item: -item[1])[:MAX_CHOICES]
         return [Choice(owner, self._names[owner], round(score, 3)) for owner, score in ranked]
 
     def unnamed_between(self, start: float, end: float) -> list[int]:

@@ -2241,8 +2241,14 @@
     moveOn();
   }
 
+  function sameName(player, typed) {
+    // A name box holds a name, or a letter with its nickname as suggested ("F (shorts)").
+    const text = typed.toLowerCase();
+    return player.name.toLowerCase() === text || displayName(player).toLowerCase() === text;
+  }
+
   function playerNamed(name) {
-    const existing = roster.players.find((player) => player.name.toLowerCase() === name.toLowerCase());
+    const existing = roster.players.find((player) => sameName(player, name));
     if (existing) return existing;
     const taken = new Set(roster.players.map((player) => player.id));
     let number = roster.players.length + 1;
@@ -2463,7 +2469,8 @@
 
   function renamePlayer(player, name) {
     if (!name || name === player.name) return;
-    const known = roster.players.find((item) => item !== player && item.name.toLowerCase() === name.toLowerCase());
+    if (sameName(player, name)) return;
+    const known = roster.players.find((item) => item !== player && sameName(item, name));
     if (known) { mergeInto(player, known); return; }
     player.name = name;
     if (!PLACEHOLDER.test(name)) player.nickname = "";  // a real name replaces the reminder
@@ -2500,10 +2507,10 @@
 
   function nameOptions() {
     // What the name boxes can suggest: real names, and letters that have a nickname ("B (setter)"), found by
-    // their nickname. `name` is what goes in the box; `words` is what typing matches.
-    const real = realNames().map((name) => ({ label: name, name, words: name.toLowerCase() }));
+    // their nickname. `label` is what goes in the box; `words` is what typing matches.
+    const real = realNames().map((name) => ({ label: name, words: name.toLowerCase() }));
     const nicknamed = roster.players.filter((player) => PLACEHOLDER.test(player.name) && player.nickname)
-      .map((player) => ({ label: displayName(player), name: player.name, words: player.nickname.toLowerCase() }));
+      .map((player) => ({ label: displayName(player), words: player.nickname.toLowerCase() }));
     return [...real, ...nicknamed];
   }
 
@@ -2520,15 +2527,14 @@
 
   function showNameMatches(input, list) {
     const options = matchingNames(input.value);
-    const exact = options.length === 1 && options[0].name.toLowerCase() === input.value.trim().toLowerCase();
+    const exact = options.length === 1 && options[0].label.toLowerCase() === input.value.trim().toLowerCase();
     nameMatchIndex = -1;
     list.hidden = !options.length || exact;
     list.replaceChildren(...options.map((option) => {
       const item = document.createElement("li");
       item.textContent = option.label;
-      item.dataset.name = option.name;
       // mousedown, not click: click comes after the box loses focus and the list hides.
-      item.addEventListener("mousedown", (event) => { event.preventDefault(); useNameMatch(input, list, option.name); });
+      item.addEventListener("mousedown", (event) => { event.preventDefault(); useNameMatch(input, list, option.label); });
       return item;
     }));
   }
@@ -2556,12 +2562,12 @@
       const step = event.key === "ArrowDown" ? 1 : -1;
       nameMatchIndex = (nameMatchIndex + step + items.length) % items.length;
       items.forEach((item, index) => item.classList.toggle("active", index === nameMatchIndex));
-      input.value = items[nameMatchIndex].dataset.name;
+      input.value = items[nameMatchIndex].textContent;
       return true;
     }
     if (event.key === "Tab") {
       event.preventDefault();
-      useNameMatch(input, list, items[Math.max(0, nameMatchIndex)].dataset.name);
+      useNameMatch(input, list, items[Math.max(0, nameMatchIndex)].textContent);
       return true;
     }
     if (event.key === "Escape") { event.preventDefault(); list.hidden = true; return true; }

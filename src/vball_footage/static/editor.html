@@ -110,7 +110,7 @@
   button:hover { background: #3a3e45; }
   #status { color: #9aa0a6; }
   .sep { color: #555; }
-  #snackbar { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); background: #e8e8e8; color: #15171a; padding: 10px 18px; border-radius: 6px; opacity: 0; transition: opacity 0.2s; pointer-events: none; }
+  #snackbar { position: fixed; inset: auto auto 24px 50%; margin: 0; border: none; transform: translateX(-50%); background: #e8e8e8; color: #15171a; padding: 10px 18px; border-radius: 6px; opacity: 0; transition: opacity 0.2s; pointer-events: none; }
   #snackbar.visible { opacity: 1; }
   #exportDialog { background: #1d2024; color: #e8e8e8; border: 1px solid #3a3d42; border-radius: 10px; padding: 18px 22px; width: min(460px, 92vw); }
   #unknownDialog { background: #1d2024; color: #e8e8e8; border: 1px solid #3a3d42; border-radius: 10px; padding: 18px 22px; width: min(1100px, 96vw); }
@@ -489,6 +489,9 @@
   function showSnackbar(text, shownFor = SNACKBAR_MS) {
     const bar = document.getElementById("snackbar");
     bar.textContent = text;
+    // A popover sits in the top layer, so the message shows over an open dialog too (the player list).
+    if (bar.matches(":popover-open")) bar.hidePopover();
+    bar.showPopover();
     bar.classList.add("visible");
     clearTimeout(snackbarTimer);
     snackbarTimer = setTimeout(() => bar.classList.remove("visible"), shownFor);
@@ -2575,7 +2578,7 @@
     if (!into.nickname && from.nickname) into.nickname = from.nickname;
     roster.players = roster.players.filter((player) => player !== from);
     saveRoster();
-    showSnackbar(`${from.name} is now ${into.name}. Undo splits them again.`);
+    showSnackbar(`Merged ${displayName(from)} into ${displayName(into)}. Undo splits them again.`);
     drawUnknownCards();
   }
 
@@ -3342,6 +3345,6 @@
   }
   load();
 </script>
-<div id="snackbar"></div>
+<div id="snackbar" popover="manual"></div>
 </body>
 </html>

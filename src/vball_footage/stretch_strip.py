@@ -11,7 +11,7 @@ from vball_footage.court import frame_at
 from vball_footage.reid import spread_picks
 from vball_footage.roster import Roster, apply_splits
 
-STRIP_MOMENTS = 4
+STRIP_MOMENTS = 6  # enough to catch a stretch that hops between people
 TILE_WIDTH = 120
 TILE_HEIGHT = 200
 CROP_PAD = 0.3  # of the box's larger side, so who is around them shows too

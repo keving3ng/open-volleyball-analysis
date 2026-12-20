@@ -21,7 +21,7 @@
   .rosterRow[hidden] { display: none; }
   .rosterHint { color: #9aa0a6; font-size: 13px; }
   .playerChoices button { margin-right: 6px; }
-  .playerStrip { height: 200px; border-radius: 4px; background: #000; }
+  .playerStrip { cursor: pointer; height: 200px; border-radius: 4px; background: #000; }
   .playerStrip[src=""] { display: none; }
   .playerZoom { background: #000; border: 2px solid #ffffff; border-radius: 4px; }
   .rosterBar #playerName { width: 260px; font-size: 16px; padding: 6px 8px; }
@@ -142,7 +142,7 @@
   <div class="rosterRow"><span id="rosterNote"></span></div>
   <div class="rosterRow" id="selectedPanel" hidden>
     <canvas id="playerZoom" class="playerZoom" width="180" height="270" title="The selected person, close up; the yellow dot is at their feet"></canvas>
-    <img id="playerStrip" class="playerStrip" alt="" title="The same person at other moments of this stretch">
+    <img id="playerStrip" class="playerStrip" alt="" title="The same box at six moments of this stretch. If it shows different people, click the first picture of a new person to go there, then Split box here">
     <input id="playerName" list="playerNames" maxlength="60" autocomplete="off">
     <datalist id="playerNames"></datalist>
     <button id="nameButton">Name</button>
@@ -2103,14 +2103,38 @@
     assignSelected(playerNamed(name), wholeGroup);
   }
 
+  const STRIP_MOMENTS = 6;  // must match STRIP_MOMENTS in stretch_strip.py
+
+  function stripPicks(count) {
+    // The sample indexes the strip shows: the same evenly spread picks as spread_picks in reid.py.
+    if (count <= STRIP_MOMENTS) return [...Array(count).keys()];
+    const picks = new Set();
+    for (let index = 0; index < STRIP_MOMENTS; index++) picks.add(Math.round(index * (count - 1) / (STRIP_MOMENTS - 1)));
+    return [...picks].sort((first, second) => first - second);
+  }
+
+  function seekToStripMoment(event) {
+    // Clicking a picture in the strip goes to that moment, keeping the stretch selected, ready to split.
+    const track = selectedTrack();
+    if (!track) return;
+    const picks = stripPicks(track.samples.length);
+    const strip = event.currentTarget;
+    const tile = Math.min(picks.length - 1, Math.floor(event.offsetX / (strip.clientWidth / picks.length)));
+    const keep = track.id;
+    video.currentTime = track.samples[picks[tile]].t;
+    video.addEventListener("seeked", () => selectTrack(keep), { once: true });
+  }
+
   function splitSelected() {
     const track = selectedTrack();
     if (!track) { showSnackbar("Click a box first"); return; }
     const ids = shownTracks.map((item) => item.id);
-    roster.splits.push({ track: track.id, at: Math.round(video.currentTime * 100) / 100, new_track: Math.max(...ids) + 1 });
+    const newTrack = Math.max(...ids) + 1;
+    roster.splits.push({ track: track.id, at: Math.round(video.currentTime * 100) / 100, new_track: newTrack });
     rebuildTracks();
     saveRoster();
-    clearSelection();
+    // Keep the later part selected: a stretch that hops between several people needs a split at each change.
+    if (trackById(newTrack)) selectTrack(newTrack); else clearSelection();
   }
 
   function mergePlayers() {
@@ -2184,6 +2208,7 @@
   document.getElementById("skipPerson").addEventListener("click", skipSelected);
   document.getElementById("skipAgain").addEventListener("click", skipAgain);
   document.getElementById("undoNames").addEventListener("click", undoNaming);
+  document.getElementById("playerStrip").addEventListener("click", seekToStripMoment);
   document.getElementById("clearNames").addEventListener("click", clearNames);
   document.getElementById("acceptRally").addEventListener("click", acceptRally);
   document.getElementById("guessCommit").addEventListener("click", commitGuesses);

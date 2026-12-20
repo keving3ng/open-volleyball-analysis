@@ -115,8 +115,10 @@ this way show with a dashed box and are kept apart from names you give one by on
 guesses and don't count as ground truth (`player_boxes.json` marks each box `verified` or not) until you name
 that stretch yourself. A stretch you split gets its own appearance, so neither half inherits the other person. Guesses are limited to people on or near the fitted court when there is one, and
 never put one name on two people at the same time. A close-up of the person shows beside the name box. The person meant has a yellow dot at their feet, both on the video and in the close-up, which dims everything
-outside their box; a strip beside it shows the same person at other moments of the stretch, for when they
-stand in front of or behind someone. If you don't know someone, press **Skip**
+outside their box; a strip beside it shows the same box at six moments of the stretch, for when they
+stand in front of or behind someone. If the strip shows different people, the tracker swapped who it follows:
+click the first picture of the new person to go there, step to where the box changes, and press **Split box
+here**; the later part stays selected, so you can split again at the next change. If you don't know someone, press **Skip**
 (or Enter on an empty box): they get a placeholder name, A, B, C and so on, so the same stranger can be
 recognised across rallies; **Merge** a placeholder into a real name later. **Undo naming** steps back through naming changes, and **Clear all names** removes every name, skip and split
 in the video to start again (Undo naming brings them back until you reload). For someone you've already skipped once, press **Skip again**: they stay unnamed

@@ -1848,6 +1848,7 @@
   function rebuildTracks() {
     // Run when tracks load or a split changes: index every sample by time so drawing is fast.
     shownTracks = splitTracks();
+    warmPlayerPhotos();
     boxIndex = new Map();
     for (const track of shownTracks) {
       track.samples.forEach((sample, index) => {
@@ -2130,6 +2131,7 @@
   }
 
   function drawRoster() {
+    if (shownTracks.length) warmPlayerPhotos();
     // For the name boxes in the player list.
     document.getElementById("playerNames").replaceChildren(...realNames().map((name) => new Option(name)));
     for (const id of ["mergeFrom", "mergeInto"]) {
@@ -2363,7 +2365,7 @@
       fields.append(nickname);
     }
     for (const input of fields.querySelectorAll("input")) input.addEventListener("keydown", (event) => event.stopPropagation());
-    card.append(mergeButton(player), label, strip, fields, photoChoices(player));
+    card.append(mergeButton(player), label, strip, fields, photoPicker(player));
     card.addEventListener("dragstart", (event) => event.dataTransfer.setData("text/plain", player.id));
     card.addEventListener("dragover", (event) => { event.preventDefault(); card.classList.add("dropTarget"); });
     card.addEventListener("dragleave", () => card.classList.remove("dropTarget"));
@@ -2401,6 +2403,28 @@
     return button;
   }
 
+  const choosingPhotoFor = new Set();  // players whose card shows the pictures to choose from
+
+  function photoPicker(player) {
+    // The other pictures load only when asked for, so the list opens quickly.
+    if (choosingPhotoFor.has(player.id)) return photoChoices(player);
+    const button = Object.assign(document.createElement("button"), { textContent: "Change picture" });
+    button.addEventListener("click", () => { choosingPhotoFor.add(player.id); drawUnknownCards(); });
+    return button;
+  }
+
+  const warmedPhotos = new Set();
+
+  function warmPlayerPhotos() {
+    // Ask for every player's photo in the background, so their guess cards show at once when they come up.
+    for (const player of roster.players) {
+      const url = photoUrl(player);
+      if (!url || warmedPhotos.has(url)) continue;
+      warmedPhotos.add(url);
+      new Image().src = url;
+    }
+  }
+
   function photoChoices(player) {
     // Pictures spread over their stretches (several moments of each): clicking one makes it their photo.
     const owned = ownedTracksOf(player);
@@ -2417,6 +2441,7 @@
       picture.addEventListener("click", () => {
         player.photo_track = track.id;
         player.photo_time = time;
+        choosingPhotoFor.delete(player.id);
         saveRoster();
         drawUnknownCards();
       });

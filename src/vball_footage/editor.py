@@ -1,6 +1,7 @@
 """Local timeline editor: serves a page on localhost where spans can be trimmed by hand."""
 
 import json
+import math
 import re
 import threading
 from concurrent.futures import ThreadPoolExecutor
@@ -38,6 +39,7 @@ from vball_footage.reid import (
     ReidModel,
     embed_tracks,
     read_track_embeddings,
+    tracks_fingerprint,
 )
 from vball_footage.render_job import RenderJob
 from vball_footage.review import read_trim, write_spans_json, write_trim_json
@@ -55,6 +57,12 @@ from vball_footage.roster import (
 )
 from vball_footage.stretch_cut import cut_times, embed_stretch_ahead
 from vball_footage.stretch_strip import STRIP_MOMENTS, stretch_strip
+from vball_footage.stretch_vectors import (
+    STRETCH_VECTORS_FILE_NAME,
+    StretchKey,
+    read_stretch_vectors,
+    write_stretch_vectors,
+)
 
 STATIC_DIR = Path(__file__).parent / "static"
 CHUNK_BYTES = 1024 * 1024
@@ -232,6 +240,9 @@ def make_handler(session: EditorSession, port: int) -> type[BaseHTTPRequestHandl
             elif self.path.startswith("/api/stretch"):
                 query = parse_qs(urlsplit(self.path).query)
                 self._send_stretch(files, query)
+            elif self.path == "/api/confident_names":
+                self._send_bytes(json.dumps(confident_names(files.spans_json.parent, files.proxy)).encode(),
+                                 "application/json")
             elif self.path.startswith("/api/suggestions"):
                 self._send_suggestions(files, parse_qs(urlsplit(self.path).query))
             elif self.path.startswith("/api/court/lines"):
@@ -573,7 +584,9 @@ def _byte_range(match: re.Match[str] | None, size: int) -> tuple[int, int]:
     return start, min(end, size - 1)
 
 
-_SPLIT_VECTORS: dict[tuple[int, float, float], np.ndarray] = {}
+# Per review folder: the stretch vectors read from (and written back to) its stretch_vectors.npz.
+_SPLIT_VECTORS: dict[Path, dict[StretchKey, np.ndarray]] = {}
+_SPLIT_LOCK = threading.Lock()
 _REID_MODEL: list[ReidModel] = []
 OUTLINER = Outliner()
 # One worker that compares a shown strip's samples ahead of a ×, never holding up a request.
@@ -591,19 +604,22 @@ def reid_model() -> ReidModel:
         return _REID_MODEL[0]
 
 
-def _split_vectors(video: Path, tracks: list[dict], roster: Roster) -> dict[int, np.ndarray]:
-    """Fresh appearance vectors for every stretch a split changed, so neither part inherits the other person.
-    Computed once per stretch and kept for the life of the editor."""
+def _split_vectors(review_dir: Path, video: Path, tracks: list[dict], roster: Roster) -> dict[int, np.ndarray]:
+    """Fresh appearance vectors for every stretch a split or × changed, so neither part inherits the other
+    person. Each is worked out once and kept in the review folder (see stretch_vectors.py)."""
     touched = split_touched(roster)
     stretches = [track for track in stretches_of(tracks, roster) if int(track["id"]) in touched]
-    missing = [track for track in stretches if _stretch_key(track) not in _SPLIT_VECTORS]
-    if missing:
-        fresh = embed_tracks(video, missing, reid_model())
-        for track in missing:
-            if int(track["id"]) in fresh:
-                _SPLIT_VECTORS[_stretch_key(track)] = fresh[int(track["id"])]
-    return {int(track["id"]): _SPLIT_VECTORS[_stretch_key(track)] for track in stretches
-            if _stretch_key(track) in _SPLIT_VECTORS}
+    path, fingerprint = review_dir / STRETCH_VECTORS_FILE_NAME, tracks_fingerprint(review_dir / TRACKS_FILE_NAME)
+    with _SPLIT_LOCK:
+        known = _SPLIT_VECTORS.setdefault(review_dir, read_stretch_vectors(path, fingerprint))
+        missing = [track for track in stretches if _stretch_key(track) not in known]
+        if missing:
+            fresh = embed_tracks(video, missing, reid_model())
+            for track in missing:
+                if int(track["id"]) in fresh:
+                    known[_stretch_key(track)] = fresh[int(track["id"])]
+            write_stretch_vectors(path, fingerprint, known)
+        return {int(track["id"]): known[_stretch_key(track)] for track in stretches if _stretch_key(track) in known}
 
 
 def _stretch_key(track: dict) -> tuple[int, float, float, int]:
@@ -612,22 +628,43 @@ def _stretch_key(track: dict) -> tuple[int, float, float, int]:
     return int(track["id"]), float(samples[0]["t"]), float(samples[-1]["t"]), len(samples)
 
 
-def suggestions_between(review_dir: Path, video: Path, start: float, end: float) -> dict[str, object]:
-    """Name choices for every unnamed track in a time range, plus one name each decided together.
-    `ready` is false until the video's tracks have appearance vectors (made by --track)."""
+def _build_suggester(review_dir: Path, video: Path) -> tuple[Suggester, set[int] | None, list[int]] | None:
+    """The video's Suggester, the stretches on court (None when no court is fitted) and those off it; None until
+    the tracks have appearance vectors."""
     tracks_path = review_dir / TRACKS_FILE_NAME
     vectors = read_track_embeddings(review_dir / EMBEDDINGS_FILE_NAME, tracks_path)
     if vectors is None:
-        return {"ready": False, "choices": {}, "assign": {}}
+        return None
     tracks = json.loads(tracks_path.read_text())["tracks"]
     roster = read_roster(review_dir / ROSTER_FILE_NAME)
     vectors = {track_id: vector for track_id, vector in vectors.items() if track_id not in split_touched(roster)}
-    vectors.update(_split_vectors(video, tracks, roster))
-    suggester = Suggester(tracks, roster, vectors)
+    vectors.update(_split_vectors(review_dir, video, tracks, roster))
     maps = read_court_maps(review_dir / COURT_FILE_NAME)
     stretches = stretches_of(tracks, roster)
     players_only = on_court_tracks(stretches, maps) if maps else None
     off_court = sorted({int(track["id"]) for track in stretches} - players_only) if players_only is not None else []
+    return Suggester(tracks, roster, vectors), players_only, off_court
+
+
+def confident_names(review_dir: Path, video: Path) -> dict[str, str]:
+    """For the whole video: a name for each unnamed person on court whose likeliest player clearly beats the
+    next (see AUTO_MARGIN), as {stretch id: player id}."""
+    built = _build_suggester(review_dir, video)
+    if built is None:
+        return {}
+    suggester, players_only, _ = built
+    unnamed = [track_id for track_id in suggester.unnamed_between(0.0, math.inf)
+               if players_only is None or track_id in players_only]
+    return {str(track_id): owner for track_id, owner in suggester.confident_names(unnamed).items()}
+
+
+def suggestions_between(review_dir: Path, video: Path, start: float, end: float) -> dict[str, object]:
+    """Name choices for every unnamed track in a time range, plus one name each decided together.
+    `ready` is false until the video's tracks have appearance vectors (made by --track)."""
+    built = _build_suggester(review_dir, video)
+    if built is None:
+        return {"ready": False, "choices": {}, "assign": {}}
+    suggester, players_only, off_court = built
     # Guesses for everyone unnamed, off the court too: whoever is picked (even before the off-court list reaches
     # the page) always has guesses.
     unnamed = suggester.unnamed_between(start, end)

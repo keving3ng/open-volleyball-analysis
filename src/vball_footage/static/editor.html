@@ -2184,16 +2184,30 @@
     showRallyCount();
   }
 
+  const MIN_QUEUE_SAMPLES = 8;  // about 2 seconds: shorter stretches hold about a tenth of the time on court
+
+  function isDone(track) {
+    return ownerByTrack.has(track.id) || setAside(track.id);
+  }
+
+  function namingQueue() {
+    // Everyone left to name in the whole video, longest first: the longest stretches cover the most time on
+    // court, so each name counts for the most. Stretches under about 2 seconds are left out.
+    return shownTracks.filter((track) => !isDone(track) && !notForNaming(track) && track.samples.length >= MIN_QUEUE_SAMPLES)
+      .sort((first, second) => second.samples.length - first.samples.length);
+  }
+
   function showRallyCount() {
-    // Counted per rally: everyone gets a new stretch each rally, so a whole-video total says nothing useful.
+    // For the whole video, so it only goes down: how much of the time people are on court is named, and how many
+    // people are left in the queue.
     const note = document.getElementById("rosterNote");
     if (!playerTracks) { note.textContent = "No player tracks for this video yet: process it with --track first."; return; }
-    const span = autoSpans.find((clip) => clip.start <= video.currentTime && video.currentTime <= clip.end);
-    const named = `${roster.players.length} players named.`;
-    if (!span) { note.textContent = `${named} Go to a rally to name the people in it.`; return; }
-    const unnamed = shownTracks.filter((track) => !ownerByTrack.has(track.id) && !setAside(track.id) && !notForNaming(track)
-      && track.samples.some((sample) => span.start <= sample.t && sample.t <= span.end)).length;
-    note.textContent = `${named} This rally: ${unnamed === 0 ? "everyone named" : `${unnamed} still unnamed`}.`;
+    const inScope = shownTracks.filter((track) => !notForNaming(track));
+    const total = inScope.reduce((sum, track) => sum + track.samples.length, 0);
+    const done = inScope.filter(isDone).reduce((sum, track) => sum + track.samples.length, 0);
+    const left = namingQueue().length;
+    const share = total ? Math.round((100 * done) / total) : 0;
+    note.textContent = `${share}% of time on court named. ${left === 0 ? "Everyone left is under 2 seconds" : `${left} people left to name`}.`;
   }
 
   // Undo for names: each save first records the roster as it was at the previous save.
@@ -2921,25 +2935,15 @@
   }
 
   function nextUnnamedTarget(skipTrackIds = new Set()) {
-    // Rally by rally: the unnamed person seen longest in this rally, else the first rally after it with one.
-    const current = currentRally();
-    const ordered = autoSpans.filter((span) => !current || span.start >= current.start);
-    for (const span of ordered) {
-      let best = null;
-      for (const track of shownTracks) {
-        if (skipTrackIds.has(track.id) || ownerByTrack.has(track.id) || setAside(track.id) || notForNaming(track)) continue;
-        const inside = track.samples.filter((sample) => span.start <= sample.t && sample.t <= span.end);
-        if (inside.length > (best?.inside.length ?? 0)) best = { track, inside };
-      }
-      if (best) return { track: best.track, time: best.inside[Math.floor(best.inside.length / 2)].t };
-    }
-    return null;
+    // The longest stretch left to name anywhere in the video, shown at its middle.
+    const track = namingQueue().find((item) => !skipTrackIds.has(item.id));
+    return track ? { track, time: track.samples[Math.floor(track.samples.length / 2)].t } : null;
   }
 
   function nextUnnamed() {
     const target = nextUnnamedTarget();
     if (!target) {
-      showSnackbar("Everyone is named from this rally on");
+      showSnackbar("Everyone left is under 2 seconds: click a box to name one");
       clearSelection();
       return;
     }

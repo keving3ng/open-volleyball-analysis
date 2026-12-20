@@ -98,3 +98,14 @@ def test_guesses_are_filled_from_the_whole_roster() -> None:
     suggester = Suggester(tracks, roster, {1: RED, 2: REDDISH})
     names = [(choice.name, choice.score is None) for choice in suggester.choices(2)]
     assert names == [("Sam", False), ("Kat", True), ("Lee", True)]
+
+
+def test_only_clear_cut_guesses_are_named_automatically() -> None:
+    # Track 3 looks like Sam and not like Ali: named. Track 4 is as like Sam as Ali: left for a person.
+    # Track 5 is as clear as 3 but at the same moment, so Sam can't have both: only the clearer one is named.
+    even = _unit(1, 1, 0)
+    tracks = [_track(1, 0, 5), _track(2, 0, 5), _track(3, 10, 15), _track(4, 20, 25), _track(5, 12, 14)]
+    roster = Roster([Player("p1", "Sam", tracks=[1]), Player("p2", "Ali", tracks=[2])], [])
+    suggester = Suggester(tracks, roster, {1: _unit(1, 0, 0), 2: _unit(0, 1, 0), 3: _unit(1, 0.1, 0),
+                                           4: even, 5: _unit(1, 0.3, 0)})
+    assert suggester.confident_names([3, 4, 5]) == {3: "p1"}

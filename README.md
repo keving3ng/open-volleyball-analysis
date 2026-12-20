@@ -101,7 +101,8 @@ zone, and in or out.
 ### Naming players
 
 Process with `--track` to find people in the rallies. Press **Players** (`P`) in the editor to see a box
-around each person: orange with `?` when unnamed, green with a name when named. Press **Start naming** (**Continue naming** once anyone is named)
+around each person: orange with `?` when unnamed, green with a name when named. Press **Start naming** (**Continue naming** once anyone is named; it goes to the longest stretch left anywhere in
+the video, since the longest cover the most time on court, and leaves out stretches under about 2 seconds)
 (`H`): it goes rally by rally, pauses on the unnamed person seen longest, highlights them and puts the
 cursor in the name box. Type their name and press Enter (as you type, real names from any video are listed, and letters that have a nickname, found by the nickname (typing "set" offers B (setter)); never other
 letters; Enter takes the top one, or the one picked with the arrow keys, and Tab fills it in without naming; press Esc

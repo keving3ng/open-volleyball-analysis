@@ -147,7 +147,8 @@ The guesses include letters, so the same stranger in a later rally is usually of
 **Edit player list** shows everyone named in the video side by side, letters first: drag a card onto another if
 they're the same person (or press **Merge** on one card and **Into** on the other, or pick two in its Merge
 boxes), change a name to rename them, or give a letter a nickname ("purple shorts") that shows
-beside it everywhere while you label. Press **Change picture** on a card to see pictures from across that person's stretches, and click one to
+beside it everywhere while you label. Press **Fix pictures** on a card to see one picture of every stretch named as them: **Not them** unnames a
+wrong one (it comes up for naming again), and clicking a picture goes there. Press **Change picture** on a card to see pictures from across that person's stretches, and click one to
 make it their photo, the picture used on their guesses. **Undo** (or Cmd/Ctrl+Z) steps back through every change in the editor, clips and names alike, newest
 first, and **Clear all names**
 removes every name, skip and split in the video to start again (Undo brings them back until you reload).

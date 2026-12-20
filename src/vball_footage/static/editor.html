@@ -147,6 +147,7 @@
     <datalist id="playerNames"></datalist>
     <button id="nameButton">Name</button>
     <button id="skipPerson" title="Don't know them: name them A, B, C... for now (rename later with Merge)">Skip</button>
+    <button id="mixedPeople" title="This box follows more than one person: set it aside without a name (or go to each change in the strip and Split box here to name the parts)">Multiple people</button>
     <button id="skipAgain" title="Someone you already skipped once: leave them unnamed, without a new letter (Next unnamed won't come back to them)">Skip again</button>
     <span id="playerChoices" class="playerChoices" title="Who they look most like, best first"></span>
     <span class="rosterHint">Enter names this stretch, Shift+Enter the whole shirt group, Enter on an empty box names them A, B, C..., Esc cancels</span>
@@ -1679,7 +1680,7 @@
   const LETTERS = 26;
   const CHAR_A = 65;
   let playerTracks = null;
-  let roster = { players: [], splits: [], not_named: [], skipped: [], accepted: [] };
+  let roster = { players: [], splits: [], not_named: [], skipped: [], accepted: [], mixed: [] };
   let suggestions = { ready: false, choices: {}, assign: {} };
   let suggestionsSpan = null;
   let playersShown = false;
@@ -1768,10 +1769,12 @@
     for (const { track, box } of boxesNow()) {
       const owner = ownerByTrack.get(track.id);
       const isSelected = track.id === selectedTrackId;
-      const skipped = roster.skipped.includes(track.id);
+      const mixed = roster.mixed.includes(track.id);
+      const skipped = roster.skipped.includes(track.id) || mixed;
       if (isSelected) drawZoom(box);
       let colour = owner ? "#3ecf8e" : "#ffb020";
       if (skipped) colour = "#8a8f96";
+      if (mixed) colour = "#ff5a5a";
       if (isSelected) colour = "#ffffff";
       const rect = svgElement("rect", { x: box[0], y: box[1], width: box[2] - box[0], height: box[3] - box[1],
         fill: isSelected ? "rgba(255,255,255,0.12)" : "rgba(0,0,0,0.01)", stroke: colour, "stroke-width": isSelected ? 8 : 4,
@@ -1789,6 +1792,7 @@
         stroke: "#000", "stroke-width": 8, "paint-order": "stroke", "pointer-events": "none" });
       const guess = owner || skipped ? "" : guessFor(track.id);
       let text = skipped ? "–" : "?";
+      if (mixed) text = "several";
       if (guess) text = `${guess}?`;
       if (owner) text = `${number <= MAX_PLAYER_KEYS ? number + " " : ""}${owner.name}`;
       label.textContent = text;
@@ -1939,7 +1943,7 @@
     const span = autoSpans.find((clip) => clip.start <= video.currentTime && video.currentTime <= clip.end);
     const named = `${roster.players.length} players named.`;
     if (!span) { note.textContent = `${named} Go to a rally to name the people in it.`; return; }
-    const unnamed = shownTracks.filter((track) => !ownerByTrack.has(track.id) && !roster.skipped.includes(track.id)
+    const unnamed = shownTracks.filter((track) => !ownerByTrack.has(track.id) && !setAside(track.id)
       && track.samples.some((sample) => span.start <= sample.t && sample.t <= span.end)).length;
     note.textContent = `${named} This rally: ${unnamed === 0 ? "everyone named" : `${unnamed} still unnamed`}.`;
   }
@@ -1966,7 +1970,7 @@
 
   function clearNames() {
     if (!confirm("Remove every name, skip and split in this video? Undo naming can bring them back until you reload.")) return;
-    roster = { players: [], splits: [], not_named: [], skipped: [], accepted: [] };
+    roster = { players: [], splits: [], not_named: [], skipped: [], accepted: [], mixed: [] };
     clearSelection();
     if (playerTracks) rebuildTracks();  // splits may have changed
     saveRoster();
@@ -2001,6 +2005,7 @@
     unnameTrack(track);
     roster.accepted = roster.accepted.filter((id) => id !== track.id);
     roster.skipped = roster.skipped.filter((id) => id !== track.id);
+    roster.mixed = roster.mixed.filter((id) => id !== track.id);
     roster.not_named = roster.not_named.filter((id) => id !== track.id);
     player.tracks.push(track.id);
   }
@@ -2039,6 +2044,23 @@
       for (let rest = index; rest >= 0; rest = Math.floor(rest / LETTERS) - 1) label = String.fromCharCode(CHAR_A + (rest % LETTERS)) + label;
       if (!taken.has(label)) return label;
     }
+  }
+
+  function setAside(trackId) {
+    // Looked at and left unnamed on purpose: skipped, or following several people.
+    return roster.skipped.includes(trackId) || roster.mixed.includes(trackId);
+  }
+
+  function markMixed() {
+    // The tracker swapped who this box follows. Set it aside so it never becomes a wrong name or a wrong guess.
+    const track = selectedTrack();
+    if (!track) { showSnackbar("Click a box first"); return; }
+    unnameTrack(track);
+    roster.skipped = roster.skipped.filter((id) => id !== track.id);
+    if (!roster.mixed.includes(track.id)) roster.mixed.push(track.id);
+    saveRoster();
+    showSnackbar("Set aside as several people. Undo naming brings it back.");
+    if (document.getElementById("autoNext").checked) nextUnnamed(); else clearSelection();
   }
 
   function skipAgain() {
@@ -2154,7 +2176,7 @@
     for (const span of ordered) {
       let best = null;
       for (const track of shownTracks) {
-        if (ownerByTrack.has(track.id) || roster.skipped.includes(track.id)) continue;
+        if (ownerByTrack.has(track.id) || setAside(track.id)) continue;
         const inside = track.samples.filter((sample) => span.start <= sample.t && sample.t <= span.end);
         if (inside.length > (best?.inside.length ?? 0)) best = { track, inside };
       }
@@ -2181,6 +2203,7 @@
       roster.not_named = roster.not_named || [];
       roster.skipped = roster.skipped || [];
       roster.accepted = roster.accepted || [];
+      roster.mixed = roster.mixed || [];
       savedRoster = JSON.stringify(roster);
       const known = await fetch("/api/known_names");
       knownNames = known.ok ? (await known.json()).names : [];
@@ -2207,6 +2230,7 @@
   document.getElementById("nameButton").addEventListener("click", () => nameFromInput(false));
   document.getElementById("skipPerson").addEventListener("click", skipSelected);
   document.getElementById("skipAgain").addEventListener("click", skipAgain);
+  document.getElementById("mixedPeople").addEventListener("click", markMixed);
   document.getElementById("undoNames").addEventListener("click", undoNaming);
   document.getElementById("playerStrip").addEventListener("click", seekToStripMoment);
   document.getElementById("clearNames").addEventListener("click", clearNames);

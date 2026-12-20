@@ -73,7 +73,8 @@ class Suggester:
             if owner is not None and is_verified(track_id, roster):
                 self._gallery[track_id] = owner
         self._names = {player.id: player.name for player in roster.players}
-        self._skipped = set(roster.skipped)  # looked at and left unnamed on purpose: never guessed
+        # Left unnamed on purpose, or following several people: never guessed.
+        self._skipped = set(roster.skipped) | set(roster.mixed)
 
     def _busy(self, span: TrackSpan) -> set[str]:
         return {owner for track_id, owner in self._owner.items()

@@ -122,3 +122,10 @@ def test_only_boxes_named_one_by_one_are_marked_verified() -> None:
               {"id": 2, "group": None, "samples": [{"t": 1.0, "box": [0, 0, 1, 1]}]}]
     roster = Roster([Player("p1", "Sam", tracks=[1, 2])], [], accepted=[2])
     assert [box["verified"] for box in named_boxes(tracks, roster)] == [True, False]
+
+
+def test_roster_keeps_boxes_set_aside_as_several_people() -> None:
+    roster = roster_from({"players": [], "mixed": [9]})
+    assert roster is not None
+    assert roster.mixed == [9]
+    assert roster_from({"players": [], "mixed": ["9"]}) is None

@@ -109,8 +109,11 @@ to the next one.
 Once a few people are named, the editor guesses the rest by how alike they look (a person
 re-identification model, OSNet-AIN, run by the `recognise_players` step of `--track`). The guess is shown
 as `Name?` on the box and filled into the name box, so Enter accepts it; the next two likeliest names are
-buttons below. **Accept guesses for this rally** names every guessed person in the rally at once, so you
-only fix the wrong ones. Guesses are limited to people on or near the fitted court when there is one, and
+buttons below. **Check guesses for this rally** lists every guessed person in the rally, each beside a strip
+of them at four moments, so you can fix a name or untick someone before naming the ticked ones. Names given
+this way show with a dashed box and are kept apart from names you give one by one: they don't teach later
+guesses and don't count as ground truth (`player_boxes.json` marks each box `verified` or not) until you name
+that stretch yourself. A stretch you split gets its own appearance, so neither half inherits the other person. Guesses are limited to people on or near the fitted court when there is one, and
 never put one name on two people at the same time. A close-up of the person shows beside the name box. The person meant has a yellow dot at their feet, both on the video and in the close-up, which dims everything
 outside their box; a strip beside it shows the same person at other moments of the stretch, for when they
 stand in front of or behind someone. If you don't know someone, press **Skip**
@@ -161,7 +164,10 @@ that has been fixed in the editor is ground truth: copy its `spans.json` and lis
 `--min-density` and `--max-y` try other rule settings without re-tracking.
 
 To check that a setting change generalises, tune it on every labelled video but one and score it on that
-one, for each video in turn. A change is worth shipping only if no video gets worse:
+one, for each video in turn. A change is worth shipping only if no held-out video gets worse, judged in
+this order: a rally it used to find is missed (failed serves included), play is cut short, more fixes are
+needed. Fewer fixes never make up for a newly missed rally. Extra footage beyond the hand-edited clips is
+reported against a 10% target; it overstates dead time, because hand-edited ends run loose.
 
 ```bash
 open-volleyball-score work/benchmark.json --leave-one-out --grid min_density=0.1,0.15,0.2 --grid min_length_seconds=1,2

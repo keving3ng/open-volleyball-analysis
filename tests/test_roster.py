@@ -115,3 +115,10 @@ def test_known_names_puts_names_from_most_videos_first_and_leaves_out_placeholde
     first.write_text(json.dumps({"players": [{"id": "p1", "name": "Sam"}, {"id": "p2", "name": "A"}]}))
     second.write_text(json.dumps({"players": [{"id": "p1", "name": "Ali"}, {"id": "p2", "name": "Sam"}]}))
     assert known_names([first, second, tmp_path / "missing.json"]) == ["Sam", "Ali"]
+
+
+def test_only_boxes_named_one_by_one_are_marked_verified() -> None:
+    tracks = [{"id": 1, "group": None, "samples": [{"t": 0.0, "box": [0, 0, 1, 1]}]},
+              {"id": 2, "group": None, "samples": [{"t": 1.0, "box": [0, 0, 1, 1]}]}]
+    roster = Roster([Player("p1", "Sam", tracks=[1, 2])], [], accepted=[2])
+    assert [box["verified"] for box in named_boxes(tracks, roster)] == [True, False]

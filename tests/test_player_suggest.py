@@ -55,3 +55,9 @@ def test_people_skipped_on_purpose_are_not_guessed() -> None:
     tracks = [_track(1, 0, 5), _track(3, 10, 15)]
     roster = Roster([Player("p1", "Sam", tracks=[1])], [], skipped=[3])
     assert Suggester(tracks, roster, {1: RED, 3: REDDISH}).assign(9, 16) == {}
+
+
+def test_names_accepted_in_bulk_do_not_teach_the_guesses() -> None:
+    tracks = [_track(1, 0, 5), _track(2, 0, 5), _track(3, 10, 15)]
+    roster = Roster([Player("p1", "Sam", tracks=[1]), Player("p2", "Ali", tracks=[2])], [], accepted=[1])
+    assert [choice.name for choice in Suggester(tracks, roster, {1: RED, 2: BLUE, 3: REDDISH}).choices(3)] == ["Ali"]

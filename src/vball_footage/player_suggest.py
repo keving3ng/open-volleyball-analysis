@@ -10,7 +10,7 @@ from dataclasses import dataclass
 import numpy as np
 
 from vball_footage.court import CourtMap, map_at, to_court
-from vball_footage.roster import Roster, apply_splits, player_for
+from vball_footage.roster import Roster, apply_splits, is_verified, player_for
 
 MAX_CHOICES = 3
 COURT_MARGIN = 0.15  # of the court's width or length: players step out to serve and chase balls
@@ -54,19 +54,24 @@ class Suggester:
     """Built from one video's tracks, roster and appearance vectors; asked about one time range at a time."""
 
     def __init__(self, tracks: list[dict], roster: Roster, vectors: dict[int, np.ndarray]) -> None:
-        split_parent = {split.new_track: split.track for split in roster.splits}
+        """`vectors` holds one appearance vector per stretch after the roster's splits (see split_vectors)."""
         self._spans: dict[int, TrackSpan] = {}
         self._vectors: dict[int, np.ndarray] = {}
         self._owner: dict[int, str] = {}
+        # Only names a person checked one by one teach the guesses: a wrong bulk-accepted name would spread.
+        self._gallery: dict[int, str] = {}
         for track in apply_splits(tracks, roster.splits):
             track_id = int(track["id"])
             self._spans[track_id] = TrackSpan(track_id, track["samples"][0]["t"], track["samples"][-1]["t"])
-            vector = vectors.get(track_id, vectors.get(split_parent.get(track_id, -1)))
+            # `vectors` must describe the stretches as split: a whole-track vector mixes both people of a split.
+            vector = vectors.get(track_id)
             if vector is not None:
                 self._vectors[track_id] = vector
             owner = player_for(track, roster)
             if owner is not None:
                 self._owner[track_id] = owner
+            if owner is not None and is_verified(track_id, roster):
+                self._gallery[track_id] = owner
         self._names = {player.id: player.name for player in roster.players}
         self._skipped = set(roster.skipped)  # looked at and left unnamed on purpose: never guessed
 
@@ -81,7 +86,7 @@ class Suggester:
             return {}
         busy = self._busy(self._spans[track_id])
         best: dict[str, float] = {}
-        for other_id, owner in self._owner.items():
+        for other_id, owner in self._gallery.items():
             if owner in busy or other_id == track_id or other_id not in self._vectors:
                 continue
             best[owner] = max(best.get(owner, -1.0), float(vector @ self._vectors[other_id]))
@@ -112,3 +117,8 @@ class Suggester:
             if not clash:
                 given[track_id] = owner
         return given
+
+
+def split_touched(roster: Roster) -> set[int]:
+    """Ids whose stretch differs from tracks.json because of a split: both the cut track and its new part."""
+    return {split.track for split in roster.splits} | {split.new_track for split in roster.splits}

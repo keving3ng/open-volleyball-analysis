@@ -2,7 +2,7 @@
 
 review/roster.json (names never leave the computer; work/ is git-ignored):
     {"players": [{"id": "p1", "name": "Sam", "groups": [3, 7], "tracks": [120]}],
-     "splits": [{"track": 12, "at": 431.5, "new_track": 3002}], "not_named": [44], "skipped": [51]}
+     "splits": [{"track": 12, "at": 431.5, "new_track": 3002}], "not_named": [44], "skipped": [51], "accepted": [130]}
 
 A player owns whole appearance groups (every track the tracker grouped together) and single tracks.
 A track named directly wins over its group; a track in `not_named` has no name even if its group has one.
@@ -52,6 +52,14 @@ class Roster:
     splits: list[Split]
     not_named: list[int] = field(default_factory=list)
     skipped: list[int] = field(default_factory=list)
+    # Named by "Accept guesses for this rally" and not looked at one by one since: kept apart from names a
+    # person checked, so they neither count as ground truth nor teach the guesses.
+    accepted: list[int] = field(default_factory=list)
+
+
+def is_verified(track_id: int, roster: Roster) -> bool:
+    """Named directly by a person, one stretch at a time: not by a guess accepted in bulk, nor through a group."""
+    return track_id not in roster.accepted and any(track_id in player.tracks for player in roster.players)
 
 
 def _int_list(value: object) -> list[int] | None:
@@ -102,7 +110,8 @@ def roster_from(payload: object) -> Roster | None:
     raw_players, raw_splits = payload.get("players"), payload.get("splits", [])
     not_named = _int_list(payload.get("not_named", []))
     skipped = _int_list(payload.get("skipped", []))
-    if not_named is None or skipped is None:
+    accepted = _int_list(payload.get("accepted", []))
+    if not_named is None or skipped is None or accepted is None:
         return None
     if not isinstance(raw_players, list) or not isinstance(raw_splits, list) or len(raw_players) > MAX_PLAYERS:
         return None
@@ -116,7 +125,7 @@ def roster_from(payload: object) -> Roster | None:
     new_tracks = [split.new_track for split in splits if split is not None]
     if len(set(new_tracks)) != len(new_tracks):
         return None
-    return Roster(valid_players, [split for split in splits if split is not None], not_named, skipped)
+    return Roster(valid_players, [split for split in splits if split is not None], not_named, skipped, accepted)
 
 
 def read_roster(path: Path) -> Roster:
@@ -163,13 +172,16 @@ def player_for(track: dict, roster: Roster) -> str | None:
 
 
 def named_boxes(tracks: list[dict], roster: Roster) -> list[dict]:
-    """Every box that has a name, as {"t", "box", "player"}: the labels that outlive track ids."""
+    """Every box that has a name, as {"t", "box", "player", "verified"}: the labels that outlive track ids.
+    Only verified boxes (named one by one by a person) are ground truth."""
     boxes = []
     for track in apply_splits(tracks, roster.splits):
         player = player_for(track, roster)
         if player is None:
             continue
-        boxes.extend({"t": sample["t"], "box": sample["box"], "player": player} for sample in track["samples"])
+        verified = is_verified(int(track["id"]), roster)
+        boxes.extend({"t": sample["t"], "box": sample["box"], "player": player, "verified": verified}
+                     for sample in track["samples"])
     return sorted(boxes, key=lambda item: item["t"])
 
 

@@ -28,6 +28,7 @@ from vball_footage.court import read_court_maps
 from vball_footage.court_report import compare_courts, foot_points
 from vball_footage.dead_time import Span
 from vball_footage.leave_one_out import (
+    CutterScore,
     candidate_settings,
     held_out_rows,
     parse_grid,
@@ -127,7 +128,9 @@ def players_line(players: dict, base: Path) -> str:
     """Player tracks against names a person gave: {"tracks": tracks.json, "labels": player_boxes.json} paths.
     Freeze a copy of player_boxes.json before scoring; the editor rewrites it on every save."""
     tracks = json.loads((base / players["tracks"]).read_text())["tracks"]
-    labels = json.loads((base / players["labels"]).read_text())["boxes"]
+    boxes = json.loads((base / players["labels"]).read_text())["boxes"]
+    # Only names a person checked one by one are truth; files from before the flag existed count as checked.
+    labels = [box for box in boxes if box.get("verified", True)]
     return score_players(tracks, labels).summary()
 
 
@@ -223,25 +226,27 @@ def _print_scores(manifest: Path, settings: RallySettings) -> None:
         print(f"== total: {fixes} fixes needed over {clips} clips")
 
 
-def fixes_by_video(manifest: Path, settings: RallySettings, factors: list[Factor]) -> dict[str, int]:
-    """Fixes needed per video, for every video with full ground truth."""
-    fixes = {}
+def cutter_scores(manifest: Path, settings: RallySettings, factors: list[Factor]) -> dict[str, CutterScore]:
+    """Cutter score per video, for every video with full ground truth."""
+    scores = {}
     for entry in json.loads(manifest.read_text())["videos"]:
         if "ground_truth" not in entry:
             continue
         window = (float(entry["window"][0]), float(entry["window"][1]))
         predicted = predicted_spans(manifest.parent / entry["ball_track"], window, settings, factors)
-        fixes[entry["name"]] = compare(predicted, read_ground_truth(manifest.parent / entry["ground_truth"]), window).fixes_needed
-    return fixes
+        report = compare(predicted, read_ground_truth(manifest.parent / entry["ground_truth"]), window)
+        scores[entry["name"]] = CutterScore(report.rallies - report.found, report.cut_short, report.fixes_needed,
+                                            report.extra_seconds, report.kept_seconds)
+    return scores
 
 
 def _print_leave_one_out(manifest: Path, grid_specs: list[str], default: RallySettings) -> None:
     candidates = candidate_settings(parse_grid(grid_specs), default)
     factors = enabled_factors({})
-    by_settings = {settings: fixes_by_video(manifest, settings, factors) for settings in candidates}
+    by_settings = {settings: cutter_scores(manifest, settings, factors) for settings in candidates}
     videos = list(by_settings[default])
-    fixes = {video: {settings: by_settings[settings][video] for settings in candidates} for video in videos}
-    rows = held_out_rows(fixes, candidates, default)
+    scores = {video: {settings: by_settings[settings][video] for settings in candidates} for video in videos}
+    rows = held_out_rows(scores, candidates, default)
     print(f"{len(candidates)} settings tried on {len(videos)} videos with full ground truth")
     for row in rows:
         print(row.summary(default))

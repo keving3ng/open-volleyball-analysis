@@ -9,6 +9,8 @@ from pathlib import Path
 from typing import Protocol
 from urllib.parse import parse_qs, quote, urlsplit
 
+import numpy as np
+
 from vball_footage.ball import fast_ball_seconds, read_ball_track
 from vball_footage.court import (
     COURT_FILE_NAME,
@@ -28,7 +30,7 @@ from vball_footage.export import (
     plan_segments,
     render_export,
 )
-from vball_footage.player_suggest import Suggester, on_court_tracks
+from vball_footage.player_suggest import Suggester, on_court_tracks, split_touched
 from vball_footage.reid import EMBEDDINGS_FILE_NAME, read_track_embeddings
 from vball_footage.render_job import RenderJob
 from vball_footage.review import read_trim, write_spans_json, write_trim_json
@@ -36,6 +38,8 @@ from vball_footage.roster import (
     BOXES_FILE_NAME,
     ROSTER_FILE_NAME,
     TRACKS_FILE_NAME,
+    Roster,
+    apply_splits,
     known_names,
     read_roster,
     roster_from,
@@ -407,7 +411,7 @@ def make_handler(session: EditorSession, port: int) -> type[BaseHTTPRequestHandl
             except ValueError:
                 self.send_error(400, "start and end must be numbers of seconds")
                 return
-            self._send_bytes(json.dumps(suggestions_between(files.spans_json.parent, start, end)).encode(),
+            self._send_bytes(json.dumps(suggestions_between(files.spans_json.parent, files.proxy, start, end)).encode(),
                              "application/json")
 
         def _send_court_lines(self, files: EditorFiles, time_text: str) -> None:
@@ -517,7 +521,34 @@ def _byte_range(match: re.Match[str] | None, size: int) -> tuple[int, int]:
     return start, min(end, size - 1)
 
 
-def suggestions_between(review_dir: Path, start: float, end: float) -> dict[str, object]:
+_SPLIT_VECTORS: dict[tuple[int, float, float], np.ndarray] = {}
+_REID_MODEL: list[object] = []
+
+
+def _split_vectors(video: Path, tracks: list[dict], roster: Roster) -> dict[int, np.ndarray]:
+    """Fresh appearance vectors for every stretch a split changed, so neither part inherits the other person.
+    Computed once per stretch and kept for the life of the editor."""
+    touched = split_touched(roster)
+    stretches = [track for track in apply_splits(tracks, roster.splits) if int(track["id"]) in touched]
+    missing = [track for track in stretches if _stretch_key(track) not in _SPLIT_VECTORS]
+    if missing:
+        from vball_footage.reid import ReidModel, embed_tracks
+
+        if not _REID_MODEL:
+            _REID_MODEL.append(ReidModel())
+        fresh = embed_tracks(video, missing, _REID_MODEL[0])
+        for track in missing:
+            if int(track["id"]) in fresh:
+                _SPLIT_VECTORS[_stretch_key(track)] = fresh[int(track["id"])]
+    return {int(track["id"]): _SPLIT_VECTORS[_stretch_key(track)] for track in stretches
+            if _stretch_key(track) in _SPLIT_VECTORS}
+
+
+def _stretch_key(track: dict) -> tuple[int, float, float]:
+    return int(track["id"]), float(track["samples"][0]["t"]), float(track["samples"][-1]["t"])
+
+
+def suggestions_between(review_dir: Path, video: Path, start: float, end: float) -> dict[str, object]:
     """Name choices for every unnamed track in a time range, plus one name each decided together.
     `ready` is false until the video's tracks have appearance vectors (made by --track)."""
     tracks_path = review_dir / TRACKS_FILE_NAME
@@ -525,7 +556,10 @@ def suggestions_between(review_dir: Path, start: float, end: float) -> dict[str,
     if vectors is None:
         return {"ready": False, "choices": {}, "assign": {}}
     tracks = json.loads(tracks_path.read_text())["tracks"]
-    suggester = Suggester(tracks, read_roster(review_dir / ROSTER_FILE_NAME), vectors)
+    roster = read_roster(review_dir / ROSTER_FILE_NAME)
+    vectors = {track_id: vector for track_id, vector in vectors.items() if track_id not in split_touched(roster)}
+    vectors.update(_split_vectors(video, tracks, roster))
+    suggester = Suggester(tracks, roster, vectors)
     maps = read_court_maps(review_dir / COURT_FILE_NAME)
     players_only = on_court_tracks(tracks, maps) if maps else None
     choices = {str(track_id): [asdict(choice) for choice in suggester.choices(track_id)]

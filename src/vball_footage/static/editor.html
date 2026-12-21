@@ -200,7 +200,28 @@
   .keysHint { color: #9aa0a6; font-size: 12px; margin: 12px 0 0; }
   .hint { color: #9aa0a6; font-size: 13px; }
   .row { display: flex; }
-  .layout { display: grid; grid-template-columns: minmax(0, 1fr) 240px; gap: 16px; align-items: start; }
+  /* Step tools on the left, the video in the middle, clips on the right; the rest folds into More tools. */
+  .layout { display: grid; grid-template-columns: 280px minmax(0, 1fr) 240px; gap: 12px 16px; align-items: start;
+    grid-template-areas: "tools main side" "info main side" "more more more"; grid-template-rows: auto 1fr auto; }
+  .stepTools { grid-area: tools; display: flex; flex-direction: column; gap: 8px; }
+  .stepTools h2 { font-size: 14px; margin: 0; font-weight: 600; }
+  .stepTools .hint:empty { display: none; }
+  .stepTools .card { margin: 0; }
+  .layout > main { grid-area: main; min-width: 0; }
+  .stepTools .row { gap: 6px; margin: 6px 0; }
+  .stepTools .group { flex-wrap: wrap; border-right: none; padding-right: 0; }
+  .stepTools button { white-space: nowrap; }
+  .layout > aside .legend { flex-direction: column; align-items: flex-start; gap: 2px; font-size: 12px; color: #9aa0a6; }
+  .videoInfo { grid-area: info; }
+  .videoInfo .statusLine { flex-direction: column; gap: 2px; }
+  .layout > aside { grid-area: side; }
+  #moreTools { grid-area: more; }
+  /* On a guided step, only that step's tools show. */
+  body[data-step]:not([data-step="clips"]) #clipBar, body[data-step]:not([data-step="clips"]) #adjustPanel { display: none !important; }
+  body[data-step]:not([data-step="trim"]) #trimPanel { display: none !important; }
+  @media (max-width: 1100px) {
+    .layout { grid-template-columns: minmax(0, 1fr); grid-template-areas: "main" "tools" "info" "side" "more"; }
+  }
   header { display: flex; align-items: baseline; gap: 16px; margin-bottom: 10px; }
   header h1 { font-size: 17px; margin: 0; font-weight: 600; }
   #stats { color: #9aa0a6; font-size: 13px; }
@@ -224,132 +245,20 @@
 <body>
 <header><a id="libraryLink" href="/" hidden>&larr; All videos</a><h1>Rally editor <span id="videoName"></span></h1><span id="stats"></span><button id="keysButton" class="keysButton" title="Keyboard shortcuts (key: ?)">Keys ?</button></header>
 <div class="layout">
-<main>
-<div class="player paused" id="player">
-  <video id="video" src="/proxy" preload="auto"></video>
-  <div class="bigIcon" id="bigIcon">&#9654;</div>
-  <div class="gapBadge" id="gapBadge">Between clips</div>
-  <div class="overlay"><span id="overlayIcon">&#9654;</span><span id="overlayTime">0:00 / 0:00</span></div>
-  <canvas id="courtStill" class="courtStill" hidden></canvas>
-  <canvas id="courtLoupe" class="courtLoupe" width="220" height="220" hidden></canvas>
-  <div id="courtShield" class="courtShield" hidden></div>
-  <svg id="courtLayer" class="courtLayer" viewBox="0 0 1920 1080" hidden></svg>
-  <svg id="playersLayer" class="playersLayer" viewBox="0 0 1920 1080" hidden></svg>
-</div>
-<div class="rosterBar" id="rosterBar" hidden>
-  <div class="rosterRow"><span id="rosterNote"></span></div>
-  <div class="selectedPanel" id="selectedPanel" hidden>
-    <div class="panelLine">
-      <span id="stripCount" class="stripCount" title="How many pictures this strip shows, and how many are still kept"></span>
-      <div class="stripBox">
-        <img id="playerStrip" class="playerStrip" alt="" title="The same box at six moments of this stretch. Click a picture to go there; press × on a picture of someone else to take that part out">
-        <div id="stripRemove" class="stripRemove" hidden></div>
-        <div id="stripWait" class="stripWait">Loading pictures…</div>
-      </div>
-    </div>
-    <div class="panelLine otherNote" id="otherNote" hidden>Now the other person from the picture you took out</div>
-    <div class="panelLine">
-      <div class="nameBox">
-        <input id="playerName" maxlength="60" autocomplete="off">
-        <ul id="nameMatches" class="nameMatches" hidden></ul>
-      </div>
-      <datalist id="playerNames"></datalist>
-      <button id="nameButton">Name</button>
-      <button id="skipPerson" title="Someone you don't know and haven't named yet: give them a new letter (A, B, C...). If they've had a letter before, pick it from the guesses instead. Sort letters out at the end with Edit player list">Unnamed</button>
-    </div>
-    <div class="panelLine">
-      <span id="playerChoices" class="playerChoices" title="Who they look most like, best first"></span>
-    </div>
-    <div class="panelLine">
-      <button id="notPlayer" title="A real person who isn't playing (scorekeeper, someone waiting, a spectator): set them aside unnamed">Not a player</button>
-      <button id="otherTeam" title="An opponent you don't need named: set them aside, along with everyone else in the same shirt">Other team</button>
-      <button id="notPerson" title="Nobody is in this box (a post, a bag, a shadow): set it aside, and keep it as a detector mistake">Not a person</button>
-    </div>
-    <div class="panelLine">
-      <span class="rosterHint">Enter names this stretch, Shift+Enter the whole shirt group, Enter on an empty box names them A, B, C..., Esc cancels</span>
-    </div>
-  </div>
-  <div class="rosterRow">
-    <button id="nameEveryone" title="One card per person for the whole video: type a name once and all their clips get it">Name everyone</button>
-    <button id="nextUnnamed" title="Go to the longest stretch left to name anywhere in the video">Start naming</button>
-    <button id="acceptRally" title="One player at a time: everyone the guesses put on them across the whole video, to confirm at once">Check guesses by player</button>
-    <label><input type="checkbox" id="autoNext" checked> Jump to the next unnamed after naming</label>
-    <button id="undoNames" title="Nothing to undo" disabled>Undo</button>
-    <details class="moreTools"><summary>More tools</summary><span class="group">
-    <button id="findNewFaces" title="Find everyone first: the person least like anyone named so far, each time you name one">Find new players</button>
-    <button id="drawMissed" title="Someone with no box: drag a box around them on the paused video and name them (Shift+click a drawn box removes it)">Draw a missed person</button>
-    <button id="splitTrack" title="This box changed to someone else: from the playhead on, treat it as a new stretch">Split box here</button>
-    <button id="unnameBox" title="Remove the name from the selected box only">Unname</button>
-    <button id="groupUnknown" title="Everyone named in this video side by side: drag one onto another if they're the same person, rename them, or give a letter a nickname">Edit player list</button>
-    <button id="clearNames" title="Remove every name, skip and split in this video and start again (Undo brings them back)">Clear all names</button>
-    </span></details>
-  </div>
-</div>
-<div class="courtBar" id="courtBar" hidden>
-  <span id="courtNote">Drag the yellow court corners onto the court lines, and the blue net post tops and white post feet onto the posts. Corners can go off the edge of the video.</span>
-  <label title="Optional: lets distances show in metres">Court length m <input type="number" id="courtLength" min="0" step="0.1"></label>
-  <label>width m <input type="number" id="courtWidth" min="0" step="0.1"></label>
-  <label>net height m <input type="number" id="netHeight" min="0" step="0.01"></label>
-  <button id="courtSave">Save court</button>
-  <button id="cameraMoved" title="The camera was knocked or moved at this moment: fit the court again from here on, keeping the fit before">Camera moved here</button>
-  <button id="courtGuess" title="Throw away the dragged points and start from a fresh guess">Start again from a guess</button>
-  <label title="Show the painted lines found in the frame, and snap court corners to where they cross"><input type="checkbox" id="courtSnap" checked> Lines and snapping</label>
-  <button id="courtLines" title="Find the painted lines in the frame showing now; corners snap where they cross (hold Alt to place freely)">Find lines in this frame</button>
-  <button id="courtDone" title="Close court fitting (V or Esc)">Done</button>
-</div>
-<div class="timeline" id="timeline">
-  <div class="dimmed" id="dimLeft"></div>
-  <div class="kept" id="kept"></div>
-  <div class="dimmed" id="dimRight"></div>
-  <div class="handle" id="handleStart" title="Trim start"></div>
-  <div class="handle" id="handleEnd" title="Trim end"></div>
-  <div class="handle clipHandle" id="clipHandleStart" title="Clip start"></div>
-  <div class="handle clipHandle" id="clipHandleEnd" title="Clip end"></div>
-  <div class="playhead" id="playhead"></div>
-  <div class="hoverLine" id="hoverLine"></div>
-  <div class="hoverTip" id="hoverTip"></div>
-</div>
-<div class="trimInfo"><span id="infoLeft"></span><span id="infoRight"></span></div>
-<div class="row" id="mainPanel">
-  <span class="group">
-  <button id="playFromStart" title="Play from the trim start">&#9198; Start</button>
-  <button id="back5" title="Back 5 s">&#9664;&#9664; 5 s</button>
-  <button id="frameBack" title="Back one frame">&#9664;| frame</button>
-  <button id="play">Play / pause</button>
-  <button id="frameForward" title="Forward one frame">frame |&#9654;</button>
-  <button id="forward5" title="Forward 5 s">5 s &#9654;&#9654;</button>
-  </span>
-  <span class="group">
-  <details class="moreTools"><summary>More tools</summary><span class="group">
-  <button id="courtToggle" title="Show the court and fit it to the video">Court</button>
-  <button id="playersToggle" title="Show player boxes and name players">Players</button>
-  <button id="rallyOutcomes" title="Who won each rally and how, one rally at a time">Rally outcomes</button>
-  <button id="touchLabels" title="Who touched the ball and when, one rally at a time">Touches</button>
-  <button id="playerStats" title="Each named player's time on court and where they stood">Player stats</button>
-  <button id="openTrim">Trim match start/end</button>
-  </span></details>
-  <button id="fullView">Full timeline</button>
-  <label id="ffwdLabel" title="While playing, speed through time outside clips">
-    <input type="checkbox" id="ffwdToggle"> Fast-forward between clips
-  </label>
-  <select id="ffwdSpeed" title="Speed between clips">
-    <option value="2">2&times;</option>
-    <option value="4" selected>4&times;</option>
-    <option value="8">8&times;</option>
-    <option value="16">16&times;</option>
-    <option value="skip">Skip</option>
-  </select>
-  </span>
-  <span class="group">
-  <button id="render" title="Export the saved clips as a video: quality, format, dead time and padding">Export&hellip;</button>
-  <span id="renderStatus"></span>
-  </span>
-</div>
-<div class="statusLine">
-  <span>Time <strong id="now">0.0</strong>s</span>
-  <span>Match trim <strong id="trimText"></strong></span>
-  <span>Showing <strong id="viewText"></strong></span>
-  <span id="status"></span>
+<section class="stepTools" id="stepTools">
+  <h2 id="stepToolsTitle">Tools</h2>
+  <p class="hint" id="stepHint"></p>
+<div class="row" id="trimPanel" style="display:none">
+  <button id="pickStart">Start</button>
+  <button id="pickEnd">End</button>
+  <span class="sep">|</span>
+  <button id="stepBack">&#9664; 1 s</button>
+  <button id="stepForward">1 s &#9654;</button>
+  <button id="setActive">Set</button>
+  <span class="sep">|</span>
+  <button id="save">Save</button>
+  <button id="back">Back</button>
+  <span>Active: <strong id="activeText">start</strong></span>
 </div>
 <div class="card" id="clipBar">
   <div class="row">
@@ -402,18 +311,129 @@
   </div>
   <div class="hint">Drag the yellow handles on the timeline above; the video follows.</div>
 </div>
-<div class="row" id="trimPanel" style="display:none">
-  <button id="pickStart">Start</button>
-  <button id="pickEnd">End</button>
-  <span class="sep">|</span>
-  <button id="stepBack">&#9664; 1 s</button>
-  <button id="stepForward">1 s &#9654;</button>
-  <button id="setActive">Set</button>
-  <span class="sep">|</span>
-  <button id="save">Save</button>
-  <button id="back">Back</button>
-  <span>Active: <strong id="activeText">start</strong></span>
+<div class="courtBar" id="courtBar" hidden>
+  <span id="courtNote">Drag the yellow court corners onto the court lines, and the blue net post tops and white post feet onto the posts. Corners can go off the edge of the video.</span>
+  <label title="Optional: lets distances show in metres">Court length m <input type="number" id="courtLength" min="0" step="0.1"></label>
+  <label>width m <input type="number" id="courtWidth" min="0" step="0.1"></label>
+  <label>net height m <input type="number" id="netHeight" min="0" step="0.01"></label>
+  <button id="courtSave">Save court</button>
+  <button id="cameraMoved" title="The camera was knocked or moved at this moment: fit the court again from here on, keeping the fit before">Camera moved here</button>
+  <button id="courtGuess" title="Throw away the dragged points and start from a fresh guess">Start again from a guess</button>
+  <label title="Show the painted lines found in the frame, and snap court corners to where they cross"><input type="checkbox" id="courtSnap" checked> Lines and snapping</label>
+  <button id="courtLines" title="Find the painted lines in the frame showing now; corners snap where they cross (hold Alt to place freely)">Find lines in this frame</button>
+  <button id="courtDone" title="Close court fitting (V or Esc)">Done</button>
 </div>
+</section>
+<main>
+<div class="player paused" id="player">
+  <video id="video" src="/proxy" preload="auto"></video>
+  <div class="bigIcon" id="bigIcon">&#9654;</div>
+  <div class="gapBadge" id="gapBadge">Between clips</div>
+  <div class="overlay"><span id="overlayIcon">&#9654;</span><span id="overlayTime">0:00 / 0:00</span></div>
+  <canvas id="courtStill" class="courtStill" hidden></canvas>
+  <canvas id="courtLoupe" class="courtLoupe" width="220" height="220" hidden></canvas>
+  <div id="courtShield" class="courtShield" hidden></div>
+  <svg id="courtLayer" class="courtLayer" viewBox="0 0 1920 1080" hidden></svg>
+  <svg id="playersLayer" class="playersLayer" viewBox="0 0 1920 1080" hidden></svg>
+</div>
+<div class="timeline" id="timeline">
+  <div class="dimmed" id="dimLeft"></div>
+  <div class="kept" id="kept"></div>
+  <div class="dimmed" id="dimRight"></div>
+  <div class="handle" id="handleStart" title="Trim start"></div>
+  <div class="handle" id="handleEnd" title="Trim end"></div>
+  <div class="handle clipHandle" id="clipHandleStart" title="Clip start"></div>
+  <div class="handle clipHandle" id="clipHandleEnd" title="Clip end"></div>
+  <div class="playhead" id="playhead"></div>
+  <div class="hoverLine" id="hoverLine"></div>
+  <div class="hoverTip" id="hoverTip"></div>
+</div>
+<div class="trimInfo"><span id="infoLeft"></span><span id="infoRight"></span></div>
+<div class="transport">
+<div class="row" id="mainPanel">
+  <span class="group">
+  <button id="playFromStart" title="Play from the trim start">&#9198; Start</button>
+  <button id="back5" title="Back 5 s">&#9664;&#9664; 5 s</button>
+  <button id="frameBack" title="Back one frame">&#9664;| frame</button>
+  <button id="play">Play / pause</button>
+  <button id="frameForward" title="Forward one frame">frame |&#9654;</button>
+  <button id="forward5" title="Forward 5 s">5 s &#9654;&#9654;</button>
+  </span>
+
+  <label id="ffwdLabel" title="While playing, speed through time outside clips">
+    <input type="checkbox" id="ffwdToggle"> Fast-forward between clips
+  </label>
+  <select id="ffwdSpeed" title="Speed between clips">
+    <option value="2">2&times;</option>
+    <option value="4" selected>4&times;</option>
+    <option value="8">8&times;</option>
+    <option value="16">16&times;</option>
+    <option value="skip">Skip</option>
+  </select>
+
+</div>
+</div>
+<div class="rosterBar" id="rosterBar" hidden>
+  <div class="rosterRow"><span id="rosterNote"></span></div>
+  <div class="selectedPanel" id="selectedPanel" hidden>
+    <div class="panelLine">
+      <span id="stripCount" class="stripCount" title="How many pictures this strip shows, and how many are still kept"></span>
+      <div class="stripBox">
+        <img id="playerStrip" class="playerStrip" alt="" title="The same box at six moments of this stretch. Click a picture to go there; press × on a picture of someone else to take that part out">
+        <div id="stripRemove" class="stripRemove" hidden></div>
+        <div id="stripWait" class="stripWait">Loading pictures…</div>
+      </div>
+    </div>
+    <div class="panelLine otherNote" id="otherNote" hidden>Now the other person from the picture you took out</div>
+    <div class="panelLine">
+      <div class="nameBox">
+        <input id="playerName" maxlength="60" autocomplete="off">
+        <ul id="nameMatches" class="nameMatches" hidden></ul>
+      </div>
+      <datalist id="playerNames"></datalist>
+      <button id="nameButton">Name</button>
+      <button id="skipPerson" title="Someone you don't know and haven't named yet: give them a new letter (A, B, C...). If they've had a letter before, pick it from the guesses instead. Sort letters out at the end with Edit player list">Unnamed</button>
+    </div>
+    <div class="panelLine">
+      <span id="playerChoices" class="playerChoices" title="Who they look most like, best first"></span>
+    </div>
+    <div class="panelLine">
+      <button id="notPlayer" title="A real person who isn't playing (scorekeeper, someone waiting, a spectator): set them aside unnamed">Not a player</button>
+      <button id="otherTeam" title="An opponent you don't need named: set them aside, along with everyone else in the same shirt">Other team</button>
+      <button id="notPerson" title="Nobody is in this box (a post, a bag, a shadow): set it aside, and keep it as a detector mistake">Not a person</button>
+    </div>
+    <div class="panelLine">
+      <span class="rosterHint">Enter names this stretch, Shift+Enter the whole shirt group, Enter on an empty box names them A, B, C..., Esc cancels</span>
+    </div>
+  </div>
+  <div class="rosterRow">
+    <button id="nameEveryone" title="One card per person for the whole video: type a name once and all their clips get it">Name everyone</button>
+    <button id="nextUnnamed" title="Go to the longest stretch left to name anywhere in the video">Start naming</button>
+    <button id="acceptRally" title="One player at a time: everyone the guesses put on them across the whole video, to confirm at once">Check guesses by player</button>
+    <label><input type="checkbox" id="autoNext" checked> Jump to the next unnamed after naming</label>
+    <button id="undoNames" title="Nothing to undo" disabled>Undo</button>
+    <details class="moreTools"><summary>More tools</summary><span class="group">
+    <button id="findNewFaces" title="Find everyone first: the person least like anyone named so far, each time you name one">Find new players</button>
+    <button id="drawMissed" title="Someone with no box: drag a box around them on the paused video and name them (Shift+click a drawn box removes it)">Draw a missed person</button>
+    <button id="splitTrack" title="This box changed to someone else: from the playhead on, treat it as a new stretch">Split box here</button>
+    <button id="unnameBox" title="Remove the name from the selected box only">Unname</button>
+    <button id="groupUnknown" title="Everyone named in this video side by side: drag one onto another if they're the same person, rename them, or give a letter a nickname">Edit player list</button>
+    <button id="clearNames" title="Remove every name, skip and split in this video and start again (Undo brings them back)">Clear all names</button>
+    </span></details>
+  </div>
+</div>
+</main>
+<div class="videoInfo">
+<div class="statusLine">
+  <span>Time <strong id="now">0.0</strong>s</span>
+  <span>Match trim <strong id="trimText"></strong></span>
+  <span>Showing <strong id="viewText"></strong></span>
+  <span id="status"></span>
+</div>
+</div>
+<aside>
+  <h2 id="clipListTitle">Clips</h2>
+  <ol id="clipList"></ol>
 <div class="row legend">
   <span style="background:#2c3f36"></span> inside the trim
   <span style="background:#1f2124"></span> trimmed away
@@ -421,11 +441,22 @@
   <span style="background:#ffd166"></span> selected clip
   <span style="background:#e5484d"></span> marked not a clip
 </div>
-</main>
-<aside>
-  <h2 id="clipListTitle">Clips</h2>
-  <ol id="clipList"></ol>
 </aside>
+<details class="moreTools" id="moreTools"><summary>More tools</summary>
+<div class="row">
+  <button id="courtToggle" title="Show the court and fit it to the video">Court</button>
+  <button id="playersToggle" title="Show player boxes and name players">Players</button>
+  <button id="rallyOutcomes" title="Who won each rally and how, one rally at a time">Rally outcomes</button>
+  <button id="touchLabels" title="Who touched the ball and when, one rally at a time">Touches</button>
+  <button id="playerStats" title="Each named player's time on court and where they stood">Player stats</button>
+  <button id="openTrim">Trim match start/end</button>
+  <button id="fullView">Full timeline</button>
+  <span class="group">
+  <button id="render" title="Export the saved clips as a video: quality, format, dead time and padding">Export&hellip;</button>
+  <span id="renderStatus"></span>
+  </span>
+</div>
+</details>
 </div>
 <div id="keysOverlay" class="keysOverlay" hidden>
   <div class="keysSheet" role="dialog" aria-label="Keyboard shortcuts">
@@ -724,7 +755,6 @@
     inTrimMode = trimMode;
     writeAddress();
     document.getElementById("trimPanel").style.display = trimMode ? "flex" : "none";
-    document.getElementById("mainPanel").style.display = trimMode ? "none" : "flex";
     document.getElementById("clipBar").style.display = trimMode ? "none" : "block";
     if (!trimMode) setView(trim.start, trim.end);
   }
@@ -1241,7 +1271,6 @@
     const pad = Math.min(ADJUST_MAX_PAD, Math.max(ADJUST_MIN_PAD, span.end - span.start));
     document.getElementById("adjustPanel").style.display = "block";
     document.getElementById("clipBar").style.display = "none";
-    document.getElementById("mainPanel").style.display = "none";
     document.getElementById("adjustTitle").textContent = `Adjust clip ${selected + 1}`;
     setView(span.start - pad, span.end + pad);
     requestSeek(span.start);
@@ -1255,7 +1284,6 @@
     video.pause();
     document.getElementById("adjustPanel").style.display = "none";
     document.getElementById("clipBar").style.display = "block";
-    document.getElementById("mainPanel").style.display = "flex";
     setView(trim.start, trim.end);
   }
 
@@ -1268,7 +1296,6 @@
     video.pause();
     document.getElementById("adjustPanel").style.display = "none";
     document.getElementById("clipBar").style.display = "block";
-    document.getElementById("mainPanel").style.display = "flex";
     setView(trim.start, trim.end);
     if (save) saveAll(`Clip ${selected + 1} adjusted. Saved.`);
     else showSnackbar("Changes cancelled.");
@@ -3914,6 +3941,26 @@
     history.replaceState(null, "", `${window.location.pathname}?${params}`);
     lastAddressWrite = Date.now();
   }
+
+  // The left column holds only the tools of the guided step this page was opened for (`step` in the address).
+  const STEP_TOOLS = {
+    court: ["Court", "Fit the court in the big view. Save and go on from the bar at the top."],
+    trim: ["Trim", "Play to where the match starts, press Start then Set; the same for End. Then Save."],
+    clips: ["Clip", "Go through the clips marked check: Looks right, Not a clip, or fix the start and end."],
+    find: ["Find players", "Start it from the bar at the top. It runs in the background; you can leave this page."],
+    guesses: ["Check guesses", "Use the player panel under the video. Check guesses by player opens one player at a time."],
+    stats: ["Export", "Export the saved clips from More tools below."],
+  };
+
+  function showStepTools() {
+    const step = new URLSearchParams(window.location.search).get("step");
+    const tools = STEP_TOOLS[step];
+    if (!tools) return;  // no guided step: every tool shows, as before
+    document.body.dataset.step = step;
+    document.getElementById("stepToolsTitle").textContent = tools[0];
+    document.getElementById("stepHint").textContent = tools[1];
+  }
+  showStepTools();
 
   async function restoreFromAddress() {
     const params = new URLSearchParams(window.location.search);

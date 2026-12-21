@@ -60,7 +60,7 @@
       <button id="rallyDone">Rally done <kbd>Enter</kbd></button>
     </div>
     <p class="note">
-      Each touch plays slowly around its moment. The yellow rings are touches found from the ball's path; green
+      Each touch plays slowly on a loop, stopping for a moment on the touch. The yellow rings are touches found from the ball's path; green
       ones are named. Name each, take out the wrong ones, and add any that were missed, then Rally done.
       <kbd>Space</kbd> replays, <kbd>W</kbd> plays the whole rally, <kbd>←</kbd> <kbd>→</kbd> move between touches,
       <kbd>[</kbd> <kbd>]</kbd> between rallies.
@@ -70,8 +70,9 @@
 <div class="bar" id="bar"><div class="playhead" id="playhead"></div></div>
 <div class="strip" id="strip"></div>
 <script>
-  const BEFORE_SECONDS = 1.0;  // a touch plays from this long before it
-  const AFTER_SECONDS = 0.5;  // to this long after
+  const BEFORE_SECONDS = 1.5;  // a touch plays from this long before it
+  const AFTER_SECONDS = 1.0;  // to this long after, over and over
+  const HOLD_MS = 600;  // and stops this long on the touch itself each time round
   const SLOW_RATE = 0.5;
   const NUDGE_SECONDS = 0.05;
   const SAME_TOUCH_SECONDS = 0.35;  // a proposal this close to a named touch is that touch
@@ -82,6 +83,10 @@
   let items = [];  // this rally's touches: { t, player (id, null for unknown, undefined if not named), choices }
   let focus = 0;
   let stopAt = null;
+  let loopFrom = null;  // set while a touch plays over and over: where each time round starts
+  let holdAt = null;  // the touch's moment, held still for a moment each time round
+  let held = false;
+  let holdTimer = null;
 
   async function load() {
     const state = await (await fetch("/api/touches")).json();
@@ -164,7 +169,12 @@
     document.getElementById("strip").replaceChildren(...chips);
   }
 
-  function playPart(start, end, rate) {
+  function playPart(start, end, rate, touchAt = null) {
+    // A touch (touchAt given) plays slowly over and over, stopping briefly on the touch; anything else plays once.
+    clearTimeout(holdTimer);
+    loopFrom = touchAt === null ? null : start;
+    holdAt = touchAt;
+    held = false;
     stopAt = end;
     video.playbackRate = rate;
     video.currentTime = start;
@@ -175,20 +185,42 @@
     const item = items[focus];
     const rally = rallies[current];
     if (!item) { playPart(rally.start, rally.end, 1); return; }
-    playPart(Math.max(rally.start, item.t - BEFORE_SECONDS), Math.min(rally.end, item.t + AFTER_SECONDS), SLOW_RATE);
+    playPart(Math.max(rally.start, item.t - BEFORE_SECONDS), Math.min(rally.end, item.t + AFTER_SECONDS), SLOW_RATE, item.t);
   }
 
   video.addEventListener("timeupdate", () => {
     const rally = rallies[current];
     if (rally) document.getElementById("playhead").style.left = `${((video.currentTime - rally.start) / (rally.end - rally.start)) * 100}%`;
-    if (stopAt !== null && video.currentTime >= stopAt) { video.pause(); stopAt = null; }
+    if (holdAt !== null && !held && video.currentTime >= holdAt) {
+      held = true;
+      video.pause();
+      video.currentTime = holdAt;
+      holdTimer = setTimeout(() => { if (holdAt !== null) video.play(); }, HOLD_MS);
+      return;
+    }
+    if (stopAt === null || video.currentTime < stopAt) return;
+    if (loopFrom !== null) {
+      held = false;
+      video.currentTime = loopFrom;
+      return;
+    }
+    video.pause();
+    stopAt = null;
   });
+
+  function stopPlaying() {
+    // Hand the video to the person: nothing plays on or jumps back by itself.
+    clearTimeout(holdTimer);
+    stopAt = null;
+    loopFrom = null;
+    holdAt = null;
+    video.pause();
+  }
 
   document.getElementById("bar").addEventListener("click", (event) => {
     const rally = rallies[current];
     const box = event.currentTarget.getBoundingClientRect();
-    stopAt = null;
-    video.pause();
+    stopPlaying();
     video.currentTime = rally.start + ((event.clientX - box.left) / box.width) * (rally.end - rally.start);
   });
 
@@ -217,8 +249,7 @@
     const item = items[focus];
     if (!item) return;
     item.t = Math.round((item.t + seconds) * 1000) / 1000;
-    video.pause();
-    stopAt = null;
+    stopPlaying();
     video.currentTime = item.t;
     drawBar();
     if (item.player !== undefined) await save(false);

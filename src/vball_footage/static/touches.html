@@ -12,7 +12,11 @@
   video { width: min(70vw, 1280px); background: #000; border-radius: 6px; display: block; }
   .player { position: relative; align-self: flex-start; }
   .ballMark { position: absolute; width: 46px; height: 46px; margin: -23px 0 0 -23px; border: 3px solid #ffdc3c;
-    border-radius: 50%; box-shadow: 0 0 0 2px rgba(0,0,0,0.6); pointer-events: none; }
+    border-radius: 50%; box-shadow: 0 0 0 2px rgba(0,0,0,0.6); pointer-events: none; box-sizing: border-box; }
+  .ballMark.edge { border-style: dashed; }
+  .ballMark span { position: absolute; top: 50px; left: 50%; transform: translateX(-50%); white-space: nowrap;
+    background: rgba(0,0,0,0.7); color: #ffdc3c; font-size: 12px; padding: 1px 6px; border-radius: 4px; }
+  .ballMark span:empty { display: none; }
   .side { display: flex; flex-direction: column; gap: 12px; min-width: 280px; max-width: 340px; }
   h2 { font-size: 14px; margin: 0 0 6px; color: #aaa; font-weight: 500; }
   .choices { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -47,7 +51,7 @@
 <main>
   <div class="player">
     <video id="video" src="/proxy" muted preload="auto"></video>
-    <div class="ballMark" id="ballMark" hidden></div>
+    <div class="ballMark" id="ballMark" hidden><span id="offScreen"></span></div>
   </div>
   <div class="side">
     <div>
@@ -144,7 +148,9 @@
       document.getElementById("choices").replaceChildren();
       return;
     }
-    title.textContent = `Touch ${focus + 1} of ${items.length}: who touched it?`;
+    title.textContent = focus === 0
+      ? `Touch 1 of ${items.length}, the serve: who served? (Other team if they did)`
+      : `Touch ${focus + 1} of ${items.length}: who touched it?`;
     const guesses = item.choices || [];
     const buttons = team.map((playerId, index) => {
       const button = document.createElement("button");
@@ -188,7 +194,9 @@
     document.getElementById("strip").replaceChildren(...chips);
   }
 
-  const FRAME_W = 1920;  // ball positions are in the full frame's pixels
+  const FRAME_W = 1920, FRAME_H = 1080;  // ball positions are in the full frame's pixels
+  const EDGE_PX = 60;
+  const EDGE_ARROWS = { top: "↑", left: "←", right: "→", bottom: "↓" };
   let ballPlace = null;  // [x, y] of the ball at the focused touch, when it was seen
 
   async function loadBallPlace(time) {
@@ -197,14 +205,27 @@
     if (response && response.ok && touchAt === time) ballPlace = (await response.json()).ball;
   }
 
+  function edgeOf(place) {
+    // Which frame edge the ball is at, if any: there the touch itself may have happened off screen.
+    if (place[1] < EDGE_PX) return "top";
+    if (place[0] < EDGE_PX) return "left";
+    if (place[0] > FRAME_W - EDGE_PX) return "right";
+    if (place[1] > FRAME_H - EDGE_PX) return "bottom";
+    return null;
+  }
+
   function showBallMark(shown) {
-    // A ring on the ball at the touch, while the video stops there.
+    // A ring on the ball around the touch; at a frame edge, kept inside the picture with an "off screen" note.
     const mark = document.getElementById("ballMark");
     mark.hidden = !shown || !ballPlace;
     if (mark.hidden) return;
     const scale = video.clientWidth / FRAME_W;  // the video keeps the frame's shape, so one scale fits both
-    mark.style.left = `${ballPlace[0] * scale}px`;
-    mark.style.top = `${ballPlace[1] * scale}px`;
+    const radius = mark.offsetWidth / 2;
+    const edge = edgeOf(ballPlace);
+    mark.classList.toggle("edge", edge !== null);
+    document.getElementById("offScreen").textContent = edge ? `${EDGE_ARROWS[edge]} off screen` : "";
+    mark.style.left = `${Math.min(Math.max(ballPlace[0] * scale, radius), video.clientWidth - radius)}px`;
+    mark.style.top = `${Math.min(Math.max(ballPlace[1] * scale, radius), video.clientHeight - radius)}px`;
   }
 
   function playPart(start, end, rate, touch = null) {

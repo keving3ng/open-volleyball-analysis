@@ -144,31 +144,32 @@
   .fixPicture { display: flex; flex-direction: column; gap: 2px; align-items: center; }
   .fixPicture img { height: 100px; border-radius: 3px; background: #000; cursor: pointer; }
   #exportDialog::backdrop, #guessDialog::backdrop, #shirtDialog::backdrop { background: rgba(0,0,0,0.6); }
-  #guessDialog, #shirtDialog { background: #1d2024; color: #e8e8e8; border: 1px solid #3a3d42; border-radius: 10px; padding: 18px 22px; width: min(980px, 96vw); }
+  #guessDialog, #shirtDialog { background: #1d2024; color: #e8e8e8; border: 1px solid #3a3d42; border-radius: 10px; padding: 22px 26px; width: min(1100px, 96vw); }
   #guessDialog h3, #shirtDialog h3 { margin: 0 0 8px; font-size: 16px; }
-  .reviewHead { display: flex; gap: 14px; align-items: flex-start; }
-  .reviewHead img { height: 150px; border-radius: 4px; background: #000; outline: 3px solid #4caf50; }
-  .reviewTiles { display: flex; flex-wrap: wrap; gap: 6px; max-height: 62vh; overflow-y: auto; margin: 10px 0; }
-  .reviewTile { position: relative; cursor: pointer; }
-  .reviewTile img { height: 150px; width: 90px; object-fit: cover; border-radius: 4px; background: #000; display: block; }
+  .reviewHead { display: flex; gap: 18px; align-items: center; }
+  .reviewHead .rosterHint { max-width: 62ch; margin: 0; }
+  .reviewHead img { height: 120px; border-radius: 4px; background: #000; outline: 3px solid #4caf50; }
+  .reviewTiles { display: flex; flex-wrap: wrap; gap: 14px; max-height: 64vh; overflow-y: auto; margin: 14px 0; padding: 3px; }
+  .reviewTile { position: relative; cursor: pointer; width: 120px; display: flex; flex-direction: column; gap: 5px; }
+  .reviewTile img { height: 200px; width: 120px; object-fit: cover; border-radius: 6px; background: #000; display: block; }
   .reviewTile.notThem img { opacity: 0.35; outline: 3px solid #e53935; }
-  .reviewTile.notThem::after { content: "✕"; position: absolute; inset: 0; display: flex; align-items: center;
-    justify-content: center; font-size: 40px; color: #e53935; pointer-events: none; }
+  .reviewTile.notThem::after { content: "✕"; position: absolute; top: 0; left: 0; width: 120px; height: 200px; display: flex;
+    align-items: center; justify-content: center; font-size: 44px; color: #e53935; pointer-events: none; }
   .reviewTile.bad img { opacity: 0.35; outline: 3px solid #ffdc3c; }
-  .reviewTile.bad::after { content: "bad box"; position: absolute; inset: 0; display: flex; align-items: center;
-    justify-content: center; color: #ffdc3c; font-size: 13px; pointer-events: none; }
-  .reviewTile button { position: absolute; left: 50%; transform: translateX(-50%); z-index: 1; color: #fff;
-    background: rgba(0,0,0,0.7); border: 1px solid #fff; }
-  .reviewTile .reviewNot { top: 4px; padding: 0 7px; font-size: 16px; line-height: 22px; border-radius: 12px; }
-  .reviewTile .reviewBad { bottom: 4px; font-size: 12px; border-radius: 4px; white-space: nowrap; }
-  .reviewTile.bad .reviewBad { background: #ffdc3c; color: #000; }
-  .reviewTile .reviewOther { position: static; transform: none; display: block; width: 90px; margin-top: 3px;
-    font-size: 11px; border-radius: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border-color: #777; }
+  .reviewTile.bad::after { content: "bad box"; position: absolute; top: 0; left: 0; width: 120px; height: 200px; display: flex;
+    align-items: center; justify-content: center; color: #ffdc3c; font-size: 14px; pointer-events: none; }
+  /* Only × and ⤢ sit on the picture, in its corners; everything else is below it, so nothing hides the person. */
+  .reviewTile button { color: #e8e8e8; background: #2a2e33; border: 1px solid #555; border-radius: 5px;
+    font-size: 12px; padding: 4px 6px; line-height: 1.25; }
+  .reviewTile .reviewNot, .reviewTile .reviewExpand { position: absolute; top: 5px; z-index: 1; width: 26px; height: 26px;
+    padding: 0; background: rgba(0,0,0,0.65); border-color: rgba(255,255,255,0.7); color: #fff; }
+  .reviewTile .reviewNot { left: 5px; font-size: 15px; border-radius: 13px; }
+  .reviewTile .reviewExpand { right: 5px; font-size: 13px; }
+  .reviewTile.notThem .reviewNot { background: #e53935; border-color: #e53935; }
+  .reviewTile.bad .reviewBad { background: #ffdc3c; color: #000; border-color: #ffdc3c; }
+  .reviewTile .reviewOther { overflow-wrap: anywhere; }
   .reviewTile.other img { opacity: 0.35; outline: 3px solid #42a5f5; }
   .reviewTile.other .reviewOther { background: #42a5f5; color: #000; border-color: #42a5f5; }
-  .reviewTile:has(.reviewOther) .reviewBad { bottom: 28px; }
-  .reviewTile .reviewExpand { top: 4px; left: auto; right: 3px; transform: none; padding: 0 4px; font-size: 13px;
-    line-height: 20px; border-radius: 4px; }
   .reviewZoom { position: absolute; inset: 0; z-index: 2; background: rgba(15,17,20,0.94); display: flex;
     flex-direction: column; align-items: center; justify-content: center; gap: 10px; cursor: zoom-out; }
   .reviewZoom[hidden] { display: none; }
@@ -464,10 +465,8 @@
     <img id="reviewPhoto" alt="">
     <div>
       <h3 id="reviewTitle">Check guesses by player</h3>
-      <p class="rosterHint">Everyone left to name whose likeliest guess is this player, from the whole video, least
-        sure first: mistakes gather at the top. Press × on any that aren't them (Shift+× takes out a run of them),
-        "or …" when it's the next likeliest player instead, or Bad box where the box misses the person, then press
-        Enter to name the rest. Those you took out come back under their next guess.</p>
+      <p class="rosterHint">Least sure first, so mistakes are at the top. Press × on anyone who isn't them
+        (Shift+× for a run), or "or …" if it's that person instead. Then press Enter to name the rest.</p>
     </div>
   </div>
   <div id="reviewTiles" class="reviewTiles"></div>

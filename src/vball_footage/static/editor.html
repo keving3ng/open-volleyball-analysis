@@ -212,7 +212,8 @@
   .layout > main { grid-area: main; min-width: 0; }
   .stepTools .row { gap: 6px; margin: 6px 0; }
   .stepTools .group { flex-wrap: wrap; border-right: none; padding-right: 0; }
-  .stepTools button { white-space: nowrap; }
+  .stepTools button { white-space: nowrap; padding: 5px 8px; }
+  .stepTools .hint, .stepTools .card .row:first-child { margin-top: 0; }
   .layout > aside .legend { display: block; font-size: 12px; line-height: 1.6; color: #9aa0a6; }
   .videoInfo { grid-area: info; }
   .videoInfo .statusLine { flex-direction: column; gap: 2px; }
@@ -222,8 +223,21 @@
   body[data-step]:not([data-step="clips"]) #clipBar, body[data-step]:not([data-step="clips"]) #adjustPanel { display: none !important; }
   body[data-step]:not([data-step="trim"]) #trimPanel, body[data-step="trim"] #back { display: none !important; }
   body[data-step]:not([data-step="stats"]) #moreTools { display: none; }
-  @media (max-width: 1100px) {
+  @media (max-width: 1200px) { .layout { grid-template-columns: 220px minmax(0, 1fr) 190px; } }
+  @media (max-width: 900px) {
     .layout { grid-template-columns: minmax(0, 1fr); grid-template-areas: "main" "tools" "info" "side" "more"; }
+  }
+  /* Everything fits one screen: the video gives up height for the controls, and the lists scroll on their own. */
+  @media (min-width: 901px) {
+    body { height: calc(100vh - 32px); box-sizing: border-box; display: flex; flex-direction: column; overflow: hidden; }
+    .layout { flex: 1; min-height: 0; align-items: stretch; grid-template-rows: minmax(0, auto) minmax(90px, 1fr) auto; }
+    .stepTools, .videoInfo { min-height: 0; overflow-y: auto; }
+    .layout > main { min-height: 0; display: flex; flex-direction: column; overflow-y: auto; }
+    .layout > main > * { flex: none; }
+    .layout > main > .player { flex: 0 1 auto; aspect-ratio: 16 / 9; min-height: 160px; background: #000; }
+    .player:not(.courtMode) video { position: absolute; inset: 0; height: 100%; max-height: none; }
+    .layout > aside { position: static; max-height: none; min-height: 0; }
+    #clipList { flex: 0 1 auto; min-height: 0; }
   }
   header { display: flex; align-items: baseline; gap: 16px; margin-bottom: 10px; }
   header h1 { font-size: 17px; margin: 0; font-weight: 600; }
@@ -3673,7 +3687,8 @@
   video.addEventListener("play", scheduleDraw);
   video.addEventListener("seeked", scheduleDraw);
   video.addEventListener("timeupdate", scheduleDraw);
-  window.addEventListener("resize", () => { if (playersShown) placeLayer(playersLayer); });
+  // The video changes size with the window and with the controls below it; the boxes follow.
+  new ResizeObserver(() => { if (playersShown) placeLayer(playersLayer); }).observe(player);
   video.addEventListener("seeked", () => {
     if (!playersShown) return;
     showRallyCount();
@@ -3932,7 +3947,7 @@
     try {
       // The trim panel first: choosing its handle moves the playhead, which the saved time then overrides.
       const panel = params.get("panel");
-      if (step === "trim" && (panel === "trim-start" || panel === "trim-end")) { showPanel(true); setActive(panel.slice("trim-".length)); }
+      if (step === "trim") { showPanel(true); setActive(panel === "trim-end" ? "end" : "start"); }
       if (Number.isFinite(time) && time > 0) {
         const index = autoSpans.findIndex((span) => span.start <= time && time <= span.end);
         if (index >= 0) selectClip(index, false);

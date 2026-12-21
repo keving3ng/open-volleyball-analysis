@@ -9,11 +9,14 @@
   header h1 { font-size: 16px; margin: 0; }
   header a { color: #8ab4f8; }
   main { display: flex; gap: 16px; padding: 0 16px 16px; }
-  video { width: min(72vw, 1280px); background: #000; border-radius: 6px; display: block; }
+  /* The video gives up size so the rally strip below it stays on screen. */
+  :root { --below: 130px; }
+  video { width: min(72vw, 1280px, calc((100vh - var(--guideHeight, 90px) - var(--below)) * 16 / 9)); aspect-ratio: 16 / 9; background: #000; border-radius: 6px; display: block; }
   .player { position: relative; align-self: flex-start; }
   .playing { position: absolute; top: 10px; left: 10px; background: rgba(0,0,0,0.75); color: #fff; padding: 5px 10px;
     border-radius: 5px; font-size: 15px; pointer-events: none; }
-  .side { display: flex; flex-direction: column; gap: 14px; min-width: 260px; }
+  .side { display: flex; flex-direction: column; gap: 14px; min-width: 260px;
+    max-height: calc(100vh - var(--guideHeight, 90px) - var(--below)); overflow-y: auto; }
   .step h2 { font-size: 14px; margin: 0 0 6px; color: #aaa; font-weight: 500; }
   .choices { display: flex; flex-wrap: wrap; gap: 6px; }
   button { background: #2a2d32; color: #e8e8e8; border: 1px solid #44484f; border-radius: 6px; padding: 8px 12px;

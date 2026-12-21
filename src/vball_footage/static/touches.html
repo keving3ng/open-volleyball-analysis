@@ -9,7 +9,9 @@
   header h1 { font-size: 16px; margin: 0; }
   header a { color: #8ab4f8; }
   main { display: flex; gap: 16px; padding: 0 16px 10px; }
-  video { width: min(70vw, 1280px); background: #000; border-radius: 6px; display: block; }
+  /* The video gives up size so the timeline and rally strip below it stay on screen. */
+  :root { --below: 170px; }
+  video { width: min(70vw, 1280px, calc((100vh - var(--guideHeight, 90px) - var(--below)) * 16 / 9)); aspect-ratio: 16 / 9; background: #000; border-radius: 6px; display: block; }
   .player { position: relative; align-self: flex-start; }
   .ballMark { position: absolute; width: 46px; height: 46px; margin: -23px 0 0 -23px; border: 3px solid #ffdc3c;
     border-radius: 50%; box-shadow: 0 0 0 2px rgba(0,0,0,0.6); pointer-events: none; box-sizing: border-box; }
@@ -17,7 +19,8 @@
   .ballMark span { position: absolute; top: 50px; left: 50%; transform: translateX(-50%); white-space: nowrap;
     background: rgba(0,0,0,0.7); color: #ffdc3c; font-size: 12px; padding: 1px 6px; border-radius: 4px; }
   .ballMark span:empty { display: none; }
-  .side { display: flex; flex-direction: column; gap: 12px; min-width: 280px; max-width: 340px; }
+  .side { display: flex; flex-direction: column; gap: 12px; min-width: 280px; max-width: 340px; box-sizing: border-box;
+    max-height: calc(100vh - var(--guideHeight, 90px) - var(--below)); overflow-y: auto; }
   h2 { font-size: 14px; margin: 0 0 6px; color: #aaa; font-weight: 500; }
   .choices { display: flex; flex-wrap: wrap; gap: 6px; }
   button, select { background: #2a2d32; color: #e8e8e8; border: 1px solid #44484f; border-radius: 6px;

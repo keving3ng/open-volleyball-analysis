@@ -170,7 +170,7 @@
   .reviewTile .reviewOther { overflow-wrap: anywhere; }
   .reviewTile.other img { opacity: 0.35; outline: 3px solid #42a5f5; }
   .reviewTile.opponent img { opacity: 0.35; outline: 3px solid #9e9e9e; }
-  .reviewTile.opponent::after { content: "other team"; position: absolute; top: 0; left: 0; width: 120px; height: 200px; display: flex;
+  .reviewTile.opponent::after { content: "not on your team"; position: absolute; top: 0; left: 0; width: 120px; height: 200px; display: flex;
     align-items: center; justify-content: center; color: #e0e0e0; font-size: 14px; pointer-events: none; }
   .reviewTile.opponent .reviewOpponent { background: #9e9e9e; color: #000; border-color: #9e9e9e; }
   .reviewTile.other .reviewOther { background: #42a5f5; color: #000; border-color: #42a5f5; }
@@ -470,7 +470,7 @@
     <div>
       <h3 id="reviewTitle">Check guesses by player</h3>
       <p class="rosterHint">Least sure first, so mistakes are at the top. Press × on anyone who isn't them
-        (Shift+× for a run), "or …" if it's that person instead, or Other team for opponents. Then press Enter to
+        (Shift+× for a run), "or …" if it's that person instead, or Other team / spectator for anyone not on your team. Then press Enter to
         name the rest.</p>
     </div>
   </div>
@@ -2487,7 +2487,7 @@
       document.getElementById("reviewZoom").hidden = false;
     });
     const opponent = Object.assign(document.createElement("button"),
-      { className: "reviewOpponent", textContent: "Other team", title: "An opponent or someone you don't need named: set them aside for good" });
+      { className: "reviewOpponent", textContent: "Other team / spectator", title: "An opponent or someone you don't need named: set them aside for good" });
     opponent.addEventListener("click", (event) => {
       event.stopPropagation();
       tile.classList.remove("other", "notThem", "bad");

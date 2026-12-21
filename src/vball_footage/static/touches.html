@@ -24,7 +24,7 @@
   button.picked { background: #4caf50; border-color: #4caf50; color: #000; }
   .note { color: #aaa; margin: 0; }
   .bar { position: relative; height: 34px; margin: 0 16px; background: #22252a; border-radius: 6px; cursor: pointer; }
-  .marker { position: absolute; top: 7px; width: 20px; height: 20px; margin-left: -10px; border-radius: 50%;
+  .marker { position: absolute; top: 7px; min-width: 20px; height: 20px; padding: 0 3px; transform: translateX(-50%); border-radius: 10px;
     border: 2px solid #ffdc3c; box-sizing: border-box; font-size: 9px; display: flex; align-items: center;
     justify-content: center; color: #000; }
   .marker.labelled { background: #4caf50; border-color: #4caf50; }
@@ -97,6 +97,8 @@
   let loopFrom = null;  // set while a touch plays over and over: where each time round starts
   let touchAt = null;  // the touch's moment, played slowest each time round
   let team = [];  // the named players' ids, in button order
+  let shortNames = {};  // what each player's touch marker says
+  const SHARED_INITIALS_LETTERS = 3;
   const OTHER_TEAM = "other_team";  // stored as the toucher when someone on the other team touched it
 
   async function load() {
@@ -106,6 +108,7 @@
     // Always the same order, so each player keeps their number key from touch to touch.
     team = Object.keys(players).sort((first, second) => players[first].localeCompare(players[second]));
     players[OTHER_TEAM] = "Other team";
+    shortNames = shortNamesOf(players);
     const firstOpen = rallies.findIndex((rally) => !rally.checked);
     showRally(firstOpen >= 0 ? firstOpen : 0);
   }
@@ -163,7 +166,7 @@
       const marker = document.createElement("div");
       marker.className = "marker" + (item.player !== undefined ? " labelled" : "") + (index === focus ? " focus" : "");
       marker.style.left = `${((item.t - rally.start) / span) * 100}%`;
-      marker.textContent = item.player ? (players[item.player] || "?").slice(0, 2) : "";
+      marker.textContent = item.player ? (shortNames[item.player] || "?") : "";
       marker.addEventListener("click", (event) => { event.stopPropagation(); focusOn(index); });
       return marker;
     });
@@ -238,6 +241,19 @@
     video.pause();
     stopAt = null;
   });
+
+  function initials(name) {
+    // "Kevin Geng" → "KG": first names alone often start alike.
+    return name.split(/\s+/).filter(Boolean).map((word) => word[0].toUpperCase()).join("").slice(0, 3);
+  }
+
+  function shortNamesOf(names) {
+    // Initials, or where two people share them, the start of the first name ("Jen", "Jer").
+    const counts = {};
+    for (const name of Object.values(names)) counts[initials(name)] = (counts[initials(name)] || 0) + 1;
+    return Object.fromEntries(Object.entries(names).map(([id, name]) =>
+      [id, counts[initials(name)] > 1 ? name.slice(0, SHARED_INITIALS_LETTERS) : initials(name)]));
+  }
 
   function playOrPause() {
     // Space: pause; or, when paused, play on from where the playhead is (a spot picked on the timeline, or a

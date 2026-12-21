@@ -90,6 +90,7 @@
   const TOUCH_RATE = 0.15;  // and slower still this close to the touch itself
   const TOUCH_SECONDS = 0.25;
   const SLOW_RATE = 0.5;
+  const SERVE_AFTER_SECONDS = 3.5;
   const KEYED_PLAYERS = 9;  // players 1 to 9 have a number key
   const NUDGE_SECONDS = 0.05;
   const SAME_TOUCH_SECONDS = 0.35;  // a proposal this close to a named touch is that touch
@@ -248,7 +249,9 @@
     const rally = rallies[current];
     if (!item) { playPart(rally.start, rally.end, 1); return; }
     touchNamed = item.player !== undefined;
-    playPart(Math.max(rally.start, item.t - BEFORE_SECONDS), Math.min(rally.end, item.t + AFTER_SECONDS), touchNamed ? 1 : SLOW_RATE, item.t);
+    // The serve plays on longer: a server off the near edge is known by who walks back into view.
+    const after = focus === 0 ? SERVE_AFTER_SECONDS : AFTER_SECONDS;
+    playPart(Math.max(rally.start, item.t - BEFORE_SECONDS), Math.min(rally.end, item.t + after), touchNamed ? 1 : SLOW_RATE, item.t);
   }
 
   video.addEventListener("timeupdate", () => {

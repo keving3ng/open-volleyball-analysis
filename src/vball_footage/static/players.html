@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Players</title>
+<style>
+  body { font-family: system-ui, sans-serif; margin: 0; background: #15171a; color: #e8e8e8; }
+  header { display: flex; align-items: center; gap: 16px; padding: 12px 24px; border-bottom: 1px solid #23262a; }
+  header h1 { font-size: 18px; font-weight: 600; margin: 0; }
+  a { color: #8ab4f8; }
+  main { padding: 20px 24px 40px; max-width: 980px; }
+  table { border-collapse: collapse; width: 100%; margin-bottom: 24px; }
+  th { text-align: left; color: #9aa0a6; font-weight: 500; font-size: 13px; padding: 6px 12px 6px 0; border-bottom: 1px solid #3a3d42; }
+  td { padding: 7px 12px 7px 0; border-bottom: 1px solid #23262a; font-size: 14px; font-variant-numeric: tabular-nums; vertical-align: top; }
+  th.number, td.number { text-align: right; }
+  .note { color: #9aa0a6; font-size: 13px; line-height: 1.4; margin: 0 0 16px; }
+  .totals { display: flex; gap: 28px; margin: 6px 0 22px; }
+  .totals div { font-size: 13px; color: #9aa0a6; }
+  .totals b { display: block; font-size: 22px; color: #e8e8e8; font-weight: 600; }
+  .touchTimes a { margin-right: 8px; font-size: 13px; }
+  .empty { color: #9aa0a6; padding: 30px 0; }
+</style>
+</head>
+<body>
+<header>
+  <h1 id="heading">Players</h1>
+  <a href="/players" id="allPlayers" hidden>All players</a>
+  <a href="/">All videos</a>
+</header>
+<main id="main"></main>
+<script>
+  // /players lists everyone named in any video; /player?name=… is one person across their games.
+  function element(tag, props = {}, children = []) {
+    const node = Object.assign(document.createElement(tag), props);
+    node.append(...children);
+    return node;
+  }
+
+  function minutes(seconds) {
+    return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+  }
+
+  function cell(text, number = false) {
+    return element("td", { textContent: text, className: number ? "number" : "" });
+  }
+
+  function headerRow(labels, numberFrom) {
+    return element("tr", {}, labels.map((label, index) => element("th", { textContent: label, className: index >= numberFrom ? "number" : "" })));
+  }
+
+  function showEveryone(players) {
+    const rows = players.map((person) => element("tr", {}, [
+      element("td", {}, [element("a", { href: `/player?name=${encodeURIComponent(person.key)}`, textContent: person.name })]),
+      cell(person.games.length, true), cell(minutes(person.seconds), true), cell(person.rallies, true),
+      cell(person.touches, true), cell(person.serves, true),
+    ]));
+    return [
+      element("p", { className: "note", textContent: "Everyone named in any video, matched by name. Time and rallies come from the names; touches and serves from the Touches step." }),
+      element("table", {}, [headerRow(["Name", "Games", "Time on court", "Rallies", "Touches", "Serves"], 1), ...rows]),
+    ];
+  }
+
+  function touchLinks(game) {
+    return element("td", { className: "touchTimes" }, game.touches.map((time) =>
+      element("a", { href: `/edit?video=${encodeURIComponent(game.video_id)}&t=${time}`, textContent: minutes(Math.floor(time)) })));
+  }
+
+  function showPerson(person) {
+    document.getElementById("heading").textContent = person.name;
+    document.title = person.name;
+    const totals = element("div", { className: "totals" }, [
+      ["Games", person.games.length], ["Time on court", minutes(person.seconds)], ["Rallies", person.rallies],
+      ["Touches", person.touches], ["Serves", person.serves],
+    ].map(([label, value]) => element("div", {}, [element("b", { textContent: value }), label])));
+    const rows = person.games.map((game) => element("tr", {}, [
+      element("td", {}, [element("a", { href: `/edit?video=${encodeURIComponent(game.video_id)}`, textContent: game.title })]),
+      cell(minutes(game.seconds), true), cell(`${game.rallies} of ${game.of_rallies}`, true),
+      cell(game.touches.length, true), cell(game.serves, true), touchLinks(game),
+    ]));
+    return [
+      totals,
+      element("table", {}, [headerRow(["Game", "Time on court", "Rallies", "Touches", "Serves", "Touch moments"], 1), ...rows]),
+    ];
+  }
+
+  async function load() {
+    const main = document.getElementById("main");
+    const response = await fetch("/api/players").catch(() => null);
+    if (!response || !response.ok) {
+      main.replaceChildren(element("p", { className: "empty", textContent: "Couldn't load the players: is the app still running?" }));
+      return;
+    }
+    const { players } = await response.json();
+    const wanted = new URLSearchParams(window.location.search).get("name");
+    if (!wanted) {
+      main.replaceChildren(...(players.length ? showEveryone(players) : [element("p", { className: "empty", textContent: "Nobody is named yet." })]));
+      return;
+    }
+    document.getElementById("allPlayers").hidden = false;
+    const person = players.find((candidate) => candidate.key === wanted);
+    main.replaceChildren(...(person ? showPerson(person) : [element("p", { className: "empty", textContent: "Nobody by that name." })]));
+  }
+  load();
+</script>
+</body>
+</html>

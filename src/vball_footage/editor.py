@@ -42,6 +42,7 @@ from vball_footage.fill_names import names_to_fill
 from vball_footage.find_players_job import FindPlayersJob
 from vball_footage.guide import clips_to_check, finish_step, guide_state
 from vball_footage.people import Clip, card_json, cards_left, clips_from, person_picture
+from vball_footage.player_pages import LibraryVideo, players_across
 from vball_footage.player_stats import player_stats
 from vball_footage.player_suggest import Suggester, on_court_tracks, split_touched
 from vball_footage.rally_outcomes import (
@@ -203,6 +204,14 @@ class EditorSession:
     def collections(self) -> dict[str, object]:
         return self._library.collections() if self._library else {"collections": []}
 
+    def players(self) -> list[dict[str, object]]:
+        """Every named person across the library's videos (or the open video alone), with their games."""
+        if self._library is None:
+            return players_across([LibraryVideo("", "This video", self._files.spans_json.parent)]) if self._files else []
+        videos = [LibraryVideo(str(video["id"]), str(video["name"]), self._library.files_for(index).spans_json.parent)
+                  for index, video in enumerate(self._library.listing())]
+        return players_across(videos)
+
     def add(self, source: str) -> str | None:
         """Start cutting a new video. None without a library; ValueError for a bad source."""
         return self._library.add(source) if self._library else None
@@ -275,6 +284,10 @@ def make_handler(session: EditorSession, port: int) -> type[BaseHTTPRequestHandl
                 self._send_thumbnail(self.path.removeprefix("/api/thumb/").split("?")[0])
             elif route.path == "/collections" and session.has_library:
                 self._send_bytes((STATIC_DIR / "collections.html").read_bytes(), "text/html; charset=utf-8")
+            elif route.path in ("/players", "/player"):
+                self._send_bytes((STATIC_DIR / "players.html").read_bytes(), "text/html; charset=utf-8")
+            elif self.path == "/api/players":
+                self._send_bytes(json.dumps({"players": session.players()}).encode(), "application/json")
             elif self.path == "/api/collections":
                 self._send_bytes(json.dumps(session.collections()).encode(), "application/json")
             elif self.path == "/api/library":

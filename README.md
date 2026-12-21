@@ -219,6 +219,10 @@ found again before any is downloaded. They live in `collections.json` in the lib
 `{"collections": [{"name": "...", "date": "YYYY-MM-DD", "videos": [{"label": "Game 1, set 1", "url": "https://youtu.be/..."}]}]}`.
 A video already in the library links straight to it.
 
+**Players** (also linked from the video list, and from each name on the stats page) gathers everyone named in any
+video, matched by name with case and spacing ignored: games, time on court, rallies, touches and serves, and each
+person's page links every touch moment back to the editor.
+
 Outputs go in `work/review/`: `spans.csv` and `spans.json` (rallies), `kept_spans.mp4` (rallies only),
 `ball_track.csv` (per-frame ball position), `court_guess.json` (first court guess), `timings.json`, and with `--track`, `tracks.json` and `person_detections.npz`. Footage and outputs in `work/` are git-ignored.
 

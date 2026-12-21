@@ -62,7 +62,11 @@
     const cards = players.map((player) => {
       const card = document.createElement("div");
       card.className = "card";
-      const title = Object.assign(document.createElement("h2"), { textContent: player.name });
+      const title = document.createElement("h2");
+      // The name opens the person's page across every video they're named in.
+      const nameKey = player.name.split(/\s+/).filter(Boolean).join(" ").toLowerCase();
+      title.append(Object.assign(document.createElement("a"), { href: `/player?name=${encodeURIComponent(nameKey)}`,
+                                                                textContent: player.name, style: "color: inherit" }));
       const line = Object.assign(document.createElement("p"),
         { textContent: `${clock(player.seconds)} seen in rallies · ${player.rallies} rallies` });
       card.append(title, line, courtPicture(player.places));

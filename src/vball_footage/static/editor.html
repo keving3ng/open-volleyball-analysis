@@ -2444,12 +2444,35 @@
 
   let lastReviewX = null;  // the tile last taken out with ×, for Shift+× runs
 
+  const EDGE_PX = 4;  // a box this close to the frame's edge shows only part of the person
+
+  let frameEdges = null;  // [right, bottom] of the frame, from the boxes: the detector clips them to it
+
+  function cutOff(sample) {
+    // The person runs off the side or bottom of the frame, so the picture shows only part of them.
+    if (!frameEdges) {
+      frameEdges = [0, 0];
+      for (const track of shownTracks) {
+        for (const each of track.samples) frameEdges = [Math.max(frameEdges[0], each.box[2]), Math.max(frameEdges[1], each.box[3])];
+      }
+    }
+    const [left, , right, bottom] = sample.box;
+    return left <= EDGE_PX || right >= frameEdges[0] - EDGE_PX || bottom >= frameEdges[1] - EDGE_PX;
+  }
+
   function reviewMoment(track) {
-    // The middle-most moment whose box wasn't marked bad, so a stretch comes back with a usable picture.
-    const middle = Math.floor(track.samples.length / 2);
-    const usable = track.samples.map((sample, index) => [sample, index]).filter(([sample]) => !isBadBox(track.id, sample.t))
-      .sort((first, second) => Math.abs(first[1] - middle) - Math.abs(second[1] - middle));
-    return (usable[0] || [track.samples[middle]])[0].t;
+    // The moment showing the person best: whole in the frame and as tall as they get, and never a box marked bad.
+    const usable = track.samples.filter((sample) => !isBadBox(track.id, sample.t));
+    if (!usable.length) return track.samples[Math.floor(track.samples.length / 2)].t;
+    const height = (sample) => sample.box[3] - sample.box[1];
+    const whole = usable.filter((sample) => !cutOff(sample));
+    return (whole.length ? whole : usable).reduce((best, sample) => (height(sample) > height(best) ? sample : best)).t;
+  }
+
+  function prefetchStripIfCut(track, time) {
+    // Only part of the person shows in the best moment: load the six-moment view now, so ⤢ opens at once.
+    const sample = track.samples.find((each) => each.t === time);
+    if (sample && cutOff(sample)) new Image().src = stripUrl(track);
   }
 
   function reviewTile(track, index) {
@@ -2458,6 +2481,7 @@
     tile.dataset.track = track.id;
     const time = reviewMoment(track);
     tile.dataset.time = time;
+    prefetchStripIfCut(track, time);
     tile.append(Object.assign(document.createElement("img"), { src: reviewTileUrl(track, time), alt: "" }));
     const notThem = Object.assign(document.createElement("button"),
       { className: "reviewNot", textContent: "×", title: "Not them (Shift+× takes out every one from the last ×)" });

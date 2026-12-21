@@ -60,6 +60,15 @@ uv run open-volleyball path/to/match.mp4 --edit-only
 uv run open-volleyball path/to/match.mp4
 ```
 
+### Step by step
+
+The bar at the top of the editor walks through a video in the order that gives the best results: fit the court,
+check clips, find players, name everyone, check guesses, who won each rally, touches, then stats and export. It says
+what to do in the current step and how much is left, and its button goes to the next one. You can call a step done
+early, or go to any step by clicking it. For just the cut video, check the clips and export. The video list shows how
+far along each video is. **Find players** runs in the background; on the command line it is
+`uv run --extra tracking open-volleyball --track-only --work-dir work/my-game`. Everything else is under **More tools**.
+
 ### Fixing clips by hand
 
 Open the editor again (`--edit-only`). Start with **Next to check** (`U`), which steps through the clips

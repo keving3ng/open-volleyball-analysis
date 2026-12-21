@@ -14,7 +14,6 @@ import numpy as np
 
 from vball_footage.ball import (
     BallSample,
-    fast_ball_seconds,
     last_fast_ball_times,
     read_ball_track,
 )
@@ -39,6 +38,8 @@ from vball_footage.export import (
     plan_segments,
     render_export,
 )
+from vball_footage.find_players_job import FindPlayersJob
+from vball_footage.guide import clips_to_check, finish_step, guide_state
 from vball_footage.people import card_json, clips_from, people_cards, person_picture
 from vball_footage.player_stats import player_stats
 from vball_footage.player_suggest import Suggester, on_court_tracks, split_touched
@@ -105,7 +106,6 @@ FLOOR_TOP = 0.3  # of frame height: the floor is below this in every gym seen so
 MAX_BODY_BYTES = 1024 * 1024
 # A clip with less fast, high ball than this is shown as "check": in tests on 7 gyms it caught every
 # false clip, and also flagged real failed serves, so it marks clips for review and never removes them.
-CHECK_FAST_BALL_SECONDS = 1.0
 BALL_LANDS_SECONDS = 1.5  # from the last fast ball to the ball being down
 
 
@@ -146,6 +146,7 @@ class EditorSession:
         self._library = library
         self._files = files
         self._render_job = RenderJob()
+        self.find_players_job = FindPlayersJob()
         self._current_index: int | None = None
         # Reopen the video that was open when the server last stopped, so an editor page left open keeps
         # working across a restart instead of every request failing with "No video open".
@@ -176,8 +177,22 @@ class EditorSession:
     def library_state(self) -> dict[str, object]:
         if self._library is None:
             return {"library": False, "current": None, "videos": [], "processing": []}
-        return {"library": True, "current": self._current_index, "videos": self._library.listing(),
+        return {"library": True, "current": self._current_index, "videos": self._videos_with_steps(),
                 "processing": self._library.jobs()}
+
+    def _videos_with_steps(self) -> list[dict[str, object]]:
+        """The library's videos, each with how far through the guide it is."""
+        videos = []
+        for index, video in enumerate(self._library.listing()):
+            files = self._library.files_for(index)
+            videos.append(video | {"steps": guide_state(files.spans_json.parent, files.ball_track)})
+        return videos
+
+    def guide(self, files: EditorFiles) -> dict[str, object]:
+        """The open video's steps, for the bar at the top of every page."""
+        review = files.spans_json.parent
+        return {"video": self.current_video_id(), "steps": guide_state(review, files.ball_track),
+                "find_players": asdict(self.find_players_job.status(review.parent))}
 
     def thumbnail(self, index: int) -> Path | None:
         return self._library.thumbnail(index) if self._library else None
@@ -246,6 +261,8 @@ def make_handler(session: EditorSession, port: int) -> type[BaseHTTPRequestHandl
             elif route.path in ("/outcomes", "/touches", "/stats", "/people"):
                 page = STATIC_DIR / f"{route.path.removeprefix('/')}.html"
                 self._send_bytes(page.read_bytes(), "text/html; charset=utf-8")
+            elif route.path == "/guide.js":
+                self._send_bytes((STATIC_DIR / "guide.js").read_bytes(), "text/javascript; charset=utf-8")
             elif route.path in ("/", "/edit"):  # the editor keeps its view in the query string
                 self._send_bytes((STATIC_DIR / "editor.html").read_bytes(), "text/html; charset=utf-8")
             elif self.path.startswith("/api/thumb/"):
@@ -264,6 +281,8 @@ def make_handler(session: EditorSession, port: int) -> type[BaseHTTPRequestHandl
         def _get_video_route(self, files: EditorFiles) -> None:
             if self.path == "/api/spans":
                 self._send_bytes(_read_state(files).encode(), "application/json")
+            elif self.path == "/api/guide":
+                self._send_bytes(json.dumps(session.guide(files)).encode(), "application/json")
             elif self.path == "/api/tracks":
                 self._send_file_json(files.spans_json.parent / TRACKS_FILE_NAME)
             elif self.path == "/api/known_names":
@@ -362,6 +381,12 @@ def make_handler(session: EditorSession, port: int) -> type[BaseHTTPRequestHandl
                 self._add_video()
                 return
             files = session.files
+            if self.path == "/api/find_players" and files is not None:
+                self._find_players(files)
+                return
+            if self.path == "/api/guide/finish" and files is not None:
+                self._finish_step(files)
+                return
             if self.path != "/api/render" or files is None:
                 self.send_error(404)
                 return
@@ -374,6 +399,23 @@ def make_handler(session: EditorSession, port: int) -> type[BaseHTTPRequestHandl
                 self.send_error(409, "No clips to export")
                 return
             self._send_bytes(json.dumps({"started": started}).encode(), "application/json")
+
+        def _find_players(self, files: EditorFiles) -> None:
+            if not self._is_json():
+                self.send_error(415)
+                return
+            if not session.find_players_job.start(files.spans_json.parent.parent):
+                self.send_error(409, "Already finding players")
+                return
+            self._send_bytes(b'{"started": true}', "application/json")
+
+        def _finish_step(self, files: EditorFiles) -> None:
+            body = self._read_json() if self._is_json() else None
+            name = body.get("step") if isinstance(body, dict) else None
+            if not isinstance(name, str) or not finish_step(files.spans_json.parent, name):
+                self.send_error(400, "No such step")
+                return
+            self._send_bytes(b'{"saved": true}', "application/json")
 
         def _read_json(self) -> object:
             length = int(self.headers.get("Content-Length", "0"))
@@ -895,18 +937,6 @@ def play_windows(ball_track: Path | None, spans: list[dict[str, float]]) -> list
     ends = last_fast_ball_times(read_ball_track(ball_track), as_spans)
     return [{"start": span.start, "end": span.end if end is None else min(span.end, round(end + BALL_LANDS_SECONDS, 2))}
             for span, end in zip(as_spans, ends, strict=True)]
-
-
-def clips_to_check(ball_track: Path | None, spans: list[dict[str, float]],
-                   reviewed: list[dict[str, float]]) -> list[dict[str, float]]:
-    """Saved clips with little fast ball that nobody has reviewed yet; empty when there is no ball track."""
-    if ball_track is None or not ball_track.exists():
-        return []
-    done = {(float(span["start"]), float(span["end"])) for span in reviewed}
-    unreviewed = [span for span in spans if (float(span["start"]), float(span["end"])) not in done]
-    as_spans = [Span(float(span["start"]), float(span["end"])) for span in unreviewed]
-    seconds = fast_ball_seconds(read_ball_track(ball_track), as_spans)
-    return [span for span, fast in zip(unreviewed, seconds, strict=True) if fast < CHECK_FAST_BALL_SECONDS]
 
 
 def serve(session: EditorSession, port: int) -> None:

@@ -1,0 +1,148 @@
+"""The order to work through a video in, and how far along it is, worked out from its saved files.
+
+Court first, so people off it never need a name; clips next, since everything after works rally by rally; then
+finding, naming and checking players; then what happened in each rally, which needs the names. A person can call a
+step finished early ("that's enough"), which is kept in guide.json.
+"""
+
+import json
+import zipfile
+from dataclasses import asdict, dataclass
+from pathlib import Path
+
+from vball_footage.ball import fast_ball_seconds, read_ball_track
+from vball_footage.court import COURT_FILE_NAME, read_court_maps
+from vball_footage.dead_time import Span
+from vball_footage.player_suggest import on_court_tracks
+from vball_footage.rally_outcomes import OUTCOMES_FILE_NAME, label_for, read_outcomes
+from vball_footage.roster import (
+    ROSTER_FILE_NAME,
+    TRACKS_FILE_NAME,
+    Roster,
+    player_for,
+    read_roster,
+    stretches_of,
+)
+from vball_footage.touches import SAME_CLIP_SECONDS, TOUCHES_FILE_NAME, read_touches
+from vball_footage.tracking import DETECTIONS_FILE_NAME
+
+GUIDE_FILE_NAME = "guide.json"
+CHECK_FAST_BALL_SECONDS = 1.5
+MOST_NAMED = 0.8  # of the time on court: enough to go from naming people to checking the leftovers
+NEARLY_ALL_NAMED = 0.95
+STEP_TITLES = {"court": "Fit the court", "clips": "Check clips", "find": "Find players", "names": "Name everyone",
+               "guesses": "Check guesses", "outcomes": "Who won", "touches": "Touches", "stats": "Stats and export"}
+LOOKS_ENTRY = "looks.npy"  # in person_detections.npz only when it was made by the current player finder
+
+
+@dataclass(frozen=True)
+class Progress:
+    """What a video's saved files say has been done."""
+
+    court_saved: bool
+    clips: int
+    clips_to_check: int
+    players_found: bool
+    share_named: float  # of the time on court, named or set aside
+    outcomes: int
+    touches: int
+
+
+@dataclass(frozen=True)
+class Step:
+    name: str
+    title: str
+    done: bool
+    progress: str
+
+
+def clips_to_check(ball_track: Path | None, spans: list[dict[str, float]],
+                   reviewed: list[dict[str, float]]) -> list[dict[str, float]]:
+    """Saved clips with little fast ball that nobody has reviewed yet; empty when there is no ball track."""
+    if ball_track is None or not ball_track.exists():
+        return []
+    done = {(float(span["start"]), float(span["end"])) for span in reviewed}
+    unreviewed = [span for span in spans if (float(span["start"]), float(span["end"])) not in done]
+    as_spans = [Span(float(span["start"]), float(span["end"])) for span in unreviewed]
+    seconds = fast_ball_seconds(read_ball_track(ball_track), as_spans)
+    return [span for span, fast in zip(unreviewed, seconds, strict=True) if fast < CHECK_FAST_BALL_SECONDS]
+
+
+def _has_looks(detections: Path) -> bool:
+    if not detections.exists():
+        return False
+    with zipfile.ZipFile(detections) as saved:
+        return LOOKS_ENTRY in saved.namelist()
+
+
+def _share_named(tracks: list[dict], roster: Roster, court_json: Path) -> float:
+    stretches = stretches_of(tracks, roster)
+    maps = read_court_maps(court_json)
+    on_court = on_court_tracks(stretches, maps) if maps else {int(stretch["id"]) for stretch in stretches}
+    aside = {*roster.skipped, *roster.mixed, *roster.not_person, *roster.not_player, *roster.other_team}
+    total = settled = 0
+    for stretch in stretches:
+        if int(stretch["id"]) not in on_court:
+            continue
+        seen = len(stretch["samples"])
+        total += seen
+        if int(stretch["id"]) in aside or player_for(stretch, roster) is not None:
+            settled += seen
+    return settled / total if total else 0.0
+
+
+def read_progress(review: Path, ball_track: Path | None) -> Progress:
+    spans_json, tracks_json = review / "spans.json", review / TRACKS_FILE_NAME
+    saved = json.loads(spans_json.read_text()) if spans_json.exists() else {}
+    spans = saved.get("spans", [])
+    found = tracks_json.exists() and _has_looks(review / DETECTIONS_FILE_NAME)
+    share = 0.0
+    if tracks_json.exists():
+        tracks = json.loads(tracks_json.read_text())["tracks"]
+        share = _share_named(tracks, read_roster(review / ROSTER_FILE_NAME), review / COURT_FILE_NAME)
+    outcomes = read_outcomes(review / OUTCOMES_FILE_NAME)
+    checked = read_touches(review / TOUCHES_FILE_NAME).checked
+    return Progress(
+        court_saved=(review / COURT_FILE_NAME).exists(),
+        clips=len(spans),
+        clips_to_check=len(clips_to_check(ball_track, spans, saved.get("reviewed", []))),
+        players_found=found,
+        share_named=share,
+        outcomes=sum(label_for((float(span["start"]), float(span["end"])), outcomes) is not None for span in spans),
+        touches=sum(any(abs(float(span["start"]) - start) <= SAME_CLIP_SECONDS for start, _ in checked) for span in spans),
+    )
+
+
+def steps_for(progress: Progress, finished: set[str]) -> list[Step]:
+    """Every step in order. One counts as done when its files say so, or when a person called it finished."""
+    named = f"{round(progress.share_named * 100)}% of time on court named"
+    left = progress.clips_to_check
+    measured = {
+        "court": (progress.court_saved, "saved" if progress.court_saved else "not saved yet"),
+        "clips": (progress.clips > 0 and left == 0, f"{left} left to check" if left else "all checked"),
+        "find": (progress.players_found, "found" if progress.players_found else "not found yet"),
+        "names": (progress.players_found and progress.share_named >= MOST_NAMED, named),
+        "guesses": (progress.players_found and progress.share_named >= NEARLY_ALL_NAMED, named),
+        "outcomes": (0 < progress.clips <= progress.outcomes, f"{progress.outcomes} of {progress.clips} rallies"),
+        "touches": (0 < progress.clips <= progress.touches, f"{progress.touches} of {progress.clips} rallies"),
+        "stats": (False, ""),
+    }
+    return [Step(name, title, measured[name][0] or name in finished, measured[name][1]) for name, title in STEP_TITLES.items()]
+
+
+def read_finished(review: Path) -> set[str]:
+    path = review / GUIDE_FILE_NAME
+    return set(json.loads(path.read_text())["finished"]) if path.exists() else set()
+
+
+def finish_step(review: Path, name: str) -> bool:
+    """Remember that a person called this step finished. False for a step that doesn't exist."""
+    if name not in STEP_TITLES:
+        return False
+    finished = sorted(read_finished(review) | {name})
+    (review / GUIDE_FILE_NAME).write_text(json.dumps({"finished": finished}) + "\n")
+    return True
+
+
+def guide_state(review: Path, ball_track: Path | None) -> list[dict[str, object]]:
+    return [asdict(step) for step in steps_for(read_progress(review, ball_track), read_finished(review))]

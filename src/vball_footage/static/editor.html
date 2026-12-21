@@ -12,7 +12,7 @@
   .player.courtMode { background: #0b0c0e; overflow: hidden; cursor: default; }
   /* Court fitting is a full-window space: the picture fills the window, its controls sit along the bottom. */
   body.courtOpen { overflow: hidden; }
-  body.courtOpen .player.courtMode { position: fixed; left: 0; right: 0; top: 0; bottom: var(--courtBarHeight, 120px); z-index: 50; }
+  body.courtOpen .player.courtMode { position: fixed; left: 0; right: 0; top: var(--guideHeight, 0px); bottom: var(--courtBarHeight, 120px); z-index: 50; }
   body.courtOpen .courtBar { position: fixed; left: 0; right: 0; bottom: 0; margin: 0; border-radius: 0; z-index: 51; border-top: 1px solid #3a3e45; }
   .player.courtMode video { position: absolute; max-height: none; }
   .playersLayer { position: absolute; overflow: visible; pointer-events: none; }
@@ -105,6 +105,8 @@
   #videoName { color: #9aa0a6; font-weight: 400; font-size: 0.7em; }
   .handle { position: absolute; top: -6px; bottom: -6px; width: 12px; margin-left: -6px; background: #fff; border-radius: 3px; cursor: ew-resize; }
   .playhead { position: absolute; top: -8px; bottom: -8px; width: 2px; background: #ffcc00; pointer-events: none; }
+  .moreTools summary { cursor: pointer; color: #9aa0a6; padding: 6px 4px; }
+  .moreTools[open] { flex-basis: 100%; }
   .row { display: flex; gap: 12px; align-items: center; margin: 8px 0; flex-wrap: wrap; }
   button { background: #2b2e33; color: #e8e8e8; border: 1px solid #555; padding: 6px 12px; border-radius: 4px; cursor: pointer; }
   button:hover { background: #3a3e45; }
@@ -264,16 +266,18 @@
   </div>
   <div class="rosterRow">
     <button id="nameEveryone" title="One card per person for the whole video: type a name once and all their clips get it">Name everyone</button>
-    <button id="findNewFaces" title="Find everyone first: the person least like anyone named so far, each time you name one">Find new players</button>
     <button id="nextUnnamed" title="Go to the longest stretch left to name anywhere in the video">Start naming</button>
     <button id="acceptRally" title="One player at a time: everyone the guesses put on them across the whole video, to confirm at once">Check guesses by player</button>
     <label><input type="checkbox" id="autoNext" checked> Jump to the next unnamed after naming</label>
+    <button id="undoNames" title="Nothing to undo" disabled>Undo</button>
+    <details class="moreTools"><summary>More tools</summary><span class="group">
+    <button id="findNewFaces" title="Find everyone first: the person least like anyone named so far, each time you name one">Find new players</button>
     <button id="drawMissed" title="Someone with no box: drag a box around them on the paused video and name them (Shift+click a drawn box removes it)">Draw a missed person</button>
     <button id="splitTrack" title="This box changed to someone else: from the playhead on, treat it as a new stretch">Split box here</button>
     <button id="unnameBox" title="Remove the name from the selected box only">Unname</button>
-    <button id="undoNames" title="Nothing to undo" disabled>Undo</button>
     <button id="groupUnknown" title="Everyone named in this video side by side: drag one onto another if they're the same person, rename them, or give a letter a nickname">Edit player list</button>
     <button id="clearNames" title="Remove every name, skip and split in this video and start again (Undo brings them back)">Clear all names</button>
+    </span></details>
   </div>
 </div>
 <div class="courtBar" id="courtBar" hidden>
@@ -311,12 +315,14 @@
   <button id="forward5" title="Forward 5 s">5 s &#9654;&#9654;</button>
   </span>
   <span class="group">
-  <button id="openTrim">Trim match start/end</button>
+  <details class="moreTools"><summary>More tools</summary><span class="group">
   <button id="courtToggle" title="Show the court and fit it to the video">Court</button>
+  <button id="playersToggle" title="Show player boxes and name players">Players</button>
   <button id="rallyOutcomes" title="Who won each rally and how, one rally at a time">Rally outcomes</button>
   <button id="touchLabels" title="Who touched the ball and when, one rally at a time">Touches</button>
   <button id="playerStats" title="Each named player's time on court and where they stood">Player stats</button>
-  <button id="playersToggle" title="Show player boxes and name players">Players</button>
+  <button id="openTrim">Trim match start/end</button>
+  </span></details>
   <button id="fullView">Full timeline</button>
   <label id="ffwdLabel" title="While playing, speed through time outside clips">
     <input type="checkbox" id="ffwdToggle"> Fast-forward between clips
@@ -856,7 +862,7 @@
   });
 
   function clock(seconds) {
-    const whole = Math.max(0, seconds);
+    const whole = Math.round(Math.max(0, seconds) * 10) / 10;  // to the tenth first, or 7:59.98 shows as 7:60.0
     const minutes = Math.floor(whole / 60);
     const rest = (whole % 60).toFixed(1).padStart(4, "0");
     return `${minutes}:${rest}`;
@@ -1848,6 +1854,12 @@
     showCourtNote();
   }
 
+  // The guide's Next button saves the court first, so dragged points are never lost by moving on.
+  window.saveCourtForGuide = async () => {
+    if (courtShown && courtMap) await saveCourt();
+    return courtSaved;
+  };
+
   async function toggleCourt() {
     courtShown = !courtShown;
     courtLayer.toggleAttribute("hidden", !courtShown);  // SVG elements have no .hidden property
@@ -2598,7 +2610,7 @@
     const done = inScope.filter(isDone).reduce((sum, track) => sum + track.samples.length, 0);
     const left = namingQueue().length;
     const share = total ? Math.round((100 * done) / total) : 0;
-    note.textContent = `${share}% of time on court named. ${left === 0 ? "Everyone left is under 2 seconds" : `${left} people left to name`}.`;
+    note.textContent = `${share}% of time on court named. ${left === 0 ? "Every clip left is under 2 seconds" : `${left} clips without a name`}.`;
   }
 
   // Undo for names: each save first records the roster as it was at the previous save.
@@ -3890,5 +3902,6 @@
   load();
 </script>
 <div id="snackbar" popover="manual"></div>
+<script src="/guide.js"></script>
 </body>
 </html>

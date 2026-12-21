@@ -5,7 +5,7 @@
 <title>Who's playing</title>
 <style>
   body { margin: 0; background: #15171a; color: #e8e8e8; font: 14px system-ui, sans-serif; }
-  header { display: flex; gap: 16px; align-items: baseline; padding: 10px 16px; position: sticky; top: 0; background: #15171a; z-index: 1; }
+  header { display: flex; gap: 16px; align-items: baseline; padding: 10px 16px; position: sticky; top: var(--guideHeight, 0px); background: #15171a; z-index: 1; }
   header h1 { font-size: 16px; margin: 0; }
   header a { color: #8ab4f8; }
   .note { color: #aaa; }
@@ -31,11 +31,8 @@
 <header>
   <h1>Who's playing</h1>
   <span class="note" id="progress">Finding everyone…</span>
-  <a href="/?mode=players">Back to the editor</a>
+  <a href="/?mode=players" data-editor-link="mode=players">Back to the editor</a>
 </header>
-<p class="note" id="hint">One card per person, most seen first. Type a name and press <kbd>Enter</kbd> to name all of their
-  clips and go to the next. The same person on two cards: give both the same name. Someone else in
-  a picture: click it, then Split. Skip anyone you don't care about.</p>
 <datalist id="names"></datalist>
 <div class="cards" id="cards"></div>
 <script>
@@ -180,5 +177,6 @@
 
   load();
 </script>
+<script src="/guide.js"></script>
 </body>
 </html>

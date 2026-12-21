@@ -1,0 +1,44 @@
+import json
+from dataclasses import replace
+from pathlib import Path
+
+import pytest
+
+from vball_footage.guide import Progress, finish_step, guide_state, steps_for
+
+FRESH = Progress(court_saved=False, clips=20, clips_to_check=4, players_found=False, share_named=0.0, outcomes=0, touches=0)
+
+
+def _first_left(progress: Progress, finished: set[str] | None = None) -> str:
+    return next(step.name for step in steps_for(progress, finished or set()) if not step.done)
+
+
+@pytest.mark.parametrize(("done_so_far", "next_step"), [
+    ({}, "court"),
+    ({"court_saved": True}, "clips"),
+    ({"clips_to_check": 0}, "find"),
+    ({"players_found": True}, "names"),
+    ({"share_named": 0.85}, "guesses"),
+    ({"share_named": 0.97}, "outcomes"),
+    ({"outcomes": 20}, "touches"),
+    ({"touches": 20}, "stats"),
+])
+def test_each_step_leads_to_the_next(done_so_far: dict[str, object], next_step: str) -> None:
+    order = [{"court_saved": True}, {"clips_to_check": 0}, {"players_found": True}, {"share_named": 0.85},
+             {"share_named": 0.97}, {"outcomes": 20}, {"touches": 20}]
+    progress = FRESH
+    for change in order[:order.index(done_so_far) + 1] if done_so_far else []:
+        progress = replace(progress, **change)
+    assert _first_left(progress) == next_step
+
+
+def test_names_from_an_older_player_search_do_not_count_until_players_are_found_again() -> None:
+    progress = replace(FRESH, court_saved=True, clips_to_check=0, share_named=0.97)
+    assert _first_left(progress) == "find"
+
+
+def test_a_step_called_finished_stays_finished(tmp_path: Path) -> None:
+    (tmp_path / "spans.json").write_text(json.dumps({"spans": [{"start": 0.0, "end": 5.0}]}))
+    assert finish_step(tmp_path, "court")
+    assert not finish_step(tmp_path, "nonsense")
+    assert [step["name"] for step in guide_state(tmp_path, None) if step["done"]] == ["court", "clips"]

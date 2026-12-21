@@ -80,6 +80,14 @@
     return node;
   }
 
+  function stepsText(steps) {
+    // The last step (stats and export) is never "done", so it isn't counted.
+    const counted = steps.slice(0, -1);
+    const next = counted.find((step) => !step.done);
+    const done = counted.filter((step) => step.done).length;
+    return next ? `${done} of ${counted.length} steps done \u00b7 Next: ${next.title}` : "All steps done";
+  }
+
   function videoCard(video, index, isOpen) {
     const card = element("div", "card");
     card.tabIndex = 0;
@@ -92,7 +100,8 @@
     if (isOpen) thumb.append(element("span", "open", "open"));
     const share = video.duration_seconds > 0 ? Math.round((video.kept_seconds / video.duration_seconds) * 100) : 0;
     card.append(thumb, element("div", "title", video.name),
-      element("div", "meta", `${video.clips} ${video.clips === 1 ? "clip" : "clips"} \u00b7 ${clockText(video.kept_seconds)} kept (${share}%)`));
+      element("div", "meta", `${video.clips} ${video.clips === 1 ? "clip" : "clips"} \u00b7 ${clockText(video.kept_seconds)} kept (${share}%)`),
+      element("div", "meta", stepsText(video.steps)));
     card.addEventListener("click", () => openVideo(video));
     card.addEventListener("keydown", (event) => { if (event.key === "Enter") openVideo(video); });
     return card;

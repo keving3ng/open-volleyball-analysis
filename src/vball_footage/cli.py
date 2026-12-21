@@ -75,6 +75,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--edit", action="store_true", help="after processing, open the trim editor")
     parser.add_argument("--render-only", action="store_true",
                         help="rebuild kept_spans.mp4 from the clips saved in spans.json (after editing clips)")
+    parser.add_argument("--track-only", action="store_true",
+                        help="find and follow players in the clips saved in spans.json, without cutting again")
     parser.add_argument("--track", action="store_true",
                         help="after processing, detect and track people on the play spans")
     parser.add_argument("--port", type=int, default=DEFAULT_PORT, help="port for the trim editor")
@@ -221,6 +223,11 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if args.library:
         serve(EditorSession(None, FolderLibrary(args.library.expanduser().resolve())), args.port)
+        return 0
+    if args.track_only:
+        video = _review_dir(args.work_dir) / PROXY_FILE_NAME
+        _run_tracking(video, args.work_dir)
+        _embed_players(video, args.work_dir)
         return 0
     if args.source is None:
         parser.error("a source video is required unless --library is given")

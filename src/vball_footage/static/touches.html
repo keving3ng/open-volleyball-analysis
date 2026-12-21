@@ -96,6 +96,7 @@
   let stopAt = null;
   let loopFrom = null;  // set while a touch plays over and over: where each time round starts
   let touchAt = null;  // the touch's moment, played slowest each time round
+  let touchNamed = false;  // a named touch loops at normal speed: there's nothing left to make out
   let team = [];  // the named players' ids, in button order
   let shortNames = {};  // what each player's touch marker says
   const SHARED_INITIALS_LETTERS = 3;
@@ -222,7 +223,8 @@
     const item = items[focus];
     const rally = rallies[current];
     if (!item) { playPart(rally.start, rally.end, 1); return; }
-    playPart(Math.max(rally.start, item.t - BEFORE_SECONDS), Math.min(rally.end, item.t + AFTER_SECONDS), SLOW_RATE, item.t);
+    touchNamed = item.player !== undefined;
+    playPart(Math.max(rally.start, item.t - BEFORE_SECONDS), Math.min(rally.end, item.t + AFTER_SECONDS), touchNamed ? 1 : SLOW_RATE, item.t);
   }
 
   video.addEventListener("timeupdate", () => {
@@ -230,7 +232,7 @@
     if (rally) document.getElementById("playhead").style.left = `${((video.currentTime - rally.start) / (rally.end - rally.start)) * 100}%`;
     if (touchAt !== null) {
       const nearTouch = Math.abs(video.currentTime - touchAt) <= TOUCH_SECONDS;
-      video.playbackRate = nearTouch ? TOUCH_RATE : SLOW_RATE;
+      if (!touchNamed) video.playbackRate = nearTouch ? TOUCH_RATE : SLOW_RATE;
       showBallMark(nearTouch);
     }
     if (stopAt === null || video.currentTime < stopAt) return;

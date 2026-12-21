@@ -132,7 +132,7 @@ def steps_for(progress: Progress, finished: set[str]) -> list[Step]:
     measured = {
         "court": (progress.court_saved, "saved" if progress.court_saved else "not saved yet"),
         # Videos checked before this step existed count as trimmed: their clips are already settled.
-        "trim": (progress.trimmed or (progress.clips > 0 and left == 0), "trimmed" if progress.trimmed else "whole video"),
+        "trim": (progress.trimmed or "clips" in finished or (progress.clips > 0 and left == 0), "trimmed" if progress.trimmed else "whole video"),
         "clips": (progress.clips > 0 and left == 0, f"{left} left to check" if left else "all checked"),
         "find": (progress.players_found, "found" if progress.players_found else "not found yet"),
         "names": (progress.players_found and progress.share_named >= MOST_NAMED, named),

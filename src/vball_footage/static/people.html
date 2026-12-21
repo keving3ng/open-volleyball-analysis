@@ -78,6 +78,9 @@
     document.getElementById("fill").hidden = !canFill && namedPeople() < 2;
   }
 
+  let loaded = false;
+  window.nobodyLeftToName = () => loaded && cards.every((card) => card.answer);  // lets the step be called finished
+
   function namedPeople() {
     return new Set(cards.filter((card) => card.answer && card.answer.name).map((card) => card.answer.name.toLowerCase())).size;
   }
@@ -126,6 +129,7 @@
     card.answer = answer.name || answer.aside ? answer : null;
     drawAnswer(card);
     showProgress();
+    window.refreshGuide();
     return true;
   }
 
@@ -212,6 +216,7 @@
     canFill = state.named >= 2;
     cards = state.cards.map(makeCard);
     document.getElementById("cards").replaceChildren(...cards.map((card) => card.element));
+    loaded = true;
     showProgress();
     if (cards.length) cards[0].element.querySelector("input").focus();
     else document.getElementById("progress").textContent = "Everyone found is named.";
@@ -219,7 +224,7 @@
 
   document.getElementById("fill").addEventListener("click", fillIn);
   document.getElementById("undoFill").addEventListener("click", undoFill);
-  load();
+  load().then(() => window.refreshGuide());
 </script>
 <script src="/guide.js"></script>
 </body>

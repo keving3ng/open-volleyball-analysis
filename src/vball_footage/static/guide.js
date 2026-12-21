@@ -2,6 +2,7 @@
 // Which steps are done comes from the server (guide.py); which one you are on is `step` in the address.
 (() => {
   const REFRESH_MS = 5000;
+  const NAMED_ENOUGH = "80%";  // MOST_NAMED in guide.py
   const PAGES = { "/people": "names", "/outcomes": "outcomes", "/touches": "touches", "/stats": "stats" };
   const PLACES = {
     court: (editor) => `${editor}mode=court&step=court`,
@@ -38,6 +39,7 @@
     .guide button { background: none; color: #9aa0a6; border: 1px solid transparent; border-radius: 6px; padding: 4px 9px;
       font: inherit; cursor: pointer; }
     .guide button:hover { border-color: #8ab4f8; }
+    .guide button:disabled { opacity: 0.45; cursor: not-allowed; border-color: transparent; }
     .guide .steps button.done { color: #81c995; }
     .guide .steps button.current { background: #33373d; color: #fff; font-weight: 600; }
     .guide .now { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; margin-top: 6px; }
@@ -62,6 +64,35 @@
 
   function stepHere() {
     return new URLSearchParams(window.location.search).get("step") || PAGES[window.location.pathname] || null;
+  }
+
+  function guessesPending() {
+    return state.find_players.state === "running";
+  }
+
+  // What still keeps a step shut, or "" when it can be opened. Steps open in order, each once those before it are
+  // complete; one already done stays open. Stats and export need only the clips, not the labels.
+  function whatBlocks(step) {
+    if (step.done) return "";
+    const before = state.steps.slice(0, state.steps.indexOf(step));
+    const needed = step.name === "stats" ? before.filter((earlier) => ["court", "trim", "clips"].includes(earlier.name)) : before;
+    const missing = needed.find((earlier) => !earlier.done);
+    if (missing) return `Finish “${missing.title}” first`;
+    if (step.name === "guesses" && guessesPending()) return "The name guesses are still being prepared";
+    return "";
+  }
+
+  function stepToDo() {
+    const index = state.steps.findIndex((step) => !step.done);
+    if (index < 0) return state.steps[state.steps.length - 1];
+    // The first one left can still be waiting for its guesses: stay on the step before it until they're ready.
+    return whatBlocks(state.steps[index]) ? state.steps[index - 1] : state.steps[index];
+  }
+
+  // Whether the person can call an unfinished step finished: only where no count can say it is.
+  function canCallFinished(step) {
+    if (step.name === "guesses") return !guessesPending();
+    return step.name === "names" && Boolean(window.nobodyLeftToName && window.nobodyLeftToName());
   }
 
   function goTo(name) {
@@ -95,7 +126,7 @@
   }
 
   async function leaveFor(step, next) {
-    // The court is saved on the way out; any other unfinished step is one the person says is enough.
+    // The court and trim are saved on the way out; an unfinished step here is one the person can call enough.
     if (step.name === "court" && window.saveCourtForGuide) {
       if (!await window.saveCourtForGuide()) return;
     } else if (step.name === "trim" && window.saveTrimForGuide) {
@@ -110,6 +141,8 @@
 
   function progressText(step) {
     if (problem) return problem;
+    if (step.name === "names" && step.done && guessesPending()) return `${step.progress}. Name guesses are still being prepared`;
+    if (step.name === "names" && !step.done && !canCallFinished(step)) return `${step.progress}, ${NAMED_ENOUGH} needed`;
     if (step.name !== "find") return step.progress;
     const job = state.find_players;
     if (step.done && job.state === "running") return "Players found. Name guesses are still being prepared";
@@ -122,18 +155,20 @@
 
   function nextLabel(step, next) {
     if (step.name === "court" || step.name === "trim") return `Save and go to: ${next.title}`;
-    return step.done ? `Next: ${next.title}` : `Done with this, next: ${next.title}`;
+    return !step.done && canCallFinished(step) ? `Done with this, next: ${next.title}` : `Next: ${next.title}`;
   }
 
   function draw() {
     const here = stepHere();
-    const shown = state.steps.find((step) => step.name === here) || state.steps.find((step) => !step.done);
+    const shown = state.steps.find((step) => step.name === here) || stepToDo();
     const steps = document.createElement("div");
     steps.className = "steps";
     state.steps.forEach((step, index) => {
       const chip = button(`${step.done ? "✓" : index + 1} ${step.title}`, () => goTo(step.name),
         `${step.done ? "done" : ""} ${step === shown ? "current" : ""}`);
       if (step === shown) chip.setAttribute("aria-current", "step");
+      chip.title = step === shown ? "" : whatBlocks(step);
+      chip.disabled = chip.title !== "";
       steps.append(chip);
     });
     const now = document.createElement("div");
@@ -152,8 +187,13 @@
     const busy = step.name === "find" && ["running", "busy"].includes(state.find_players.state);
     if (action && !busy && (!step.done || step.name === "stats")) buttons.push(button(action.label, action.run, "main"));
     const next = state.steps[state.steps.indexOf(step) + 1];
-    // Once people are found, naming can start while the rest of the search (what each person looks like) runs on.
-    if (next && (step.done || !busy)) buttons.push(button(nextLabel(step, next), () => leaveFor(step, next), step.done || !action ? "main" : ""));
+    if (!next) return buttons;
+    const savesOnLeaving = ["court", "trim"].includes(step.name);
+    const onward = button(nextLabel(step, next), () => leaveFor(step, next), step.done || !action ? "main" : "");
+    if (step.done) onward.title = whatBlocks(next);
+    else if (!savesOnLeaving && !canCallFinished(step)) onward.title = `Finish “${step.title}” first`;
+    onward.disabled = onward.title !== "";
+    buttons.push(onward);
     return buttons;
   }
 
@@ -164,7 +204,10 @@
     window.dispatchEvent(new Event("resize"));  // court fitting lays itself out under the bar
   }
 
-  window.refreshGuide = refresh;
+  window.refreshGuide = async () => {
+    await refresh();
+    if (state) draw();  // what a page knows (nobody left to name) can change without the server's answer changing
+  };
 
   async function refresh() {
     const response = await fetch("/api/guide").catch(() => null);
@@ -173,9 +216,9 @@
     if (JSON.stringify(latest) === JSON.stringify(state) && !problem) return;
     const first = state === null;
     state = latest;
-    if (first && startsAtNextStep) {
-      const next = state.steps.find((step) => !step.done) || state.steps[state.steps.length - 1];
-      window.location.replace(PLACES[next.name](editorAddress()));
+    const opened = state.steps.find((step) => step.name === stepHere());
+    if (first && (startsAtNextStep || (opened && whatBlocks(opened)))) {
+      window.location.replace(PLACES[stepToDo().name](editorAddress()));
       return;
     }
     for (const link of document.querySelectorAll("a[data-editor-link]")) link.href = editorAddress() + link.dataset.editorLink;

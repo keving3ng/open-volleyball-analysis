@@ -59,3 +59,7 @@ def test_time_between_rallies_does_not_count_as_left_to_name(tmp_path: Path) -> 
     (tmp_path / "tracks.json").write_text(json.dumps({"tracks": [track(1, [1.0, 2.0]), track(2, [8.0, 9.0])]}))
     (tmp_path / "roster.json").write_text(json.dumps({"players": [{"id": "p1", "name": "Ann", "groups": [], "tracks": [1]}]}))
     assert read_progress(tmp_path, None).share_named == 1.0
+
+
+def test_calling_the_clips_checked_settles_the_trim_too() -> None:
+    assert _first_left(replace(FRESH, court_saved=True), {"clips"}) == "find"

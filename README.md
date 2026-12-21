@@ -142,6 +142,10 @@ three names each, they also learn from the names which differences tell this gym
 people who spend most of their time off it are left out, and one name is never put on two people at the same time.
 Body outlines are drawn by torchvision's Mask R-CNN v2 (BSD-3 code and COCO weights, downloaded once, about 170 MB).
 
+Steps open in order: each stays shut until the ones before it are complete (80% of time on court named, or nobody left
+to name; every rally answered). Only Check guesses is yours to call finished. **Stats and export** opens as soon as the
+clips are checked, since exporting needs no labels.
+
 The boxes on the video show who is who (green when named, orange when not); clicking one does nothing. A video opened
 from the list goes to the first step left to do, and each step shows only its own controls.
 

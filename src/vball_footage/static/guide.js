@@ -52,6 +52,10 @@
   bar.className = "guide";
   bar.setAttribute("aria-label", "Steps for this video");
 
+  // A video opened without a step or a moment goes straight to the first step left to do.
+  const opening = new URLSearchParams(window.location.search);
+  const startsAtNextStep = ["/", "/edit"].includes(window.location.pathname) && !opening.has("step") && !opening.has("t");
+
   function editorAddress() {
     return state.video ? `/edit?video=${encodeURIComponent(state.video)}&` : "/?";
   }
@@ -167,7 +171,13 @@
     if (!response || !response.ok) return;
     const latest = await response.json();
     if (JSON.stringify(latest) === JSON.stringify(state) && !problem) return;
+    const first = state === null;
     state = latest;
+    if (first && startsAtNextStep) {
+      const next = state.steps.find((step) => !step.done) || state.steps[state.steps.length - 1];
+      window.location.replace(PLACES[next.name](editorAddress()));
+      return;
+    }
     for (const link of document.querySelectorAll("a[data-editor-link]")) link.href = editorAddress() + link.dataset.editorLink;
     draw();
   }

@@ -16,7 +16,9 @@
   body.courtOpen .courtBar { position: fixed; left: 0; right: 0; bottom: 0; margin: 0; border-radius: 0; z-index: 51; border-top: 1px solid #3a3e45; }
   .player.courtMode video { position: absolute; max-height: none; }
   .playersLayer { position: absolute; overflow: visible; pointer-events: none; }
-  .playersLayer rect { pointer-events: all; cursor: pointer; }
+  .playersLayer rect { pointer-events: none; }  /* boxes only show who is who; a click plays or pauses */
+  /* Ways in from before the guided steps: off, and with them their keys (a key only presses a visible button). */
+  .retired { display: none !important; }
   .rosterRow { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; width: 100%; }
   .rosterRow[hidden] { display: none; }
   .rosterHint { color: #9aa0a6; font-size: 13px; }
@@ -218,7 +220,8 @@
   #moreTools { grid-area: more; }
   /* On a guided step, only that step's tools show. */
   body[data-step]:not([data-step="clips"]) #clipBar, body[data-step]:not([data-step="clips"]) #adjustPanel { display: none !important; }
-  body[data-step]:not([data-step="trim"]) #trimPanel { display: none !important; }
+  body[data-step]:not([data-step="trim"]) #trimPanel, body[data-step="trim"] #back { display: none !important; }
+  body[data-step]:not([data-step="stats"]) #moreTools { display: none; }
   @media (max-width: 1100px) {
     .layout { grid-template-columns: minmax(0, 1fr); grid-template-areas: "main" "tools" "info" "side" "more"; }
   }
@@ -321,7 +324,7 @@
   <button id="courtGuess" title="Throw away the dragged points and start from a fresh guess">Start again from a guess</button>
   <label title="Show the painted lines found in the frame, and snap court corners to where they cross"><input type="checkbox" id="courtSnap" checked> Lines and snapping</label>
   <button id="courtLines" title="Find the painted lines in the frame showing now; corners snap where they cross (hold Alt to place freely)">Find lines in this frame</button>
-  <button id="courtDone" title="Close court fitting (V or Esc)">Done</button>
+  <button class="retired" id="courtDone" title="Close court fitting (V or Esc)">Done</button>
 </div>
 </section>
 <main>
@@ -370,12 +373,13 @@
     <option value="16">16&times;</option>
     <option value="skip">Skip</option>
   </select>
+  <button id="fullView">Full timeline</button>
 
 </div>
 </div>
 <div class="rosterBar" id="rosterBar" hidden>
   <div class="rosterRow"><span id="rosterNote"></span></div>
-  <div class="selectedPanel" id="selectedPanel" hidden>
+  <div class="selectedPanel retired" id="selectedPanel" hidden>
     <div class="panelLine">
       <span id="stripCount" class="stripCount" title="How many pictures this strip shows, and how many are still kept"></span>
       <div class="stripBox">
@@ -407,16 +411,16 @@
     </div>
   </div>
   <div class="rosterRow">
-    <button id="nameEveryone" title="One card per person for the whole video: type a name once and all their clips get it">Name everyone</button>
-    <button id="nextUnnamed" title="Go to the longest stretch left to name anywhere in the video">Start naming</button>
+    <button class="retired" id="nameEveryone" title="One card per person for the whole video: type a name once and all their clips get it">Name everyone</button>
+    <button class="retired" id="nextUnnamed" title="Go to the longest stretch left to name anywhere in the video">Start naming</button>
     <button id="acceptRally" title="One player at a time: everyone the guesses put on them across the whole video, to confirm at once">Check guesses by player</button>
-    <label><input type="checkbox" id="autoNext" checked> Jump to the next unnamed after naming</label>
+    <label class="retired"><input type="checkbox" id="autoNext" checked> Jump to the next unnamed after naming</label>
     <button id="undoNames" title="Nothing to undo" disabled>Undo</button>
     <details class="moreTools"><summary>More tools</summary><span class="group">
-    <button id="findNewFaces" title="Find everyone first: the person least like anyone named so far, each time you name one">Find new players</button>
-    <button id="drawMissed" title="Someone with no box: drag a box around them on the paused video and name them (Shift+click a drawn box removes it)">Draw a missed person</button>
-    <button id="splitTrack" title="This box changed to someone else: from the playhead on, treat it as a new stretch">Split box here</button>
-    <button id="unnameBox" title="Remove the name from the selected box only">Unname</button>
+    <button class="retired" id="findNewFaces" title="Find everyone first: the person least like anyone named so far, each time you name one">Find new players</button>
+    <button class="retired" id="drawMissed" title="Someone with no box: drag a box around them on the paused video and name them (Shift+click a drawn box removes it)">Draw a missed person</button>
+    <button class="retired" id="splitTrack" title="This box changed to someone else: from the playhead on, treat it as a new stretch">Split box here</button>
+    <button class="retired" id="unnameBox" title="Remove the name from the selected box only">Unname</button>
     <button id="groupUnknown" title="Everyone named in this video side by side: drag one onto another if they're the same person, rename them, or give a letter a nickname">Edit player list</button>
     <button id="clearNames" title="Remove every name, skip and split in this video and start again (Undo brings them back)">Clear all names</button>
     </span></details>
@@ -444,13 +448,12 @@
 </aside>
 <details class="moreTools" id="moreTools"><summary>More tools</summary>
 <div class="row">
-  <button id="courtToggle" title="Show the court and fit it to the video">Court</button>
-  <button id="playersToggle" title="Show player boxes and name players">Players</button>
-  <button id="rallyOutcomes" title="Who won each rally and how, one rally at a time">Rally outcomes</button>
-  <button id="touchLabels" title="Who touched the ball and when, one rally at a time">Touches</button>
-  <button id="playerStats" title="Each named player's time on court and where they stood">Player stats</button>
-  <button id="openTrim">Trim match start/end</button>
-  <button id="fullView">Full timeline</button>
+  <button class="retired" id="courtToggle" title="Show the court and fit it to the video">Court</button>
+  <button class="retired" id="playersToggle" title="Show player boxes and name players">Players</button>
+  <button class="retired" id="rallyOutcomes" title="Who won each rally and how, one rally at a time">Rally outcomes</button>
+  <button class="retired" id="touchLabels" title="Who touched the ball and when, one rally at a time">Touches</button>
+  <button class="retired" id="playerStats" title="Each named player's time on court and where they stood">Player stats</button>
+  <button class="retired" id="openTrim">Trim match start/end</button>
   <span class="group">
   <button id="render" title="Export the saved clips as a video: quality, format, dead time and padding">Export&hellip;</button>
   <span id="renderStatus"></span>
@@ -1424,10 +1427,7 @@
     { id: "prevClip", keys: ["Shift+P"], badge: "\u21e7P", label: "Previous clip" },
     { id: "nextClip", keys: ["Shift+N"], badge: "\u21e7N", label: "Next clip" },
     { id: "nextCheck", keys: ["U"], badge: "U", label: "Next clip to check" },
-    { id: "courtToggle", keys: ["V"], badge: "V", label: "Show or hide the court" },
     { id: "courtLines", keys: ["J"], badge: "J", label: "Court: find the painted lines in this frame" },
-    { id: "playersToggle", keys: ["P"], badge: "P", label: "Show players and name them (then 1-7 picks a guess, 8 opens Someone else?)" },
-    { id: "nextUnnamed", keys: ["H"], badge: "H", label: "Players: start or continue naming (the next unnamed person)" },
     { id: "playClip", keys: ["C"], badge: "C", label: "Play the clip" },
     { id: "extendStart", keys: ["Q"], badge: "Q", label: "Start 1 s earlier" },
     { id: "shrinkStart", keys: ["W"], badge: "W", label: "Start 1 s later" },
@@ -1499,10 +1499,8 @@
       return;
     }
     if (!keysOverlay.hidden) return;
-    if (event.key === "Escape" && courtShown) { event.preventDefault(); toggleCourt(); return; }
     const name = keyName(event);
     const shortcut = SHORTCUTS.find((entry) => entry.keys.includes(name) && isVisible(document.getElementById(entry.id)));
-    if (handlePlayerNumber(event)) { event.preventDefault(); return; }
     if (shortcut) document.getElementById(shortcut.id).click();
     else if (name === " " || name === "K") togglePlay();
     else if (name === "F") toggleFullscreen();
@@ -2135,12 +2133,6 @@
       const rect = svgElement("rect", { x: box[0], y: box[1], width: box[2] - box[0], height: box[3] - box[1],
         fill: isSelected ? "rgba(255,255,255,0.12)" : "rgba(0,0,0,0.01)", stroke: colour, "stroke-width": isSelected ? 8 : 4,
         "stroke-dasharray": roster.accepted.includes(track.id) || (sideline && !isSelected) ? "18 12" : "none" });
-      rect.addEventListener("pointerdown", (event) => {
-        if (playersLayer.classList.contains("drawing")) return;  // a missed person's box may start over this one
-        event.stopPropagation();
-        selectTrack(track.id);
-      });
-      rect.addEventListener("click", (event) => event.stopPropagation());
       playersLayer.appendChild(rect);
       if (isSelected) {
         // The feet of the person meant: a box can take in people standing behind them.
@@ -2307,12 +2299,6 @@
     suggestions = await response.json();
     offCourtIds = new Set(suggestions.off_court || []);  // for the whole video, kept between rallies
     document.getElementById("acceptRally").disabled = !suggestions.ready || roster.players.length === 0;
-    // New guesses (after any change to the names, the player list included): show them for the selected person.
-    // The name box is refilled only if it still holds the earlier guess, never over what's being typed.
-    if (selectedTrackId !== null && !ownerByTrack.has(selectedTrackId)) {
-      if (!nameInput.value || nameInput.value === prefilledGuess) selectTrack(selectedTrackId);
-      else drawChoices(suggestions.choices[selectedTrackId] || []);
-    }
     showRallyCount();  // people off the court no longer count
     drawPlayers();
   }
@@ -2628,24 +2614,10 @@
   }
 
   function selectTrack(trackId) {
+    // Highlights someone's box, after an undo or from the player list. Naming happens on the cards, not here.
     video.pause();
     selectedTrackId = trackId;
     writeAddress();
-    const owner = ownerByTrack.get(trackId);
-    const choices = owner ? [] : (suggestions.choices[trackId] || []);
-    // Moving to someone in another rally: fetch that rally's guesses now rather than waiting for playback to
-    // notice; they fill in when they arrive.
-    if (currentRally() !== suggestionsSpan) loadSuggestions();
-    const guess = owner ? "" : guessFor(trackId);
-    nameInput.value = guess;
-    prefilledGuess = guess;
-    drawChoices(choices);
-    showStrip(trackId);
-    nameInput.placeholder = owner ? `${displayName(owner)}: type to rename, Enter` : "Who is this? Type a name, Enter";
-    if (guess) nameInput.select();
-    document.getElementById("selectedPanel").hidden = false;
-    document.getElementById("otherNote").hidden = trackId !== otherNoteTrack;
-    nameInput.focus();
     drawPlayers();
   }
 
@@ -3708,15 +3680,6 @@
     if (currentRally() !== suggestionsSpan) loadSuggestions();
   });
 
-  function handlePlayerNumber(event) {
-    // While Players is on, 1-7 pick that guess card for the selected box (Shift: its whole shirt group), and 8
-    // opens Someone else?.
-    const digit = /^Digit([1-9])$/.exec(event.code);
-    if (!playersShown || !digit) return false;
-    pickGuessCard(Number(digit[1]), event.shiftKey);
-    return true;
-  }
-
   function pickGuessCard(number, wholeGroup) {
     if (selectedTrackId === null) return;
     if (number === SOMEONE_ELSE_KEY) { openSomeoneDialog(); return; }
@@ -3898,8 +3861,7 @@
   const ADDRESS_WRITE_SECONDS = 1;
   const VIEW_SAME_SECONDS = 0.5;
   // Dialogs and sheets the address can reopen, by the name it uses for them.
-  const DIALOGS = { export: "exportDialog", guesses: "guessDialog", keys: "keysOverlay", unknown: "unknownDialog",
-    someone: "someoneDialog" };
+  const DIALOGS = { export: "exportDialog", guesses: "guessDialog", keys: "keysOverlay", unknown: "unknownDialog" };
 
   function openDialogName() {
     for (const [name, id] of Object.entries(DIALOGS)) {
@@ -3914,7 +3876,6 @@
     if (name === "export") renderButton.click();
     if (name === "guesses" && playersShown) acceptRally(new URLSearchParams(window.location.search).get("review"));
     if (name === "unknown" && playersShown) openUnknownDialog();
-    if (name === "someone" && selectedTrack()) openSomeoneDialog();
   }
 
   for (const id of ["exportDialog", "guessDialog", "unknownDialog", "someoneDialog"]) {
@@ -3948,15 +3909,15 @@
     trim: ["Trim", "Play to where the match starts, press Start then Set; the same for End. Then Save."],
     clips: ["Clip", "Go through the clips marked check: Looks right, Not a clip, or fix the start and end."],
     find: ["Find players", "Start it from the bar at the top. It runs in the background; you can leave this page."],
-    guesses: ["Check guesses", "Use the player panel under the video. Check guesses by player opens one player at a time."],
+    guesses: ["Check guesses", "Check guesses by player opens one player at a time. Edit player list renames or merges people. The boxes on the video only show who is who."],
     stats: ["Export", "Export the saved clips from More tools below."],
   };
+  const JUST_WATCHING = ["Watching", "Pick a step at the top to change something."];
 
   function showStepTools() {
     const step = new URLSearchParams(window.location.search).get("step");
-    const tools = STEP_TOOLS[step];
-    if (!tools) return;  // no guided step: every tool shows, as before
-    document.body.dataset.step = step;
+    const tools = STEP_TOOLS[step] || JUST_WATCHING;  // a link to a moment opens with no step, and no tools
+    document.body.dataset.step = STEP_TOOLS[step] ? step : "none";
     document.getElementById("stepToolsTitle").textContent = tools[0];
     document.getElementById("stepHint").textContent = tools[1];
   }
@@ -3966,20 +3927,19 @@
     const params = new URLSearchParams(window.location.search);
     const time = Number(params.get("t"));
     const mode = params.get("mode");
-    const person = params.get("person");
+    const step = params.get("step");
     restoringAddress = true;
     try {
       // The trim panel first: choosing its handle moves the playhead, which the saved time then overrides.
       const panel = params.get("panel");
-      if (panel === "trim-start" || panel === "trim-end") { showPanel(true); setActive(panel.slice("trim-".length)); }
+      if (step === "trim" && (panel === "trim-start" || panel === "trim-end")) { showPanel(true); setActive(panel.slice("trim-".length)); }
       if (Number.isFinite(time) && time > 0) {
         const index = autoSpans.findIndex((span) => span.start <= time && time <= span.end);
         if (index >= 0) selectClip(index, false);
         await seekAndWait(time);
       }
-      if (mode === "players") await togglePlayers();
-      if (mode === "court") await toggleCourt();
-      if (mode === "players" && person !== null && trackById(Number(person))) selectTrack(Number(person));
+      if (step === "guesses" && mode === "players") await togglePlayers();
+      if (step === "court") await toggleCourt();
       const [viewStart, viewEnd] = (params.get("view") || "").split("-").map(Number);
       if (!inTrimMode && viewEnd > viewStart) setView(viewStart, viewEnd);
       if (params.get("dialog")) reopenDialog(params.get("dialog"));

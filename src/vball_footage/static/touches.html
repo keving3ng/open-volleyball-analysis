@@ -232,7 +232,8 @@
     if (rally) document.getElementById("playhead").style.left = `${((video.currentTime - rally.start) / (rally.end - rally.start)) * 100}%`;
     if (touchAt !== null) {
       const nearTouch = Math.abs(video.currentTime - touchAt) <= TOUCH_SECONDS;
-      if (!touchNamed) video.playbackRate = nearTouch ? TOUCH_RATE : SLOW_RATE;
+      const catchingUp = loopFrom !== null && video.currentTime < loopFrom;  // playing on towards this touch
+      if (!touchNamed) video.playbackRate = nearTouch ? TOUCH_RATE : catchingUp ? 1 : SLOW_RATE;
       showBallMark(nearTouch);
     }
     if (stopAt === null || video.currentTime < stopAt) return;
@@ -272,6 +273,16 @@
     playTouch();
   }
 
+  function playOnTo(from, index) {
+    // Play on at normal speed from the touch just named, then loop the next unnamed one as usual.
+    focus = index;
+    drawTouch();
+    drawBar();
+    playTouch();
+    video.playbackRate = 1;
+    video.currentTime = Math.min(from, loopFrom);
+  }
+
   function playToRallyEnd() {
     // Every touch is named: play on from this one to the end of the rally, so a missed touch can still be added (T).
     const rally = rallies[current];
@@ -303,6 +314,7 @@
   function moveOn() {
     const later = items.findIndex((item, index) => index > focus && item.player === undefined);
     const next = later >= 0 ? later : items.findIndex((item) => item.player === undefined);
+    if (next >= 0 && items[next].t > items[focus].t) { playOnTo(items[focus].t, next); return; }
     if (next >= 0) { focusOn(next); return; }
     drawTouch();
     drawBar();

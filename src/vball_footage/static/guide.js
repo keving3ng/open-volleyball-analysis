@@ -18,7 +18,7 @@
     court: "Drag the yellow corners onto the court lines, and the net points onto the posts. This is how players are told from spectators. If the camera was moved partway, go there and press Camera moved here.",
     trim: "Cut off the warm-up before the first serve and anything after the last point. Play to the moment, press Start or End, then Set. Clips outside the trim are dropped when it's saved.",
     clips: "Look at each clip marked “check”. Press Looks right (L) or Not a clip (X), or fix its start and end. Add any rally that was missed with New clip here (N).",
-    find: "The computer looks through your clips and follows each player. It takes about as long as the whole video, sometimes twice that. You can leave this page.",
+    find: "Nothing to do here but wait: the computer looks through the video and follows each player. It takes about as long as the whole video, sometimes twice that. You can leave this page; the next step unlocks when players are found.",
     names: "Name each person once: type a name and press Enter. Press Other team for opponents, and leave repeats and anyone you don’t care about. If a card shows two people, click the pictures of the second one, then Split. Then press Fill in the rest to name everyone’s other cards and clips.",
     guesses: "Clips it wasn’t sure about, one player at a time. Take out the wrong pictures and confirm the rest. Stop when what’s left isn’t worth it.",
     outcomes: "For each rally, press N or F for the side that won the point, then how it ended.",
@@ -106,8 +106,10 @@
 
   function progressText(step) {
     if (problem) return problem;
-    if (step.name !== "find" || step.done) return step.progress;
+    if (step.name !== "find") return step.progress;
     const job = state.find_players;
+    if (step.done && job.state === "running") return "Players found. Name guesses are still being prepared";
+    if (step.done) return "Players found";
     if (job.state === "running") return `Finding players… ${job.message}`;
     if (job.state === "failed") return `It stopped: ${job.message}`;
     if (job.state === "busy") return "Waiting: another video's players are being found";
@@ -146,7 +148,8 @@
     const busy = step.name === "find" && ["running", "busy"].includes(state.find_players.state);
     if (action && !busy && (!step.done || step.name === "stats")) buttons.push(button(action.label, action.run, "main"));
     const next = state.steps[state.steps.indexOf(step) + 1];
-    if (next && !busy) buttons.push(button(nextLabel(step, next), () => leaveFor(step, next), step.done || !action ? "main" : ""));
+    // Once people are found, naming can start while the rest of the search (what each person looks like) runs on.
+    if (next && (step.done || !busy)) buttons.push(button(nextLabel(step, next), () => leaveFor(step, next), step.done || !action ? "main" : ""));
     return buttons;
   }
 

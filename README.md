@@ -94,7 +94,7 @@ every keyboard shortcut.
 
 ### Fitting the court
 
-Press **Court** (`V`) in the editor to draw the court and net over the video. It jumps to the clearest
+The **Fit the court** step draws the court and net over the video. It jumps to the clearest
 moment it can find (fewest people in view, looking first in the parts trimmed off before and after the
 match), and the first time it shows a rough guess from the net's top tape. Drag the four court corners
 (yellow) onto the court lines, and the net post tops (blue) and post feet (white) onto the posts; the net
@@ -112,93 +112,38 @@ before and after each moment) and says in the court bar when one has no fit of i
 
 ### Naming players
 
-Process with `--track` to find people in the rallies. Press **Players** (`P`) in the editor to see a box
-around each person: orange with `?` when unnamed, green with a name when named. On a new video, start with **Find new players**: it shows the person least like anyone named so far, each
-time you name one, so every player comes up within a few dozen names (on the home gym, all 12 in 29). Once
-it only shows people you've named, use **Check guesses by player**, then **Continue naming** for the rest.
-Press **Start naming** (**Continue naming** once anyone is named; it goes to the longest stretch left anywhere in
-the video, since the longest cover the most time on court, and leaves out stretches under about 2 seconds)
-(`H`): it goes rally by rally, pauses on the unnamed person seen longest, highlights them and puts the
-cursor in the name box. Type their name and press Enter (as you type, real names from any video are listed, and letters that have a nickname, found by the nickname (typing "set" offers B (setter)); never other
-letters; Enter takes the top one, or the one picked with the arrow keys, and Tab fills it in without naming; press Esc
-first to name someone new whose name starts like a known one); it then jumps
-to the next one.
+**Find players** follows everyone through the video. It is only a wait: the bar shows how far it is, and naming can
+start once players are found, while the name guesses are still being prepared.
 
-Once a few people are named, the editor guesses the rest by how alike they look (a person
-re-identification model, OSNet-AIN, run by the `recognise_players` step of `--track`). Once three players
-have three names each, it also learns from the names which differences tell this gym's players apart, so the
-guesses get better as you name. The guess is shown
-as `Name?` on the box and filled into the name box, so Enter accepts it; the next two likeliest names are
-buttons below, each with a picture of that person from their longest stretch to compare against (the
-prefilled one is outlined). **Someone else?** after the guesses lists every other named player, most alike first, with a filter
-box. **Check guesses by player** shows one player's photo beside everyone left to name whose likeliest
-guess is them, across the whole video, least sure first (the wrong guesses gather at the top, so once the
-pictures look right the rest can be trusted): press × on the ones that aren't them (Shift+× takes out a run) or Bad
-box where the box misses the person (it comes back later with another of its pictures), or "or …" under a
-picture when it's the next likeliest player instead, then Enter names the rest. ⤢ on a picture shows that stretch bigger, at six moments. Those
-you took out come back under their next guess, and that player is never guessed for them again. Names given this way count as checked, since each was looked at.
-Names accepted in bulk by older versions show with a dashed box and are kept apart from checked names: they
-don't teach later guesses and don't count as ground truth (`player_boxes.json` marks each box `verified` or
-not) until you name that stretch yourself. **Draw a missed person** is for someone the detector gave no box: drag a box around them on the paused video
-and type their name. It's saved as a checked name at that moment (`"drawn": true` in `player_boxes.json`),
-so scoring sees the detector's misses; Shift+click a drawn box removes it. A stretch you split gets its own appearance, so neither half inherits the other person. When a court is fitted, people who spend most of their stretch off it (scorekeepers and people waiting
-by the sidelines) are drawn faintly and left out of guesses, Continue naming and the progress count; servers behind
-the end lines still count. Guesses are limited to people on or near the fitted court when there is one, and
-never put one name on two people at the same time. The person meant has a yellow dot at their feet on the video. Above the name box, a strip shows them at six
-moments of the stretch with their body outlined in green (torchvision's Mask R-CNN v2, BSD-3 code and COCO
-weights, downloaded once, about 170 MB; the box is drawn instead when no body matches it), for when they stand
-in front of or behind someone. If one picture in the strip shows someone else (the tracker swapped who it
-follows for a while), press the **×** on that picture: it greys out at once, and the editor finds where that person's part starts and
-ends by appearance and takes just that part out, so the rest stays one stretch (with its name, if it has one).
-The part taken out becomes the other person's own stretch: once you name (or set aside) the person on
-screen, the panel moves on to them next.
-People seen only after play stops (the last fast ball, plus a moment for it to land), when everyone huddles
-and high-fives, are drawn faintly and not offered for naming either. You can also click a
-picture to go there and press **Split box here**; the later part stays selected, so you can split again at the
-next change. When a strip shows several people, press × on each picture that isn't the person you're naming (Shift+× takes out every picture from the last × up
-to that one):
-each other person is offered next, one after another, until everyone is named. **Not a player** sets aside
-unnamed a real person who isn't playing (a scorekeeper, someone waiting) that the court check let through; it
-is never guessed. **Not a person** does the same for a box with
-nobody in it (a post, a bag, a shadow), and keeps it as a detector mistake.
-
-**Name everyone** (in the Players panel) is the quickest way to label a video: one card per person, most seen
-first, each with pictures from their most different clips. Type a name and press Enter, and every clip on the card
-gets it. **Other team** sets a card aside with every other card in the same bright shirt. If a card shows two people,
-click the other person's pictures and press **Split**. A card that is mostly
-someone you've already named offers their name; press Enter if it's right. The pictured clips count as checked; the rest are accepted
-guesses. Clips that aren't clearly anyone are left unnamed. Fit the court first, so spectators get no card.
+**Name everyone** shows one card per person, most seen first, each with pictures from their most different clips.
+Type a name and press Enter, and every clip on the card gets it. **Other team** sets a card aside with every other
+card in the same bright shirt. If a card shows two people, click the other person's pictures and press **Split**. A
+card that is mostly someone you've already named offers their name; press Enter if it's right. The pictured clips
+count as checked; the rest are accepted guesses. Clips that aren't clearly anyone are left unnamed. Fit the court
+first, so spectators get no card.
 
 **Fill in the rest** (on the same page) names everyone's other cards and clips once each person has been named on one
 card. It solves the whole video together: nobody can be in two places at once, and each person's look is learned again
 from their surest clips. Anyone you didn't name stays unnamed. Undo takes the last fill back.
 
-**Other team** is for a match against people you don't need named. Pick one opponent and press it: everyone in the
-same shirt across the whole video is shown, least sure first. Click any who are on your team, then press Enter to
-set the rest aside. People with a real name are left alone. For an opponent in a different shirt, use **Only this
-person**. To leave out spectators, fit the court.
+**Check guesses** shows one player's photo beside everyone left to name whose likeliest guess is them, across the
+whole video, least sure first. Press × on the ones that aren't them (Shift+× takes out a run), **Bad box** where the
+box misses the person, **Other team / spectator** for someone you don't need named, or "or …" when it's the next
+likeliest player instead; Enter names the rest. ⤢ shows that stretch bigger, at six moments. Those you took out come
+back under their next guess, and that player is never guessed for them again.
 
-Under each strip picture, **Bad box** marks a moment where the box missed its person (it sits between
-people or on empty floor). The stretch keeps its name; the mark is saved in roster.json (`bad_boxes`) as a
-label for tuning the detector. Click it again to unmark. When every picture left is a bad box (say a one-picture stretch of two people
-overlapping), the stretch is set aside unnamed and the panel moves on.
+**Edit player list** (in this step's More tools) shows everyone named in the video side by side: drag a card onto
+another if they're the same person, or change a name to rename them. **Fix pictures** on a card shows one picture of
+every stretch named as them, and **Not them** unnames a wrong one. **Change picture** picks their photo. **Undo** (or
+Cmd/Ctrl+Z) steps back through every change, newest first, and **Clear all names** starts the video again.
 
-If you don't know someone, press **Unnamed** (or Enter on an empty box): they get a letter, A, B, C and so on.
-The guesses include letters, so the same stranger in a later rally is usually offered as `A?`. At the end,
-**Edit player list** shows everyone named in the video side by side, letters first: drag a card onto another if
-they're the same person (or press **Merge** on one card and **Into** on the other, or pick two in its Merge
-boxes), change a name to rename them, or give a letter a nickname ("purple shorts") that shows
-beside it everywhere while you label. Press **Fix pictures** on a card to see one picture of every stretch named as them: **Not them** unnames a
-wrong one (it comes up for naming again), and clicking a picture goes there. Press **Change picture** on a card to see pictures from across that person's stretches, and click one to
-make it their photo, the picture used on their guesses. **Undo** (or Cmd/Ctrl+Z) steps back through every change in the editor, clips and names alike, newest
-first, and **Clear all names**
-removes every name, skip and split in the video to start again (Undo brings them back until you reload).
-You can also click any box, or click a guess card (or press its number, 1-7; 8 opens Someone else?) instead
-of typing. Each name covers one *stretch*: the same person followed until they were lost from view.
-Shift+Enter (or Shift with the number) names everyone in the same shirt group at once; shirts are often a
-team colour, so check the result and use **Unname** on any box that isn't that person. **Split box here**
-cuts a stretch in two at the playhead when it jumps to someone else. **Merge** joins two names for the
-same person.
+The guesses come from how alike people look (a person re-identification model, OSNet-AIN). Once three players have
+three names each, they also learn from the names which differences tell this gym's players apart. With a fitted court,
+people who spend most of their time off it are left out, and one name is never put on two people at the same time.
+Body outlines are drawn by torchvision's Mask R-CNN v2 (BSD-3 code and COCO weights, downloaded once, about 170 MB).
+
+The boxes on the video show who is who (green when named, orange when not); clicking one does nothing. A video opened
+from the list goes to the first step left to do, and each step shows only its own controls.
 
 Names are saved to `review/roster.json`, and box by box to `review/player_boxes.json`, which is what the
 benchmark scores a tracker against (`"players": {"tracks": ..., "labels": ...}` in the manifest).

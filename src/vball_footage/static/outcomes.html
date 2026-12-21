@@ -49,6 +49,7 @@
         <button id="near">Near side <kbd>N</kbd></button>
         <button id="far">Far side <kbd>F</kbd></button>
       </div>
+      <div class="choices"><button id="replayed" title="Stopped and replayed, e.g. a ball rolled on court">No point, replayed <kbd>R</kbd></button></div>
       <p class="note" id="guessNote"></p>
     </div>
     <div class="step waiting" id="howStep">
@@ -70,11 +71,15 @@
   let howList = [];
   let current = 0;
   let pickedWinner = null;
+  let noPoint = "";  // the winner and how of a point stopped and replayed, from the server
+  let replayed = "";
 
   async function load() {
     const state = await (await fetch("/api/outcomes")).json();
     rallies = state.rallies;
     howList = state.how;
+    noPoint = state.no_point;
+    replayed = state.replayed;
     drawHowButtons();
     const firstOpen = rallies.findIndex((rally) => !rally.winner);
     show(firstOpen >= 0 ? firstOpen : 0);
@@ -100,10 +105,11 @@
       button.classList.toggle("guess", !rally.winner && rally.guess === side);
       button.classList.toggle("picked", rally.winner === side);
     }
+    document.getElementById("replayed").classList.toggle("picked", rally.winner === noPoint);
     for (const button of document.querySelectorAll("#howChoices button")) {
       button.classList.toggle("picked", button.dataset.how === rally.how);
     }
-    document.getElementById("howStep").classList.toggle("waiting", !pickedWinner);
+    document.getElementById("howStep").classList.toggle("waiting", !pickedWinner || pickedWinner === noPoint);
     const guess = rally.guess ? `Guess: ${rally.guess} side, from who serves next (Enter takes it).` : "";
     document.getElementById("guessNote").textContent = rally.winner ? "" : guess;
     drawProgress();
@@ -117,7 +123,8 @@
       const chip = document.createElement("div");
       chip.className = "chip" + (rally.winner ? " done" : "") + (index === current ? " current" : "");
       chip.textContent = index + 1;
-      chip.title = rally.winner ? `${rally.winner} side, ${HOW_LABELS[rally.how] || rally.how}` : "Not labelled";
+      chip.title = !rally.winner ? "Not labelled"
+        : rally.winner === noPoint ? "No point, replayed" : `${rally.winner} side, ${HOW_LABELS[rally.how] || rally.how}`;
       chip.addEventListener("click", () => show(index));
       return chip;
     });
@@ -144,6 +151,11 @@
     pickedWinner = side;
     for (const name of ["near", "far"]) document.getElementById(name).classList.toggle("picked", name === side);
     document.getElementById("howStep").classList.remove("waiting");
+  }
+
+  async function markReplayed() {
+    pickedWinner = noPoint;
+    await pickHow(replayed);
   }
 
   async function pickHow(how) {
@@ -177,6 +189,7 @@
   }
 
   document.getElementById("near").addEventListener("click", () => pickWinner("near"));
+  document.getElementById("replayed").addEventListener("click", markReplayed);
   document.getElementById("far").addEventListener("click", () => pickWinner("far"));
 
   document.addEventListener("keydown", (event) => {
@@ -184,6 +197,7 @@
     const key = event.key.toLowerCase();
     const rally = rallies[current];
     if (key === "n") pickWinner("near");
+    else if (key === "r") markReplayed();
     else if (key === "f") pickWinner("far");
     else if (key === "enter" && rally && rally.guess && !pickedWinner) pickWinner(rally.guess);
     else if (/^[1-9]$/.test(key) && howList[Number(key) - 1]) pickHow(howList[Number(key) - 1]);

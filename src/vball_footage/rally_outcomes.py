@@ -4,6 +4,7 @@ review/rally_outcomes.json (git-ignored with the rest of work/):
     {"rallies": [{"start": 64.59, "end": 70.83, "winner": "near", "how": "kill"}]}
 
 `winner` is the side of the net, as the camera sees it, whose team won the point. `how` is one of HOW.
+A point stopped and replayed (a ball rolled on court, say) has winner "none" and how "replayed".
 A label belongs to the clip whose start is within MATCH_SECONDS of its own, so small edits to a clip's ends
 keep it.
 
@@ -26,6 +27,8 @@ from vball_footage.court import CourtMap, read_court_maps
 OUTCOMES_FILE_NAME = "rally_outcomes.json"
 SIDES = ("near", "far")
 HOW = ("kill", "ace", "block", "serve_error", "attack_error", "other_error", "unsure")
+NO_POINT = "none"  # the winner of a point stopped and replayed
+REPLAYED = "replayed"
 MATCH_SECONDS = 1.5
 SERVE_SECONDS = 4.0  # clips start a little before the serve; the toss is seen within this
 SERVE_SIGHTINGS = 5
@@ -40,12 +43,19 @@ class RallyOutcome:
     how: str
 
 
+def _is_result(winner: object, how: object) -> bool:
+    """A side and how it won, or no point because it was replayed."""
+    if winner == NO_POINT:
+        return how == REPLAYED
+    return winner in SIDES and how in HOW
+
+
 def _outcome_from(item: object) -> RallyOutcome | None:
     if not isinstance(item, dict):
         return None
     start, end = item.get("start"), item.get("end")
     times_ok = all(isinstance(v, int | float) and not isinstance(v, bool) and math.isfinite(v) for v in (start, end))
-    if not times_ok or item.get("winner") not in SIDES or item.get("how") not in HOW:
+    if not times_ok or not _is_result(item.get("winner"), item.get("how")):
         return None
     return RallyOutcome(float(start), float(end), str(item["winner"]), str(item["how"]))
 
@@ -168,7 +178,8 @@ def outcomes_state(spans_json: Path, ball_track: Path | None, court_json: Path) 
     ball = read_ball_track(ball_track) if ball_track is not None and ball_track.exists() else []
     groups = serve_groups(first_sightings(spans, ball), camera_numbers(spans, read_court_maps(court_json)))
     outcomes = read_outcomes(spans_json.parent / OUTCOMES_FILE_NAME)
-    labels = {index: label.winner for index, span in enumerate(spans) if (label := label_for(span, outcomes))}
+    labels = {index: label.winner for index, span in enumerate(spans)
+              if (label := label_for(span, outcomes)) and label.winner in SIDES}  # a replayed point tells no side
     rallies = []
     for index, span in enumerate(spans):
         label = label_for(span, outcomes)
@@ -176,4 +187,4 @@ def outcomes_state(spans_json: Path, ball_track: Path | None, court_json: Path) 
         guess = guess_winners(groups, others)[index]
         rallies.append({"start": span[0], "end": span[1], "winner": label.winner if label else None,
                         "how": label.how if label else None, "guess": guess})
-    return {"rallies": rallies, "how": list(HOW)}
+    return {"rallies": rallies, "how": list(HOW), "no_point": NO_POINT, "replayed": REPLAYED}

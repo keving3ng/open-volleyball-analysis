@@ -68,7 +68,7 @@
       <button id="rallyDone">Rally done <kbd>Enter</kbd></button>
     </div>
     <p class="note">
-      Each touch plays slowly on a loop, stopping for a moment on the touch with the ball circled. The yellow rings are touches found from the ball's path; green
+      Each touch plays slowly on a loop, slowest right around the touch, with the ball circled. The yellow rings are touches found from the ball's path; green
       ones are named. The player nearest the ball has a yellow border. Name each, take out the wrong ones, and add
       any that were missed, then Rally done.
       <kbd>Space</kbd> replays, <kbd>W</kbd> plays the whole rally, <kbd>←</kbd> <kbd>→</kbd> move between touches,
@@ -81,7 +81,8 @@
 <script>
   const BEFORE_SECONDS = 1.5;  // a touch plays from this long before it
   const AFTER_SECONDS = 1.0;  // to this long after, over and over
-  const HOLD_MS = 600;  // and stops this long on the touch itself each time round
+  const TOUCH_RATE = 0.15;  // and slower still this close to the touch itself
+  const TOUCH_SECONDS = 0.25;
   const SLOW_RATE = 0.5;
   const KEYED_PLAYERS = 9;  // players 1 to 9 have a number key
   const NUDGE_SECONDS = 0.05;
@@ -94,9 +95,7 @@
   let focus = 0;
   let stopAt = null;
   let loopFrom = null;  // set while a touch plays over and over: where each time round starts
-  let holdAt = null;  // the touch's moment, held still for a moment each time round
-  let held = false;
-  let holdTimer = null;
+  let touchAt = null;  // the touch's moment, played slowest each time round
   let team = [];  // the named players' ids, in button order
   const OTHER_TEAM = "other_team";  // stored as the toucher when someone on the other team touched it
 
@@ -191,7 +190,7 @@
   async function loadBallPlace(time) {
     ballPlace = null;
     const response = await fetch(`/api/touches/choices?t=${time}`).catch(() => null);
-    if (response && response.ok && holdAt === time) ballPlace = (await response.json()).ball;
+    if (response && response.ok && touchAt === time) ballPlace = (await response.json()).ball;
   }
 
   function showBallMark(shown) {
@@ -204,14 +203,12 @@
     mark.style.top = `${ballPlace[1] * scale}px`;
   }
 
-  function playPart(start, end, rate, touchAt = null) {
+  function playPart(start, end, rate, touch = null) {
     showBallMark(false);
-    // A touch (touchAt given) plays slowly over and over, stopping briefly on the touch; anything else plays once.
-    clearTimeout(holdTimer);
-    loopFrom = touchAt === null ? null : start;
-    holdAt = touchAt;
-    held = false;
-    if (touchAt !== null) loadBallPlace(touchAt);
+    // A touch (given) plays slowly over and over, slowest around the touch itself; anything else plays once.
+    loopFrom = touch === null ? null : start;
+    touchAt = touch;
+    if (touch !== null) loadBallPlace(touch);
     stopAt = end;
     video.playbackRate = rate;
     video.currentTime = start;
@@ -228,17 +225,13 @@
   video.addEventListener("timeupdate", () => {
     const rally = rallies[current];
     if (rally) document.getElementById("playhead").style.left = `${((video.currentTime - rally.start) / (rally.end - rally.start)) * 100}%`;
-    if (holdAt !== null && !held && video.currentTime >= holdAt) {
-      held = true;
-      video.pause();
-      video.currentTime = holdAt;
-      showBallMark(true);
-      holdTimer = setTimeout(() => { showBallMark(false); if (holdAt !== null) video.play(); }, HOLD_MS);
-      return;
+    if (touchAt !== null) {
+      const nearTouch = Math.abs(video.currentTime - touchAt) <= TOUCH_SECONDS;
+      video.playbackRate = nearTouch ? TOUCH_RATE : SLOW_RATE;
+      showBallMark(nearTouch);
     }
     if (stopAt === null || video.currentTime < stopAt) return;
     if (loopFrom !== null) {
-      held = false;
       video.currentTime = loopFrom;
       return;
     }
@@ -248,11 +241,10 @@
 
   function stopPlaying() {
     // Hand the video to the person: nothing plays on or jumps back by itself.
-    clearTimeout(holdTimer);
     showBallMark(false);
     stopAt = null;
     loopFrom = null;
-    holdAt = null;
+    touchAt = null;
     video.pause();
   }
 

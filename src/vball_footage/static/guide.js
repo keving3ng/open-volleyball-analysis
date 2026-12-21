@@ -17,7 +17,7 @@
     court: "Drag the yellow corners onto the court lines, and the net points onto the posts. This is how players are told from spectators. If the camera was moved partway, go there and press Camera moved here.",
     clips: "Look at each clip marked “check”. Press Looks right (L) or Not a clip (X), or fix its start and end. Add any rally that was missed with New clip here (N).",
     find: "The computer looks through your clips and follows each player. It takes about as long as the whole video, sometimes twice that. You can leave this page.",
-    names: "One card per person. Type a name and press Enter. Press Other team for opponents. If a card shows two people, click the pictures of the second one, then Split. Same person on two cards: type the same name. Skip anyone you don’t care about.",
+    names: "Name each person once: type a name and press Enter. Press Other team for opponents, and leave repeats and anyone you don’t care about. If a card shows two people, click the pictures of the second one, then Split. Then press Fill in the rest to name everyone’s other cards and clips.",
     guesses: "Clips it wasn’t sure about, one player at a time. Take out the wrong pictures and confirm the rest. Stop when what’s left isn’t worth it.",
     outcomes: "For each rally, press N or F for the side that won the point, then how it ended.",
     touches: "For each rally, say who touched the ball at each marked moment.",
@@ -151,6 +151,8 @@
     document.body.style.setProperty("--guideHeight", height);
     window.dispatchEvent(new Event("resize"));  // court fitting lays itself out under the bar
   }
+
+  window.refreshGuide = refresh;
 
   async function refresh() {
     const response = await fetch("/api/guide").catch(() => null);

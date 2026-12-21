@@ -2606,8 +2606,8 @@
     const note = document.getElementById("rosterNote");
     if (!playerTracks) { note.textContent = "No player tracks for this video yet: process it with --track first."; return; }
     const inScope = shownTracks.filter((track) => !notForNaming(track));
-    const total = inScope.reduce((sum, track) => sum + track.samples.length, 0);
-    const done = inScope.filter(isDone).reduce((sum, track) => sum + track.samples.length, 0);
+    const total = playSamples(inScope);
+    const done = playSamples(inScope.filter(isDone));
     const left = namingQueue().length;
     const share = total ? Math.round((100 * done) / total) : 0;
     note.textContent = `${share}% of time on court named. ${left === 0 ? "Every clip left is under 2 seconds" : `${left} clips without a name`}.`;
@@ -2733,9 +2733,18 @@
   }
 
   function seenInPlay(track) {
-    // Seen at least once while play is on. Without play windows (no ball track) everyone counts.
-    if (!playWindows.length) return true;
-    return track.samples.some((sample) => playWindows.some((play) => sample.t >= play.start && sample.t <= play.end));
+    // Seen at least once while play is on.
+    return track.samples.some(inPlay);
+  }
+
+  function inPlay(sample) {
+    if (!playWindows.length) return true;  // no ball track, so no play windows: everyone counts
+    return playWindows.some((play) => sample.t >= play.start && sample.t <= play.end);
+  }
+
+  function playSamples(tracks) {
+    // Players are followed between rallies too, but only time in rallies counts as left to name.
+    return tracks.reduce((sum, track) => sum + track.samples.filter(inPlay).length, 0);
   }
 
   function notForNaming(track) {

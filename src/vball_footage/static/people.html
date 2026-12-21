@@ -31,11 +31,14 @@
 <header>
   <h1>Who's playing</h1>
   <span class="note" id="progress">Finding everyone…</span>
+  <button id="fill" hidden>Fill in the rest</button>
+  <button id="undoFill" hidden>Undo</button>
   <a href="/?mode=players" data-editor-link="mode=players">Back to the editor</a>
 </header>
 <datalist id="names"></datalist>
 <div class="cards" id="cards"></div>
 <script>
+  let canFill = false;  // two people named before the page opened: one isn't enough to tell people apart
   let cards = [];  // { pictures, shirt, element, answer }: a picture carries the clips it stands for
 
   function tracksOf(card) {
@@ -72,13 +75,51 @@
     const done = cards.filter((card) => card.answer).reduce((sum, card) => sum + secondsOf(card), 0);
     const share = total ? Math.round((100 * done) / total) : 0;
     document.getElementById("progress").textContent = `${answered} of ${cards.length} people done · ${share}% of time on court`;
+    document.getElementById("fill").hidden = !canFill && namedPeople() < 2;
+  }
+
+  function namedPeople() {
+    return new Set(cards.filter((card) => card.answer && card.answer.name).map((card) => card.answer.name.toLowerCase())).size;
+  }
+
+  async function putPeople(path, body) {
+    const response = await fetch(path, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })
+      .catch(() => null);
+    return response && response.ok ? response.json() : null;
+  }
+
+  let lastFilled = [];
+
+  async function fillIn() {
+    const button = document.getElementById("fill");
+    button.disabled = true;
+    button.textContent = "Filling in…";
+    const result = await putPeople("/api/people/fill", {});
+    button.disabled = false;
+    button.textContent = "Fill in the rest";
+    if (!result) { document.getElementById("progress").textContent = "Not filled in: the editor server didn't answer. Try again."; return; }
+    lastFilled = result.filled;
+    await load();
+    window.refreshGuide();
+    document.getElementById("undoFill").hidden = lastFilled.length === 0;
+    const left = cards.length ? ` ${cards.length} ${cards.length === 1 ? "card" : "cards"} left: name anyone new, or leave them.` : " Everyone found is named.";
+    document.getElementById("progress").textContent = `Filled in ${lastFilled.length} clips.${left}`;
+  }
+
+  async function undoFill() {
+    if (!await putPeople("/api/people", { tracks: lastFilled, pictured: [] })) {
+      document.getElementById("progress").textContent = "Not undone: the editor server didn't answer. Try again.";
+      return;
+    }
+    lastFilled = [];
+    document.getElementById("undoFill").hidden = true;
+    await load();
+    window.refreshGuide();
   }
 
   async function saveAnswer(card, answer) {
     const body = { tracks: tracksOf(card), pictured: card.pictures.map((picture) => picture.track), ...answer };
-    const response = await fetch("/api/people", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })
-      .catch(() => null);
-    if (!response || !response.ok) {
+    if (!await putPeople("/api/people", body)) {
       document.getElementById("progress").textContent = "Not saved: the editor server didn't answer. Try that card again.";
       return false;
     }
@@ -168,6 +209,7 @@
       document.getElementById("progress").textContent = "This video needs its players tracked again before people can be grouped.";
       return;
     }
+    canFill = state.named >= 2;
     cards = state.cards.map(makeCard);
     document.getElementById("cards").replaceChildren(...cards.map((card) => card.element));
     showProgress();
@@ -175,6 +217,8 @@
     else document.getElementById("progress").textContent = "Everyone found is named.";
   }
 
+  document.getElementById("fill").addEventListener("click", fillIn);
+  document.getElementById("undoFill").addEventListener("click", undoFill);
   load();
 </script>
 <script src="/guide.js"></script>

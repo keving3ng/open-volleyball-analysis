@@ -1,4 +1,5 @@
-"""Save who a person card is: a name, or one of the set-aside lists, for all of the card's clips at once."""
+"""Save who a person card is: a name, or one of the set-aside lists, for all of the card's clips at once. Also saves
+the names filled in from those answers."""
 
 from dataclasses import dataclass, replace
 
@@ -48,6 +49,17 @@ def _named(players: list[Player], name: str, tracks: list[int]) -> list[Player]:
         return [*players, Player(_new_id(players), name, tracks=tracks)]
     return [replace(player, tracks=[*player.tracks, *tracks]) if player.name.lower() == name.lower() else player
             for player in players]
+
+
+def fill_in(roster: Roster, names: dict[int, str]) -> Roster:
+    """The roster with these clips named by the computer: they count as accepted guesses, not as checked."""
+    ruled_out = {(pair.track, pair.player) for pair in roster.not_them}
+    ids = {player.name: player.id for player in roster.players}
+    given = {track: name for track, name in names.items() if (track, ids[name]) not in ruled_out}
+    players = [replace(player, tracks=[*player.tracks, *(track for track, name in given.items() if name == player.name)])
+               for player in roster.players]
+    return replace(roster, players=players, accepted=[*roster.accepted, *given],
+                   not_named=[track for track in roster.not_named if track not in given])
 
 
 def apply_answer(roster: Roster, answer: CardAnswer) -> Roster:

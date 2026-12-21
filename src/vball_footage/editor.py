@@ -19,7 +19,7 @@ from vball_footage.ball import (
 )
 from vball_footage.body_outline import Outliner
 from vball_footage.camera_moves import camera_moves
-from vball_footage.card_answers import answer_from, apply_answer
+from vball_footage.card_answers import answer_from, apply_answer, fill_in
 from vball_footage.court import (
     COURT_FILE_NAME,
     court_maps_from,
@@ -38,9 +38,10 @@ from vball_footage.export import (
     plan_segments,
     render_export,
 )
+from vball_footage.fill_names import names_to_fill
 from vball_footage.find_players_job import FindPlayersJob
 from vball_footage.guide import clips_to_check, finish_step, guide_state
-from vball_footage.people import card_json, cards_left, clips_from, person_picture
+from vball_footage.people import Clip, card_json, cards_left, clips_from, person_picture
 from vball_footage.player_stats import player_stats
 from vball_footage.player_suggest import Suggester, on_court_tracks, split_touched
 from vball_footage.rally_outcomes import (
@@ -349,6 +350,9 @@ def make_handler(session: EditorSession, port: int) -> type[BaseHTTPRequestHandl
                 return
             if self.path == "/api/people" and files is not None:
                 self._put_card_answer(files)
+                return
+            if self.path == "/api/people/fill" and files is not None:
+                self._send_bytes(json.dumps({"filled": _fill_in_names(files)}).encode(), "application/json")
                 return
             if self.path == "/api/touches" and files is not None:
                 self._put_touches(files)
@@ -795,25 +799,56 @@ def _same_shirt(files: EditorFiles, track_id: int) -> list[ShirtMatch]:
     return same_shirt(track_id, stretches, tracks, colours)
 
 
-def _people_state(files: EditorFiles) -> dict[str, object]:
-    """Cards for everyone on court not named or set aside yet; not ready until tracked with looks saved."""
+@dataclass(frozen=True)
+class _PeopleFound:
+    clips: list[Clip]  # everyone on court
+    names: dict[int, str]
+    aside: set[int]
+
+
+def _people_found(files: EditorFiles) -> _PeopleFound | None:
+    """None until the video is tracked with looks saved."""
     review = files.spans_json.parent
     tracks_path, detections = review / TRACKS_FILE_NAME, review / DETECTIONS_FILE_NAME
     if not tracks_path.exists() or not detections.exists():
-        return {"ready": False, "cards": []}
+        return None
     tracks = json.loads(tracks_path.read_text())["tracks"]
     roster = read_roster(review / ROSTER_FILE_NAME)
     stretches = stretches_of(tracks, roster)
     clips = clips_from(stretches, detections)
     if stretches and not clips:
-        return {"ready": False, "cards": []}
+        return None
     aside = {*roster.skipped, *roster.mixed, *roster.not_person, *roster.not_player, *roster.other_team}
     names = {player.id: player.name for player in roster.players}
     name_of = {int(stretch["id"]): names[owner] for stretch in stretches if (owner := player_for(stretch, roster)) is not None}
     maps = read_court_maps(review / COURT_FILE_NAME)
     on_court = on_court_tracks(stretches, maps) if maps else {clip.track for clip in clips}
-    left = [clip for clip in clips if clip.track in on_court - aside]
-    return {"ready": True, "cards": [card_json(card) for card in cards_left(left, name_of)]}
+    return _PeopleFound([clip for clip in clips if clip.track in on_court], name_of, aside)
+
+
+def _people_state(files: EditorFiles) -> dict[str, object]:
+    """Cards for everyone on court not named or set aside yet; not ready until tracked with looks saved."""
+    found = _people_found(files)
+    if found is None:
+        return {"ready": False, "cards": [], "named": 0}
+    left = [clip for clip in found.clips if clip.track not in found.aside]
+    return {"ready": True, "cards": [card_json(card) for card in cards_left(left, found.names)],
+            "named": len(set(found.names.values()))}
+
+
+def _fill_in_names(files: EditorFiles) -> list[int]:
+    """Name the clips that surely show someone already named, and save them. Returns the clips named."""
+    review = files.spans_json.parent
+    with _ROSTER_LOCK:
+        found = _people_found(files)
+        if found is None:
+            return []
+        roster = read_roster(review / ROSTER_FILE_NAME)
+        before = set(roster.accepted)
+        roster = fill_in(roster, names_to_fill(found.clips, found.names, found.aside))
+        write_roster(roster, review / ROSTER_FILE_NAME)
+        write_named_boxes(review / TRACKS_FILE_NAME, roster, review / BOXES_FILE_NAME)
+    return sorted(set(roster.accepted) - before)
 
 
 def _stretch_key(track: dict) -> tuple[int, float, float, int]:

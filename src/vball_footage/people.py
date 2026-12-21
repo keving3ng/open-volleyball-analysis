@@ -104,7 +104,7 @@ def clips_from(stretches: list[dict], detections: Path) -> list[Clip]:
     return clips
 
 
-def _together(first: frozenset[float], second: frozenset[float]) -> bool:
+def seen_together(first: frozenset[float], second: frozenset[float]) -> bool:
     shared = len(first & second)
     return shared > 1 and shared >= TOGETHER_SHARE * min(len(first), len(second))
 
@@ -115,7 +115,7 @@ def _join_alike(seeds: list[Clip]) -> list[list[Clip]]:
     if count == 0:
         return []
     looks = np.stack([clip.look for clip in seeds])
-    apart = np.array([[_together(first.times, second.times) for second in seeds] for first in seeds])
+    apart = np.array([[seen_together(first.times, second.times) for second in seeds] for first in seeds])
     alike = np.where(apart, NEVER, looks @ looks.T)
     np.fill_diagonal(alike, NEVER)
     weight = _weights(seeds)
@@ -145,7 +145,7 @@ def _add_leftovers(groups: list[list[Clip]], leftovers: list[Clip]) -> None:
     alike = {clip.track: looks @ clip.look for clip in leftovers}
     for clip in sorted(leftovers, key=lambda clip: -float(alike[clip.track].max())):
         free = sorted(((float(likeness), index) for index, likeness in enumerate(alike[clip.track])
-                       if not any(_together(clip.times, other.times) for other in groups[index])), reverse=True)
+                       if not any(seen_together(clip.times, other.times) for other in groups[index])), reverse=True)
         if not free or free[0][0] < MIN_JOIN:
             continue
         if len(free) > 1 and free[0][0] - free[1][0] < MIN_JOIN_MARGIN:
@@ -164,7 +164,7 @@ def _clip_hue(clip: Clip) -> int | None:
     return main if clip.shirt[main] >= TEAM_SHIRT_SHARE else None
 
 
-def _by_team(clips: list[Clip]) -> list[list[Clip]]:
+def by_team(clips: list[Clip]) -> list[list[Clip]]:
     """The clips in each bright team shirt, and everyone else together."""
     time_in: dict[int | None, int] = {}
     for clip in clips:
@@ -191,7 +191,7 @@ def people_cards(found: list[Clip]) -> list[Card]:
     if not found:
         return []
     fewest = MIN_CARD_SHARE * len(frozenset().union(*(clip.times for clip in found)))
-    groups = sorted((group for team in _by_team(found) for group in _group_team(team, fewest)), key=_size, reverse=True)
+    groups = sorted((group for team in by_team(found) for group in _group_team(team, fewest)), key=_size, reverse=True)
     return [Card(sorted(group, key=lambda clip: -len(clip.times)), _size(group) * SAMPLE_SECONDS, _shirt_hue(group))
             for group in groups[:MAX_CARDS]]
 

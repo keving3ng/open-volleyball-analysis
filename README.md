@@ -169,6 +169,10 @@ click the other person's pictures and press **Split**. A card that is mostly
 someone you've already named offers their name; press Enter if it's right. The pictured clips count as checked; the rest are accepted
 guesses. Clips that aren't clearly anyone are left unnamed. Fit the court first, so spectators get no card.
 
+**Fill in the rest** (on the same page) names everyone's other cards and clips once each person has been named on one
+card. It solves the whole video together: nobody can be in two places at once, and each person's look is learned again
+from their surest clips. Anyone you didn't name stays unnamed. Undo takes the last fill back.
+
 **Other team** is for a match against people you don't need named. Pick one opponent and press it: everyone in the
 same shirt across the whole video is shown, least sure first. Click any who are on your team, then press Enter to
 set the rest aside. People with a real name are left alone. For an opponent in a different shirt, use **Only this

@@ -9,7 +9,11 @@
   header h1 { font-size: 16px; margin: 0; }
   header a { color: #8ab4f8; }
   main { display: flex; gap: 16px; padding: 0 16px 16px; }
-  video { width: min(72vw, 1280px); background: #000; border-radius: 6px; }
+  video { width: min(72vw, 1280px); background: #000; border-radius: 6px; display: block; }
+  .player { position: relative; align-self: flex-start; }
+  .playing { position: absolute; top: 10px; left: 10px; background: rgba(0,0,0,0.75); color: #fff; padding: 5px 10px;
+    border-radius: 5px; font-size: 15px; pointer-events: none; }
+  .playing.serve { background: #ffdc3c; color: #000; }
   .side { display: flex; flex-direction: column; gap: 14px; min-width: 260px; }
   .step h2 { font-size: 14px; margin: 0 0 6px; color: #aaa; font-weight: 500; }
   .choices { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -35,7 +39,10 @@
   <a href="/" id="back">Back to the editor</a>
 </header>
 <main>
-  <video id="video" src="/proxy" muted preload="auto"></video>
+  <div class="player">
+    <video id="video" src="/proxy" muted preload="auto"></video>
+    <div class="playing" id="playing" hidden></div>
+  </div>
   <div class="side">
     <div class="step" id="winnerStep">
       <h2>Who won the point?</h2>
@@ -123,7 +130,12 @@
     document.getElementById("strip").replaceChildren(...chips);
   }
 
-  function playPart(start, end) {
+  function playPart(start, end, label, isServe = false) {
+    // What is playing, said on the video: the end of one rally runs straight into the next rally's serve.
+    const playing = document.getElementById("playing");
+    playing.textContent = label;
+    playing.classList.toggle("serve", isServe);
+    playing.hidden = false;
     stopAt = end;
     video.currentTime = start;
     video.play();
@@ -133,7 +145,9 @@
     const rally = rallies[current];
     const next = rallies[current + 1];
     thenPlay = next ? [next.start, Math.min(next.end, next.start + SERVE_SECONDS)] : null;
-    playPart(Math.max(rally.start, rally.end - END_SECONDS), rally.end);
+    // The first rally may start with the video itself, partway through a point.
+    const midPoint = current === 0 && rally.start < 1 ? " (the video starts partway through it)" : "";
+    playPart(Math.max(rally.start, rally.end - END_SECONDS), rally.end, `End of rally ${current + 1}${midPoint}`);
   }
 
   video.addEventListener("timeupdate", () => {
@@ -141,11 +155,12 @@
     if (thenPlay) {
       const [start, end] = thenPlay;
       thenPlay = null;
-      playPart(start, end);
+      playPart(start, end, `Next serve: whoever serves won rally ${current + 1}`, true);
       return;
     }
     video.pause();
     stopAt = null;
+    document.getElementById("playing").hidden = true;
   });
 
   function pickWinner(side) {
@@ -196,7 +211,7 @@
     else if (key === "enter" && rally && rally.guess && !pickedWinner) pickWinner(rally.guess);
     else if (/^[1-9]$/.test(key) && howList[Number(key) - 1]) pickHow(howList[Number(key) - 1]);
     else if (key === " ") playEndAndNextServe();
-    else if (key === "w" && rally) { thenPlay = null; playPart(rally.start, rally.end); }
+    else if (key === "w" && rally) { thenPlay = null; playPart(rally.start, rally.end, `Whole rally ${current + 1}`); }
     else if (key === "arrowleft") show(current - 1);
     else if (key === "arrowright") show(current + 1);
     else return;

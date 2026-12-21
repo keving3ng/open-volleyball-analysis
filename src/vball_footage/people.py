@@ -26,7 +26,7 @@ MIN_JOIN = 0.45  # a short clip less alike than this to every card is left unnam
 MIN_JOIN_MARGIN = 0.15  # so is one nearly as alike to a second card: a wrong name costs more than none
 TOGETHER_SHARE = 0.3  # clips sharing this much of the shorter one are two people
 MAX_CARDS = 30
-MIN_CARD_SECONDS = 20  # a smaller card is a scrap of someone, not worth a name
+MIN_CARD_SHARE = 0.08  # of the time followed: a smaller card is a scrap of someone, not worth a name
 MIN_LEFT_SECONDS = 8  # less than this left to name on a card isn't worth asking about
 PICTURES = 6
 PICTURE_HEIGHT = 260
@@ -177,10 +177,10 @@ def _by_team(clips: list[Clip]) -> list[list[Clip]]:
     return list(teams.values())
 
 
-def _group_team(team: list[Clip]) -> list[list[Clip]]:
+def _group_team(team: list[Clip], fewest: float) -> list[list[Clip]]:
     clips = _from_average(team)
     groups = _join_alike([clip for clip in clips if len(clip.times) >= MIN_SEED_SAMPLES])
-    groups = [group for group in groups if _size(group) * SAMPLE_SECONDS >= MIN_CARD_SECONDS]
+    groups = [group for group in groups if _size(group) >= fewest]
     kept = {clip.track for group in groups for clip in group}
     _add_leftovers(groups, [clip for clip in clips if clip.track not in kept])
     return groups
@@ -190,7 +190,8 @@ def people_cards(found: list[Clip]) -> list[Card]:
     """One card per person found, the most seen first; within a card, its longest clips first."""
     if not found:
         return []
-    groups = sorted((group for team in _by_team(found) for group in _group_team(team)), key=_size, reverse=True)
+    fewest = MIN_CARD_SHARE * len(frozenset().union(*(clip.times for clip in found)))
+    groups = sorted((group for team in _by_team(found) for group in _group_team(team, fewest)), key=_size, reverse=True)
     return [Card(sorted(group, key=lambda clip: -len(clip.times)), _size(group) * SAMPLE_SECONDS, _shirt_hue(group))
             for group in groups[:MAX_CARDS]]
 

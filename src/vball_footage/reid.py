@@ -32,6 +32,7 @@ PIXEL_MAX = 255.0
 MIN_CROP_PIXELS = 4
 FEATURE_DIM = 512
 SAMPLES_PER_TRACK = 5
+MIN_TRACK_SAMPLES = 8  # about 2 seconds, as the editor's naming queue
 EMBEDDINGS_FILE_NAME = "track_embeddings.npz"
 OUTLINED = "outlined"  # crops blanked outside the body outline
 WHOLE_BOX = "box"  # crops as the box: embeddings made before outlines
@@ -154,11 +155,12 @@ def read_track_embeddings(path: Path, tracks_path: Path) -> dict[int, np.ndarray
 
 
 def run_track_embeddings(video: Path, review_dir: Path, weights: Path = DEFAULT_REID_WEIGHTS) -> int:
-    """Embed every track in review/tracks.json; returns how many."""
+    """Embed the tracks in review/tracks.json long enough to be offered for naming; returns how many. Most tracks are
+    shorter scraps, and drawing the outlines for those took most of the time."""
     tracks_path = review_dir / "tracks.json"
     from vball_footage.body_outline import Outliner
 
-    tracks = json.loads(tracks_path.read_text())["tracks"]
+    tracks = [track for track in json.loads(tracks_path.read_text())["tracks"] if len(track["samples"]) >= MIN_TRACK_SAMPLES]
     vectors = embed_tracks(video, tracks, ReidModel(weights), Outliner().outline)
     write_track_embeddings(vectors, tracks_path, review_dir / EMBEDDINGS_FILE_NAME)
     return len(vectors)

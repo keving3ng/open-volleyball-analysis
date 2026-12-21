@@ -75,7 +75,8 @@ def _has_colours(detections: Path) -> bool:
         return COLOURS_ENTRY in saved.namelist()
 
 
-def _share_named(tracks: list[dict], roster: Roster, court_json: Path) -> float:
+def _share_named(tracks: list[dict], spans: list[dict[str, float]], roster: Roster, court_json: Path) -> float:
+    """Of the time people are on court during rallies; players are followed between rallies too."""
     stretches = stretches_of(tracks, roster)
     maps = read_court_maps(court_json)
     on_court = on_court_tracks(stretches, maps) if maps else {int(stretch["id"]) for stretch in stretches}
@@ -84,7 +85,7 @@ def _share_named(tracks: list[dict], roster: Roster, court_json: Path) -> float:
     for stretch in stretches:
         if int(stretch["id"]) not in on_court:
             continue
-        seen = len(stretch["samples"])
+        seen = sum(any(span["start"] <= sample["t"] <= span["end"] for span in spans) for sample in stretch["samples"])
         total += seen
         if int(stretch["id"]) in aside or player_for(stretch, roster) is not None:
             settled += seen
@@ -99,7 +100,7 @@ def read_progress(review: Path, ball_track: Path | None) -> Progress:
     share = 0.0
     if tracks_json.exists():
         tracks = json.loads(tracks_json.read_text())["tracks"]
-        share = _share_named(tracks, read_roster(review / ROSTER_FILE_NAME), review / COURT_FILE_NAME)
+        share = _share_named(tracks, spans, read_roster(review / ROSTER_FILE_NAME), review / COURT_FILE_NAME)
     outcomes = read_outcomes(review / OUTCOMES_FILE_NAME)
     checked = read_touches(review / TOUCHES_FILE_NAME).checked
     return Progress(

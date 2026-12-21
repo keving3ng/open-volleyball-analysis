@@ -4,7 +4,13 @@ from pathlib import Path
 
 import pytest
 
-from vball_footage.guide import Progress, finish_step, guide_state, steps_for
+from vball_footage.guide import (
+    Progress,
+    finish_step,
+    guide_state,
+    read_progress,
+    steps_for,
+)
 
 FRESH = Progress(court_saved=False, clips=20, clips_to_check=4, players_found=False, share_named=0.0, outcomes=0, touches=0)
 
@@ -42,3 +48,13 @@ def test_a_step_called_finished_stays_finished(tmp_path: Path) -> None:
     assert finish_step(tmp_path, "court")
     assert not finish_step(tmp_path, "nonsense")
     assert [step["name"] for step in guide_state(tmp_path, None) if step["done"]] == ["court", "clips"]
+
+
+def test_time_between_rallies_does_not_count_as_left_to_name(tmp_path: Path) -> None:
+    def track(track_id: int, times: list[float]) -> dict[str, object]:
+        return {"id": track_id, "group": None, "samples": [{"t": time, "box": [0, 0, 50, 100]} for time in times]}
+
+    (tmp_path / "spans.json").write_text(json.dumps({"spans": [{"start": 0.0, "end": 5.0}]}))
+    (tmp_path / "tracks.json").write_text(json.dumps({"tracks": [track(1, [1.0, 2.0]), track(2, [8.0, 9.0])]}))
+    (tmp_path / "roster.json").write_text(json.dumps({"players": [{"id": "p1", "name": "Ann", "groups": [], "tracks": [1]}]}))
+    assert read_progress(tmp_path, None).share_named == 1.0

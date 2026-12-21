@@ -193,10 +193,8 @@ def _process(video: Path, work_dir: Path, options: argparse.Namespace) -> None:
 
 def _run_tracking(video: Path, work_dir: Path) -> None:
     review_dir = _review_dir(work_dir)
-    spans_payload = json.loads((review_dir / "spans.json").read_text())
-    spans = [(span["start"], span["end"]) for span in spans_payload["spans"]]
     fresh = review_dir / "tracks_new.json"
-    count = run_tracking(video, spans, fresh)
+    count = run_tracking(video, _trim_window(video, work_dir), fresh)
     replace_tracks(review_dir, fresh)
     print(f"{count} tracks written to {review_dir / 'tracks.json'}", flush=True)
 

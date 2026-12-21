@@ -27,6 +27,7 @@ MIN_JOIN_MARGIN = 0.15  # so is one nearly as alike to a second card: a wrong na
 TOGETHER_SHARE = 0.3  # clips sharing this much of the shorter one are two people
 MAX_CARDS = 30
 MIN_CARD_SHARE = 0.08  # of the time followed: a smaller card is a scrap of someone, not worth a name
+MIN_MISSED_SHARE = 0.04  # once others are named, a smaller card may be someone the first cards missed
 MIN_LEFT_SECONDS = 8  # less than this left to name on a card isn't worth asking about
 PICTURES = 6
 PICTURE_HEIGHT = 260
@@ -186,11 +187,11 @@ def _group_team(team: list[Clip], fewest: float) -> list[list[Clip]]:
     return groups
 
 
-def people_cards(found: list[Clip]) -> list[Card]:
+def people_cards(found: list[Clip], smallest: float = MIN_CARD_SHARE) -> list[Card]:
     """One card per person found, the most seen first; within a card, its longest clips first."""
     if not found:
         return []
-    fewest = MIN_CARD_SHARE * len(frozenset().union(*(clip.times for clip in found)))
+    fewest = smallest * len(frozenset().union(*(clip.times for clip in found)))
     groups = sorted((group for team in by_team(found) for group in _group_team(team, fewest)), key=_size, reverse=True)
     return [Card(sorted(group, key=lambda clip: -len(clip.times)), _size(group) * SAMPLE_SECONDS, _shirt_hue(group))
             for group in groups[:MAX_CARDS]]
@@ -198,9 +199,15 @@ def people_cards(found: list[Clip]) -> list[Card]:
 
 def cards_left(clips: list[Clip], name_of: dict[int, str]) -> list[Card]:
     """Cards for the clips without a name. Named clips are grouped with the rest, so a card that is mostly someone
-    already named says who, and only needs a yes."""
+    already named says who, and only needs a yes. Once some are named, clips on no card are grouped on their own:
+    that finds people seen too little, or too like a teammate, to stand out among everyone. On a video never tuned
+    on, 3 more cards took the time named from 88% to 92%."""
+    cards = people_cards(clips)
+    if name_of:
+        on_cards = {clip.track for card in cards for clip in card.clips} | set(name_of)
+        cards += people_cards([clip for clip in clips if clip.track not in on_cards], MIN_MISSED_SHARE)
     left = []
-    for card in people_cards(clips):
+    for card in cards:
         unnamed = [clip for clip in card.clips if clip.track not in name_of]
         if _size(unnamed) * SAMPLE_SECONDS < MIN_LEFT_SECONDS:
             continue

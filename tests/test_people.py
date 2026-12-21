@@ -53,3 +53,10 @@ def test_a_card_mostly_of_someone_named_offers_their_name_for_the_rest() -> None
     clips = [_clip(1, (1, 0, 0), 0), _clip(2, (1, 0.1, 0), 100), _clip(3, (0, 0, 1), 200)]
     left = {tuple(clip.track for clip in card.clips): card.name for card in cards_left(clips, {1: "Ann"})}
     assert left == {(2,): "Ann", (3,): None}
+
+
+def test_someone_seen_too_little_gets_a_card_once_the_others_are_named() -> None:
+    clips = [_clip(1, (1, 0, 0), 0, count=600), _clip(2, (0, 1, 0), 0, count=600), _clip(3, (0, 0, 1), 0, count=40)]
+    assert {clip.track for card in cards_left(clips, {}) for clip in card.clips} == {1, 2}
+    left = cards_left(clips, {1: "Ann", 2: "Bo"})
+    assert [[clip.track for clip in card.clips] for card in left] == [[3]]

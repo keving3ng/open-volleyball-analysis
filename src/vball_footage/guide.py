@@ -32,7 +32,7 @@ MOST_NAMED = 0.8  # of the time on court: enough to go from naming people to che
 NEARLY_ALL_NAMED = 0.95
 STEP_TITLES = {"court": "Fit the court", "clips": "Check clips", "find": "Find players", "names": "Name everyone",
                "guesses": "Check guesses", "outcomes": "Who won", "touches": "Touches", "stats": "Stats and export"}
-LOOKS_ENTRY = "looks.npy"  # in person_detections.npz only when it was made by the current player finder
+COLOURS_ENTRY = "colours.npy"  # in person_detections.npz only when it was made by the current player finder
 
 
 @dataclass(frozen=True)
@@ -68,11 +68,11 @@ def clips_to_check(ball_track: Path | None, spans: list[dict[str, float]],
     return [span for span, fast in zip(unreviewed, seconds, strict=True) if fast < CHECK_FAST_BALL_SECONDS]
 
 
-def _has_looks(detections: Path) -> bool:
+def _has_colours(detections: Path) -> bool:
     if not detections.exists():
         return False
     with zipfile.ZipFile(detections) as saved:
-        return LOOKS_ENTRY in saved.namelist()
+        return COLOURS_ENTRY in saved.namelist()
 
 
 def _share_named(tracks: list[dict], roster: Roster, court_json: Path) -> float:
@@ -95,7 +95,7 @@ def read_progress(review: Path, ball_track: Path | None) -> Progress:
     spans_json, tracks_json = review / "spans.json", review / TRACKS_FILE_NAME
     saved = json.loads(spans_json.read_text()) if spans_json.exists() else {}
     spans = saved.get("spans", [])
-    found = tracks_json.exists() and _has_looks(review / DETECTIONS_FILE_NAME)
+    found = tracks_json.exists() and _has_colours(review / DETECTIONS_FILE_NAME)
     share = 0.0
     if tracks_json.exists():
         tracks = json.loads(tracks_json.read_text())["tracks"]

@@ -51,6 +51,7 @@ class Detection:
     score: float
     appearance: np.ndarray | None = field(default=None, compare=False)
     look: np.ndarray | None = field(default=None, compare=False)  # unit vector from the re-identification model
+    colours: np.ndarray | None = field(default=None, compare=False)  # down the body, from person_change.py
 
 
 @dataclass
@@ -327,6 +328,7 @@ Frame = tuple[float, list[Detection]]
 
 def detect_in_spans(video: Path, spans: list[tuple[float, float]]) -> list[Frame]:
     """People detected at SAMPLE_FPS inside the spans, each with its shirt-colour histogram and look."""
+    from vball_footage.person_change import body_colours  # noqa: PLC0415 - person_change imports this module
     from vball_footage.reid import ReidModel  # noqa: PLC0415 - needs torch, an optional extra
 
     device = select_device()
@@ -352,7 +354,7 @@ def detect_in_spans(video: Path, spans: list[tuple[float, float]]) -> list[Frame
         people = [person for person in detect_people(model, device, small_rgb) if person.score >= MIN_PLAYER_SCORE]
         boxes = [tuple(edge / scale for edge in person.box) for person in people]
         looks = reid.embed(frame, boxes)
-        frames.append((time, [Detection(box, person.score, appearance_signature(frame, box), look)
+        frames.append((time, [Detection(box, person.score, appearance_signature(frame, box), look, body_colours(frame, box))
                               for person, box, look in zip(people, boxes, looks, strict=True)]))
         next_time = next(wanted, None)
     capture.release()
@@ -360,10 +362,13 @@ def detect_in_spans(video: Path, spans: list[tuple[float, float]]) -> list[Frame
 
 
 def tracks_from_frames(frames: list[Frame]) -> tuple[list[Track], dict[int, int]]:
-    """Link detections into tracks, then group tracks by appearance."""
+    """Link detections into tracks, cut each where its person changes, then group tracks by appearance."""
+    from vball_footage.person_change import cut_at_changes  # noqa: PLC0415 - person_change imports this module
+
     tracks: list[Track] = []
     for time, detections in frames:
         link_detections(tracks, detections, time)
+    tracks = cut_at_changes(tracks, frames)
     return tracks, group_by_appearance(tracks)
 
 
@@ -378,18 +383,21 @@ def save_frames(frames: list[Frame], out_path: Path) -> None:
         scores=np.array([det.score for _, det in rows], dtype=np.float32),
         appearances=np.array([det.appearance for _, det in rows], dtype=np.float32).reshape(-1, bins),
         looks=np.array([det.look for _, det in rows if det.look is not None], dtype=np.float32),
+        colours=np.array([det.colours for _, det in rows if det.colours is not None], dtype=np.float32),
     )
 
 
 def load_frames(path: Path) -> list[Frame]:
     data = np.load(path)
     by_time: dict[float, list[Detection]] = {float(time): [] for time in data["frame_times"]}
-    # Files from before looks were saved have none, and are linked by place alone.
-    looks = data["looks"] if "looks" in data and len(data["looks"]) else [None] * len(data["times"])
-    rows = zip(data["times"], data["boxes"], data["scores"], data["appearances"], looks, strict=True)
-    for time, box, score, appearance, look in rows:
+    # Files from before looks were saved have none, and are linked by place alone; ones without body colours
+    # aren't cut where the person changes.
+    looks, colours = (data[name] if name in data and len(data[name]) else [None] * len(data["times"])
+                      for name in ("looks", "colours"))
+    rows = zip(data["times"], data["boxes"], data["scores"], data["appearances"], looks, colours, strict=True)
+    for time, box, score, appearance, look, bands in rows:
         x1, y1, x2, y2 = (float(value) for value in box)
-        by_time[float(time)].append(Detection((x1, y1, x2, y2), float(score), appearance.astype(np.float64), look))
+        by_time[float(time)].append(Detection((x1, y1, x2, y2), float(score), appearance.astype(np.float64), look, bands))
     return sorted(by_time.items())
 
 

@@ -1,6 +1,6 @@
 import numpy as np
 
-from vball_footage.people import Card, Clip, card_json, people_cards
+from vball_footage.people import Card, Clip, card_json, cards_left, people_cards
 from vball_footage.tracking import APPEARANCE_BINS
 
 PLAIN, PINK = np.eye(APPEARANCE_BINS)[-1], np.eye(APPEARANCE_BINS)[11]
@@ -41,9 +41,15 @@ def test_a_second_person_on_a_card_is_pictured_with_their_clips() -> None:
     assert sorted(track for picture in odd for track in picture["clips"]) == [20, 21]
 
 
-def test_different_shirts_keep_somewhat_alike_people_apart() -> None:
+def test_a_bright_team_shirt_keeps_alike_people_apart() -> None:
     def cards_with(shirt: np.ndarray) -> list[set[int]]:
-        return _tracks_on_cards([_clip(1, (1, 0, 0), 0), _clip(2, (1, 0.9, 0), 100, shirt=shirt), _clip(3, (0, 0, 1), 200)])
+        return _tracks_on_cards([_clip(1, (1, 0, 0), 0), _clip(2, (1, 0.1, 0), 100, shirt=shirt), _clip(3, (0, 0, 1), 200)])
 
     assert {1, 2} in cards_with(PLAIN)
     assert {1, 2} not in cards_with(PINK)
+
+
+def test_a_card_mostly_of_someone_named_offers_their_name_for_the_rest() -> None:
+    clips = [_clip(1, (1, 0, 0), 0), _clip(2, (1, 0.1, 0), 100), _clip(3, (0, 0, 1), 200)]
+    left = {tuple(clip.track for clip in card.clips): card.name for card in cards_left(clips, {1: "Ann"})}
+    assert left == {(2,): "Ann", (3,): None}

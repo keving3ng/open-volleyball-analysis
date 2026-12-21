@@ -165,7 +165,8 @@ nobody in it (a post, a bag, a shadow), and keeps it as a detector mistake.
 **Name everyone** (in the Players panel) is the quickest way to label a video: one card per person, most seen
 first, each with pictures from their most different clips. Type a name and press Enter, and every clip on the card
 gets it. **Other team** sets a card aside with every other card in the same bright shirt. If a card shows two people,
-click the other person's pictures and press **Split**. The pictured clips count as checked; the rest are accepted
+click the other person's pictures and press **Split**. A card that is mostly
+someone you've already named offers their name; press Enter if it's right. The pictured clips count as checked; the rest are accepted
 guesses. Clips that aren't clearly anyone are left unnamed. Fit the court first, so spectators get no card.
 
 **Other team** is for a match against people you don't need named. Pick one opponent and press it: everyone in the

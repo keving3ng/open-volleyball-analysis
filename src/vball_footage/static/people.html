@@ -49,15 +49,15 @@
   function splitCard(card, marked) {
     // The marked pictures, with the clips most like each, become a card of their own right after this one.
     const parts = [card.pictures.filter((picture) => !marked.has(picture)), card.pictures.filter((picture) => marked.has(picture))]
-      .map((pictures) => makeCard({ pictures, shirt: card.shirt }));
+      .map((pictures, index) => makeCard({ pictures, shirt: card.shirt, name: index === 0 ? card.name : null }));
     cards.splice(cards.indexOf(card), 1, ...parts);
     card.element.replaceWith(...parts.map((part) => part.element));
     showProgress();
     parts[0].element.querySelector("input").focus();
   }
 
-  function makeCard({ pictures, shirt }) {
-    const card = { pictures, shirt, answer: null };
+  function makeCard({ pictures, shirt, name }) {
+    const card = { pictures, shirt, name, answer: null };  // name: who it looks to be, not an answer until Enter
     card.element = cardElement(card);
     return card;
   }
@@ -139,7 +139,7 @@
       return image;
     }));
     const line = Object.assign(document.createElement("div"), { className: "line" });
-    const input = Object.assign(document.createElement("input"), { placeholder: "Name", maxLength: 60, autocomplete: "off" });
+    const input = Object.assign(document.createElement("input"), { placeholder: "Name", maxLength: 60, autocomplete: "off", value: card.name || "" });
     input.setAttribute("list", "names");
     input.addEventListener("keydown", (event) => {
       if (event.key !== "Enter" || event.isComposing) return;
@@ -154,7 +154,7 @@
     });
     line.append(input, split, ...buttons);
     const about = Object.assign(document.createElement("div"), { className: "note",
-      textContent: `${clock(secondsOf(card))} on court in ${tracksOf(card).length} clips` });
+      textContent: `${card.name ? `Looks like ${card.name}: press Enter if so · ` : ""}${clock(secondsOf(card))} on court in ${tracksOf(card).length} clips` });
     element.append(pictures, line, about);
     return element;
   }

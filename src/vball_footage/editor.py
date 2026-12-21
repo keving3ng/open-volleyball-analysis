@@ -40,7 +40,7 @@ from vball_footage.export import (
 )
 from vball_footage.find_players_job import FindPlayersJob
 from vball_footage.guide import clips_to_check, finish_step, guide_state
-from vball_footage.people import card_json, clips_from, people_cards, person_picture
+from vball_footage.people import card_json, cards_left, clips_from, person_picture
 from vball_footage.player_stats import player_stats
 from vball_footage.player_suggest import Suggester, on_court_tracks, split_touched
 from vball_footage.rally_outcomes import (
@@ -808,11 +808,12 @@ def _people_state(files: EditorFiles) -> dict[str, object]:
     if stretches and not clips:
         return {"ready": False, "cards": []}
     aside = {*roster.skipped, *roster.mixed, *roster.not_person, *roster.not_player, *roster.other_team}
-    named = {int(stretch["id"]) for stretch in stretches if player_for(stretch, roster) is not None}
+    names = {player.id: player.name for player in roster.players}
+    name_of = {int(stretch["id"]): names[owner] for stretch in stretches if (owner := player_for(stretch, roster)) is not None}
     maps = read_court_maps(review / COURT_FILE_NAME)
     on_court = on_court_tracks(stretches, maps) if maps else {clip.track for clip in clips}
-    left = [clip for clip in clips if clip.track in on_court - aside - named]
-    return {"ready": True, "cards": [card_json(card) for card in people_cards(left)]}
+    left = [clip for clip in clips if clip.track in on_court - aside]
+    return {"ready": True, "cards": [card_json(card) for card in cards_left(left, name_of)]}
 
 
 def _stretch_key(track: dict) -> tuple[int, float, float, int]:

@@ -1,11 +1,12 @@
 """Group a video's clips into people, so each person is named once instead of clip by clip.
 
-A clip is summed up by its look (the average of its boxes' re-identification vectors, saved by --track) and its
-shirt colours, leaving out boxes that overlap someone else. Looks are measured from the video's average person:
-everyone in one gym looks alike to the model otherwise. The longer clips are joined, most alike first, never two
-seen at the same moment: those are two people. Each group is shown as one card; shorter clips then join the card
-they are clearly most like. On 12 hand-named home gym rallies, 14 cards for 12 people put the right name on 92% of
-the named boxes in the longer clips. Without shirt colours, a team in bright pink got mixed with one in black.
+A clip is summed up by what its boxes show on average (look and colours down the body, from person_change.py),
+leaving out boxes that overlap someone else, and measured from the average clip of its team. The longer clips are
+joined, most alike first, never two seen at the same moment (those are two people) and never one in the other team's
+bright shirt with one who isn't. Each group is shown as one card; shorter clips then join the card they are clearly
+most like. On a tournament video with a team mostly in black, 94% of the hand-checked boxes on
+a card were its main person's (about 65% before clips were cut where the person changes); on 12 hand-named home gym
+rallies, 95%.
 """
 
 from dataclasses import dataclass, replace
@@ -15,24 +16,25 @@ import cv2
 import numpy as np
 
 from vball_footage.court import frame_at
-from vball_footage.tracking import CLEAR_OVERLAP, HUE_BINS, iou, load_frames
+from vball_footage.person_change import box_details, box_key, most_overlap
+from vball_footage.tracking import CLEAR_OVERLAP, HUE_BINS, load_frames
 
 SAMPLE_SECONDS = 0.25
 MIN_SEED_SAMPLES = 16  # 4 seconds: shorter clips are too unsure to start a person from
-SHIRT_WEIGHT = 0.6  # how much two entirely different shirts count against two alike looks
-SAME_PERSON = 0.15  # likeness (look minus shirt difference, both from the average person) that joins two clips
-MIN_JOIN = 0.2  # a short clip less alike than this to every card is left unnamed
-MIN_JOIN_MARGIN = 0.1  # so is one nearly as alike to a second card: a wrong name costs more than none
+SAME_PERSON = 0.45  # likeness, both measured from the average person, that joins two clips
+MIN_JOIN = 0.45  # a short clip less alike than this to every card is left unnamed
+MIN_JOIN_MARGIN = 0.15  # so is one nearly as alike to a second card: a wrong name costs more than none
 TOGETHER_SHARE = 0.3  # clips sharing this much of the shorter one are two people
 MAX_CARDS = 30
 MIN_CARD_SECONDS = 20  # a smaller card is a scrap of someone, not worth a name
+MIN_LEFT_SECONDS = 8  # less than this left to name on a card isn't worth asking about
 PICTURES = 6
 PICTURE_HEIGHT = 260
 MIN_SHIRT_SHARE = 0.4  # a card's shirt has a colour of its own when one hue fills this much of the chest
+TEAM_SHIRT_SHARE = 0.25  # a clip is in a bright shirt when one hue fills this much of the chest
+TEAM_TIME_SHARE = 0.25  # a bright shirt worn for this much of everyone's time is a team's, not one person's
 TINY = 1e-6
 NEVER = -9.0
-
-BoxKey = tuple[float, tuple[float, ...]]
 
 
 @dataclass(frozen=True, eq=False)
@@ -57,6 +59,7 @@ class Card:
     clips: list[Clip]
     seconds: float
     shirt: int | None  # its shirt's hue, or None for black, grey and white
+    name: str | None = None  # who it looks to be, from clips already named
 
 
 def _unit(vectors: np.ndarray) -> np.ndarray:
@@ -73,34 +76,22 @@ def _from_average(clips: list[Clip]) -> list[Clip]:
     return [replace(clip, look=_unit(clip.look - average)) for clip in clips]
 
 
-def _likeness(looks: np.ndarray, shirts: np.ndarray, other_looks: np.ndarray, other_shirts: np.ndarray) -> np.ndarray:
-    shirt_difference = np.abs(shirts[:, None] - other_shirts[None]).sum(axis=2) / 2
-    return looks @ other_looks.T - SHIRT_WEIGHT * shirt_difference
-
-
-def _box_key(time: float, box: list[float] | tuple[float, ...]) -> BoxKey:
-    return round(time, 2), tuple(round(float(edge)) for edge in box)
-
-
-def _looks_by_box(detections: Path) -> dict[BoxKey, _BoxLook]:
-    """Every detected box's look and shirt, for videos tracked since looks were saved."""
-    looks = {}
-    for time, found in load_frames(detections):
-        for index, detection in enumerate(found):
-            if detection.look is None or detection.appearance is None:
-                continue
-            clear = all(iou(detection.box, other.box) < CLEAR_OVERLAP
-                        for other_index, other in enumerate(found) if other_index != index)
-            looks[_box_key(time, detection.box)] = _BoxLook(detection.look, detection.appearance, clear)
-    return looks
+def _boxes_shown(detections: Path) -> dict[tuple[float, tuple[float, ...]], _BoxLook]:
+    """What every detected box shows, for videos tracked since body colours were saved."""
+    frames = load_frames(detections)
+    details = box_details(frames)
+    if not details:
+        return {}
+    return {box_key(time, box.box): _BoxLook(details[box_key(time, box.box)], box.appearance, most_overlap(box, found) < CLEAR_OVERLAP)
+            for time, found in frames for box in found}
 
 
 def clips_from(stretches: list[dict], detections: Path) -> list[Clip]:
-    """The stretches with their looks; none when the video was tracked before looks were saved."""
-    looks = _looks_by_box(detections)
+    """The stretches with their looks; none when the video was tracked before body colours were saved."""
+    looks = _boxes_shown(detections)
     clips = []
     for stretch in stretches:
-        keyed = [(sample, _box_key(sample["t"], sample["box"])) for sample in stretch["samples"]]
+        keyed = [(sample, box_key(sample["t"], sample["box"])) for sample in stretch["samples"]]
         seen = [(sample, looks[key]) for sample, key in keyed if key in looks]
         if not seen:
             continue
@@ -123,9 +114,9 @@ def _join_alike(seeds: list[Clip]) -> list[list[Clip]]:
     count = len(seeds)
     if count == 0:
         return []
-    looks, shirts = np.stack([clip.look for clip in seeds]), np.stack([clip.shirt for clip in seeds])
+    looks = np.stack([clip.look for clip in seeds])
     apart = np.array([[_together(first.times, second.times) for second in seeds] for first in seeds])
-    alike = np.where(apart, NEVER, _likeness(looks, shirts, looks, shirts))
+    alike = np.where(apart, NEVER, looks @ looks.T)
     np.fill_diagonal(alike, NEVER)
     weight = _weights(seeds)
     groups = [[clip] for clip in seeds]
@@ -151,8 +142,7 @@ def _add_leftovers(groups: list[list[Clip]], leftovers: list[Clip]) -> None:
     if not groups:
         return
     looks = _unit(np.stack([np.average([clip.look for clip in group], axis=0, weights=_weights(group)) for group in groups]))
-    shirts = np.stack([np.average([clip.shirt for clip in group], axis=0, weights=_weights(group)) for group in groups])
-    alike = {clip.track: _likeness(clip.look[None], clip.shirt[None], looks, shirts)[0] for clip in leftovers}
+    alike = {clip.track: looks @ clip.look for clip in leftovers}
     for clip in sorted(leftovers, key=lambda clip: -float(alike[clip.track].max())):
         free = sorted(((float(likeness), index) for index, likeness in enumerate(alike[clip.track])
                        if not any(_together(clip.times, other.times) for other in groups[index])), reverse=True)
@@ -169,17 +159,57 @@ def _shirt_hue(group: list[Clip]) -> int | None:
     return main if main < HUE_BINS and chest[main] >= MIN_SHIRT_SHARE else None
 
 
+def _clip_hue(clip: Clip) -> int | None:
+    main = int(np.argmax(clip.shirt[:HUE_BINS]))
+    return main if clip.shirt[main] >= TEAM_SHIRT_SHARE else None
+
+
+def _by_team(clips: list[Clip]) -> list[list[Clip]]:
+    """The clips in each bright team shirt, and everyone else together."""
+    time_in: dict[int | None, int] = {}
+    for clip in clips:
+        time_in[_clip_hue(clip)] = time_in.get(_clip_hue(clip), 0) + len(clip.times)
+    team_hues = {hue for hue, time in time_in.items() if hue is not None and time >= TEAM_TIME_SHARE * _size(clips)}
+    teams: dict[int | None, list[Clip]] = {}
+    for clip in clips:
+        hue = _clip_hue(clip)
+        teams.setdefault(hue if hue in team_hues else None, []).append(clip)
+    return list(teams.values())
+
+
+def _group_team(team: list[Clip]) -> list[list[Clip]]:
+    clips = _from_average(team)
+    groups = _join_alike([clip for clip in clips if len(clip.times) >= MIN_SEED_SAMPLES])
+    groups = [group for group in groups if _size(group) * SAMPLE_SECONDS >= MIN_CARD_SECONDS]
+    kept = {clip.track for group in groups for clip in group}
+    _add_leftovers(groups, [clip for clip in clips if clip.track not in kept])
+    return groups
+
+
 def people_cards(found: list[Clip]) -> list[Card]:
     """One card per person found, the most seen first; within a card, its longest clips first."""
     if not found:
         return []
-    clips = _from_average(found)
-    groups = sorted(_join_alike([clip for clip in clips if len(clip.times) >= MIN_SEED_SAMPLES]), key=_size, reverse=True)
-    shown = groups[:MAX_CARDS]
-    kept = {clip.track for group in shown for clip in group}
-    _add_leftovers(shown, [clip for clip in clips if clip.track not in kept])
+    groups = sorted((group for team in _by_team(found) for group in _group_team(team)), key=_size, reverse=True)
     return [Card(sorted(group, key=lambda clip: -len(clip.times)), _size(group) * SAMPLE_SECONDS, _shirt_hue(group))
-            for group in shown if _size(group) * SAMPLE_SECONDS >= MIN_CARD_SECONDS]
+            for group in groups[:MAX_CARDS]]
+
+
+def cards_left(clips: list[Clip], name_of: dict[int, str]) -> list[Card]:
+    """Cards for the clips without a name. Named clips are grouped with the rest, so a card that is mostly someone
+    already named says who, and only needs a yes."""
+    left = []
+    for card in people_cards(clips):
+        unnamed = [clip for clip in card.clips if clip.track not in name_of]
+        if _size(unnamed) * SAMPLE_SECONDS < MIN_LEFT_SECONDS:
+            continue
+        time_as: dict[str, int] = {}
+        for clip in card.clips:
+            if clip.track in name_of:
+                time_as[name_of[clip.track]] = time_as.get(name_of[clip.track], 0) + len(clip.times)
+        name = max(time_as, key=time_as.__getitem__) if time_as else None
+        left.append(Card(unnamed, _size(unnamed) * SAMPLE_SECONDS, card.shirt, name))
+    return left
 
 
 def _pictured(clips: list[Clip]) -> list[Clip]:
@@ -216,6 +246,6 @@ def card_json(card: Card) -> dict[str, object]:
     stands_for: list[list[Clip]] = [[] for _ in pictured]
     for clip in card.clips:
         stands_for[int(np.argmax(looks @ clip.look))].append(clip)
-    return {"shirt": card.shirt,
+    return {"shirt": card.shirt, "name": card.name,
             "pictures": [{"track": clip.track, "t": clip.best_time, "box": clip.best_box, "clips": [other.track for other in like],
                           "seconds": _size(like) * SAMPLE_SECONDS} for clip, like in zip(pictured, stands_for, strict=True)]}

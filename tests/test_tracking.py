@@ -14,6 +14,7 @@ from vball_footage.tracking import (
     link_detections,
     load_frames,
     match_score,
+    progress_line,
     save_frames,
 )
 
@@ -140,3 +141,7 @@ def test_shirt_signature_tells_black_from_white_and_ignores_the_background() -> 
     white = appearance_signature(frame, (0.0, 0.0, 100.0, 200.0))
     assert black.argmax() != white.argmax()
     assert black.argmax() >= APPEARANCE_BINS - 3  # a shade bin, not a hue bin
+
+
+def test_progress_says_how_far_and_how_long_is_left() -> None:
+    assert progress_line(25, 100, 60.0) == "Step 1 of 3, looking for people: 25%, about 3 min left"

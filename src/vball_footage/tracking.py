@@ -10,6 +10,7 @@ Detections are saved in review/person_detections.npz so linking and grouping can
 detector.
 """
 
+import time as clock
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -19,6 +20,7 @@ import numpy as np
 PERSON_LABEL = 1
 MIN_DETECTION_SCORE = 0.5
 MIN_PLAYER_SCORE = 0.7  # the stronger detector is surer of real people
+PROGRESS_EVERY_SAMPLES = 40  # about every ten seconds of video
 MIN_SAME_LOOK = 0.7  # a box less alike than this is someone else, however close
 LOOK_WEIGHT = 0.7  # look against place, when both fit
 MAX_SHIRT_DIFFERENCE = 0.6  # half the chest in other colours is someone else
@@ -337,8 +339,10 @@ def detect_in_spans(video: Path, spans: list[tuple[float, float]]) -> list[Frame
     reid = ReidModel()
     capture = cv2.VideoCapture(str(video))
     fps = capture.get(cv2.CAP_PROP_FPS) or 30.0
-    wanted = iter(sample_times_in(spans, 1.0 / SAMPLE_FPS))
+    all_times = list(sample_times_in(spans, 1.0 / SAMPLE_FPS))
+    wanted = iter(all_times)
     next_time = next(wanted, None)
+    started = clock.monotonic()
     frames: list[Frame] = []
     frame_index = 0
     while next_time is not None:
@@ -357,8 +361,17 @@ def detect_in_spans(video: Path, spans: list[tuple[float, float]]) -> list[Frame
         frames.append((time, [Detection(box, person.score, appearance_signature(frame, box), look, body_colours(frame, box))
                               for person, box, look in zip(people, boxes, looks, strict=True)]))
         next_time = next(wanted, None)
+        if len(frames) % PROGRESS_EVERY_SAMPLES == 0:
+            print(progress_line(len(frames), len(all_times), clock.monotonic() - started), flush=True)
     capture.release()
     return frames
+
+
+def progress_line(done: int, total: int, elapsed_seconds: float) -> str:
+    """How far through looking for people, and roughly how long is left at the pace so far."""
+    share = done / total if total else 1.0
+    left = elapsed_seconds * (1 - share) / share if share else 0.0
+    return f"Step 1 of 3, looking for people: {round(share * 100)}%, about {max(1, round(left / 60))} min left"
 
 
 def tracks_from_frames(frames: list[Frame]) -> tuple[list[Track], dict[int, int]]:
@@ -409,6 +422,7 @@ def run_tracking(video: Path, window: tuple[float, float], out_path: Path) -> in
     rally time, from 65% when every rally started afresh."""
     frames = detect_in_spans(video, [window])
     save_frames(frames, out_path.with_name(DETECTIONS_FILE_NAME))
+    print("Step 2 of 3: following each person from frame to frame", flush=True)
     tracks, groups = tracks_from_frames(frames)
     write_tracks_json(tracks, groups, out_path)
     return len(tracks)

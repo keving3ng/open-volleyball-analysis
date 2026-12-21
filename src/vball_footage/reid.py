@@ -161,6 +161,7 @@ def run_track_embeddings(video: Path, review_dir: Path, weights: Path = DEFAULT_
     from vball_footage.body_outline import Outliner
 
     tracks = [track for track in json.loads(tracks_path.read_text())["tracks"] if len(track["samples"]) >= MIN_TRACK_SAMPLES]
+    print(f"Step 3 of 3: learning how each of {len(tracks)} people looks, for the name guesses", flush=True)
     vectors = embed_tracks(video, tracks, ReidModel(weights), Outliner().outline)
     write_track_embeddings(vectors, tracks_path, review_dir / EMBEDDINGS_FILE_NAME)
     return len(vectors)

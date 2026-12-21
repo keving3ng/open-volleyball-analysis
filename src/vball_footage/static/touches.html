@@ -71,7 +71,7 @@
       Each touch plays slowly on a loop, slowest right around the touch, with the ball circled. The yellow rings are touches found from the ball's path; green
       ones are named. The player nearest the ball has a yellow border. Name each, take out the wrong ones, and add
       any that were missed, then Rally done.
-      <kbd>Space</kbd> replays, <kbd>W</kbd> plays the whole rally, <kbd>←</kbd> <kbd>→</kbd> move between touches,
+      <kbd>Space</kbd> pauses and plays on from the playhead, <kbd>W</kbd> plays the whole rally, <kbd>←</kbd> <kbd>→</kbd> move between touches,
       <kbd>[</kbd> <kbd>]</kbd> between rallies.
     </p>
   </div>
@@ -239,6 +239,21 @@
     stopAt = null;
   });
 
+  function playOrPause() {
+    // Space: pause; or, when paused, play on from where the playhead is (a spot picked on the timeline, or a
+    // touch moved with Earlier or Later), else play the touch again.
+    if (!video.paused) { video.pause(); return; }
+    if (stopAt !== null || loopFrom !== null) { video.play(); return; }
+    const rally = rallies[current];
+    if (rally && video.currentTime >= rally.start && video.currentTime < rally.end) {
+      stopAt = rally.end;
+      video.playbackRate = SLOW_RATE;
+      video.play();
+      return;
+    }
+    playTouch();
+  }
+
   function stopPlaying() {
     // Hand the video to the person: nothing plays on or jumps back by itself.
     showBallMark(false);
@@ -344,7 +359,7 @@
     else if (key === ".") nudge(NUDGE_SECONDS);
     else if (key === "t") addTouch();
     else if (key === "enter") rallyDone();
-    else if (key === " ") playTouch();
+    else if (key === " ") playOrPause();
     else if (key === "w") playPart(rallies[current].start, rallies[current].end, 1);
     else if (key === "arrowleft") focusOn(focus - 1);
     else if (key === "arrowright") focusOn(focus + 1);

@@ -94,8 +94,9 @@ class Suggester:
             if owner is not None and is_verified(track_id, roster):
                 self._gallery[track_id] = owner
         self._names = {player.id: player.name for player in roster.players}
-        # Left unnamed on purpose, following several people, nobody at all, or not playing: never guessed.
-        self._skipped = {*roster.skipped, *roster.mixed, *roster.not_person, *roster.not_player}
+        # Left unnamed on purpose, following several people, nobody at all, not playing, or the other team: never guessed.
+        self._skipped = {*roster.skipped, *roster.mixed, *roster.not_person, *roster.not_player,
+                         *roster.other_team}
         self._apart = _apart_in_time(roster)
         self._ruled_out: dict[int, set[str]] = {}  # players a person said a stretch is not
         for pair in roster.not_them:

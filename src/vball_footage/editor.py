@@ -69,6 +69,12 @@ from vball_footage.roster import (
     write_named_boxes,
     write_roster,
 )
+from vball_footage.shirts import (
+    SHIRT_COLOURS_FILE_NAME,
+    ShirtMatch,
+    same_shirt,
+    shirt_colours,
+)
 from vball_footage.stretch_cut import cut_times, embed_stretch_ahead
 from vball_footage.stretch_strip import STRIP_MOMENTS, stretch_strip
 from vball_footage.stretch_vectors import (
@@ -269,6 +275,8 @@ def make_handler(session: EditorSession, port: int) -> type[BaseHTTPRequestHandl
                 self._send_stretch(files, query)
             elif self.path.startswith("/api/suggestions"):
                 self._send_suggestions(files, parse_qs(urlsplit(self.path).query))
+            elif self.path.startswith("/api/same_shirt"):
+                self._send_same_shirt(files, parse_qs(urlsplit(self.path).query).get("track", [""])[0])
             elif self.path.startswith("/api/court/lines"):
                 self._send_court_lines(files, parse_qs(urlsplit(self.path).query).get("t", ["0"])[0])
             elif self.path == "/api/camera_moves":
@@ -529,6 +537,13 @@ def make_handler(session: EditorSession, port: int) -> type[BaseHTTPRequestHandl
                 AHEAD.submit(embed_stretch_ahead, files.proxy, review / TRACKS_FILE_NAME, roster, int(track_text),
                              reid_model())
 
+        def _send_same_shirt(self, files: EditorFiles, track_text: str) -> None:
+            if not track_text.isdigit():
+                self.send_error(400, "track must be a whole number")
+                return
+            matches = [asdict(match) for match in _same_shirt(files, int(track_text))]
+            self._send_bytes(json.dumps({"matches": matches}).encode(), "application/json")
+
         def _send_suggestions(self, files: EditorFiles, query: dict[str, list[str]]) -> None:
             try:
                 start, end = float(query.get("start", [""])[0]), float(query.get("end", [""])[0])
@@ -648,6 +663,7 @@ def _byte_range(match: re.Match[str] | None, size: int) -> tuple[int, int]:
 # Per review folder and preparation: the stretch vectors read from (and written back to) its stretch_vectors.npz.
 _SPLIT_VECTORS: dict[tuple[Path, str], dict[StretchKey, np.ndarray]] = {}
 _SPLIT_LOCK = threading.Lock()
+_SHIRT_LOCK = threading.Lock()
 _REID_MODEL: list[ReidModel] = []
 OUTLINER = Outliner()
 # One worker that compares a shown strip's samples ahead of a ×, never holding up a request.
@@ -685,6 +701,18 @@ def _split_vectors(review_dir: Path, video: Path, tracks: list[dict], roster: Ro
                     known[_stretch_key(track)] = fresh[int(track["id"])]
             write_stretch_vectors(path, fingerprint, known)
         return {int(track["id"]): known[_stretch_key(track)] for track in stretches if _stretch_key(track) in known}
+
+
+def _same_shirt(files: EditorFiles, track_id: int) -> list[ShirtMatch]:
+    review = files.spans_json.parent
+    tracks_path = review / TRACKS_FILE_NAME
+    if not tracks_path.exists():
+        return []
+    tracks = json.loads(tracks_path.read_text())["tracks"]
+    stretches = stretches_of(tracks, read_roster(review / ROSTER_FILE_NAME))
+    with _SHIRT_LOCK:  # a second click while the first is measuring waits for it
+        colours = shirt_colours(files.proxy, tracks, review / SHIRT_COLOURS_FILE_NAME, tracks_fingerprint(tracks_path))
+    return same_shirt(track_id, stretches, tracks, colours)
 
 
 def _stretch_key(track: dict) -> tuple[int, float, float, int]:

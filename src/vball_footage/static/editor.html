@@ -141,9 +141,9 @@
   .fixPictures { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 6px; align-items: flex-end; }
   .fixPicture { display: flex; flex-direction: column; gap: 2px; align-items: center; }
   .fixPicture img { height: 100px; border-radius: 3px; background: #000; cursor: pointer; }
-  #exportDialog::backdrop, #guessDialog::backdrop { background: rgba(0,0,0,0.6); }
-  #guessDialog { background: #1d2024; color: #e8e8e8; border: 1px solid #3a3d42; border-radius: 10px; padding: 18px 22px; width: min(980px, 96vw); }
-  #guessDialog h3 { margin: 0 0 8px; font-size: 16px; }
+  #exportDialog::backdrop, #guessDialog::backdrop, #shirtDialog::backdrop { background: rgba(0,0,0,0.6); }
+  #guessDialog, #shirtDialog { background: #1d2024; color: #e8e8e8; border: 1px solid #3a3d42; border-radius: 10px; padding: 18px 22px; width: min(980px, 96vw); }
+  #guessDialog h3, #shirtDialog h3 { margin: 0 0 8px; font-size: 16px; }
   .reviewHead { display: flex; gap: 14px; align-items: flex-start; }
   .reviewHead img { height: 150px; border-radius: 4px; background: #000; outline: 3px solid #4caf50; }
   .reviewTiles { display: flex; flex-wrap: wrap; gap: 6px; max-height: 62vh; overflow-y: auto; margin: 10px 0; }
@@ -255,6 +255,7 @@
     </div>
     <div class="panelLine">
       <button id="notPlayer" title="A real person who isn't playing (scorekeeper, someone waiting, a spectator): set them aside unnamed">Not a player</button>
+      <button id="otherTeam" title="An opponent you don't need named: set them aside, along with everyone else in the same shirt">Other team</button>
       <button id="notPerson" title="Nobody is in this box (a post, a bag, a shadow): set it aside, and keep it as a detector mistake">Not a person</button>
     </div>
     <div class="panelLine">
@@ -471,6 +472,19 @@
     <button id="guessCommit">Name the rest</button>
     <button id="reviewSkip" title="Leave this player for now and check the next one">Next player</button>
     <button id="guessCancel">Close</button>
+  </div>
+</dialog>
+
+<dialog id="shirtDialog">
+  <h3 id="shirtTitle">Other team</h3>
+  <p class="rosterHint">People in the same shirt from the whole video, least sure first. Click any who are on your
+    team to keep them out, then press Enter to set the rest aside. Nobody with a real name is touched.</p>
+  <div id="shirtTiles" class="reviewTiles"></div>
+  <p class="rosterHint" id="shirtMore"></p>
+  <div class="guessButtons">
+    <button id="shirtCommit">Set aside</button>
+    <button id="shirtOnlyThis" title="For an opponent in a different shirt from their team">Only this person</button>
+    <button id="shirtCancel">Cancel</button>
   </div>
 </dialog>
 
@@ -1936,7 +1950,7 @@
   const LETTERS = 26;
   const CHAR_A = 65;
   let playerTracks = null;
-  let roster = { players: [], splits: [], not_named: [], skipped: [], accepted: [], mixed: [], not_person: [], not_player: [], removed: [], bad_boxes: [], not_them: [], batch_checked: [], drawn: [] };
+  let roster = { players: [], splits: [], not_named: [], skipped: [], accepted: [], mixed: [], not_person: [], not_player: [], removed: [], bad_boxes: [], not_them: [], batch_checked: [], drawn: [], other_team: [] };
   let suggestions = { ready: false, choices: {}, assign: {} };
   let offCourtIds = new Set();
   let playWindows = [];  // the part of each clip with play in it; after it people huddle and high-five
@@ -2076,6 +2090,7 @@
       if (sideline) text = "";
       if (empty) text = "nobody";
       if (watching) text = "not playing";
+      if (roster.other_team.includes(track.id)) text = "other team";
       if (guess) text = `${guess}?`;
       if (owner) text = displayName(owner);
       label.textContent = text;
@@ -2612,7 +2627,7 @@
 
   function clearNames() {
     if (!confirm("Remove every name, skip and split in this video? Undo can bring them back until you reload.")) return;
-    roster = { players: [], splits: [], not_named: [], skipped: [], accepted: [], mixed: [], not_person: [], not_player: [], removed: [], bad_boxes: [], not_them: [], batch_checked: [], drawn: [] };
+    roster = { players: [], splits: [], not_named: [], skipped: [], accepted: [], mixed: [], not_person: [], not_player: [], removed: [], bad_boxes: [], not_them: [], batch_checked: [], drawn: [], other_team: [] };
     clearSelection();
     if (playerTracks) rebuildTracks();  // splits may have changed
     saveRoster();
@@ -2654,6 +2669,7 @@
     roster.mixed = roster.mixed.filter((id) => id !== track.id);
     roster.not_person = roster.not_person.filter((id) => id !== track.id);
     roster.not_player = roster.not_player.filter((id) => id !== track.id);
+    roster.other_team = roster.other_team.filter((id) => id !== track.id);
     roster.not_named = roster.not_named.filter((id) => id !== track.id);
     roster.batch_checked = roster.batch_checked.filter((id) => id !== track.id);
     roster.not_them = roster.not_them.filter((pair) => !(pair.track === track.id && pair.player === player.id));
@@ -2721,7 +2737,7 @@
 
   function setAside(trackId) {
     // Looked at and left unnamed on purpose: skipped, or following several people.
-    return [roster.skipped, roster.mixed, roster.not_person, roster.not_player].some((list) => list.includes(trackId));
+    return [roster.skipped, roster.mixed, roster.not_person, roster.not_player, roster.other_team].some((list) => list.includes(trackId));
   }
 
   function setSelectedAside(listName, message) {
@@ -2730,7 +2746,7 @@
     const track = selectedTrack();
     if (!track) { showSnackbar("Click a box first"); return; }
     unnameTrack(track);
-    for (const name of ["skipped", "mixed", "not_person", "not_player"]) roster[name] = roster[name].filter((id) => id !== track.id);
+    for (const name of ["skipped", "mixed", "not_person", "not_player", "other_team"]) roster[name] = roster[name].filter((id) => id !== track.id);
     roster[listName].push(track.id);
     saveRoster();
     showSnackbar(`${message} Undo brings it back.`);
@@ -2738,6 +2754,92 @@
   }
 
 
+
+  // The other team: one opponent picked, then everyone in their shirt set aside together after a look.
+  const MAX_SHIRT_TILES = 60;  // the least sure; the rest are clear matches and only counted
+  let shirtPicked = null;  // the opponent the dialog was opened for
+  let shirtMatches = [];
+
+  function hasRealName(track) {
+    const owner = ownerByTrack.get(track.id);
+    return Boolean(owner) && !PLACEHOLDER.test(owner.name);
+  }
+
+  async function openShirtDialog() {
+    const track = selectedTrack();
+    if (!track) { showSnackbar("Click a box first"); return; }
+    shirtPicked = track;
+    shirtMatches = [];
+    const commit = document.getElementById("shirtCommit");
+    commit.disabled = true;
+    commit.textContent = "Set aside";
+    document.getElementById("shirtTitle").textContent = "Finding everyone in this shirt… (up to a minute the first time)";
+    document.getElementById("shirtMore").textContent = "";
+    document.getElementById("shirtTiles").replaceChildren();
+    document.getElementById("shirtDialog").showModal();
+    const response = await fetch(`/api/same_shirt?track=${track.id}`).catch(() => null);
+    if (shirtPicked !== track) return;  // closed, or opened for someone else, while it loaded
+    if (!response || !response.ok) {
+      document.getElementById("shirtTitle").textContent = "Shirts not loaded: close this and try again";
+      return;
+    }
+    shirtMatches = (await response.json()).matches.map((match) => trackById(match.track))
+      .filter((other) => other && !setAside(other.id) && !hasRealName(other));
+    drawShirtMatches();
+  }
+
+  function drawShirtMatches() {
+    const shown = shirtMatches.slice(0, MAX_SHIRT_TILES);
+    const hidden = shirtMatches.length - shown.length;
+    document.getElementById("shirtTitle").textContent = `Same shirt: ${shirtMatches.length} more`;
+    document.getElementById("shirtMore").textContent = hidden ? `${hidden} clearer matches aren't shown.` : "";
+    document.getElementById("shirtTiles").replaceChildren(...shown.map((track) => {
+      const tile = Object.assign(document.createElement("div"), { className: "reviewTile" });
+      tile.dataset.track = track.id;
+      tile.append(Object.assign(document.createElement("img"), { src: reviewTileUrl(track, reviewMoment(track)), alt: "", loading: "lazy" }));
+      tile.addEventListener("click", () => { tile.classList.toggle("notThem"); countShirtMatches(); });
+      return tile;
+    }));
+    countShirtMatches();
+    const commit = document.getElementById("shirtCommit");
+    commit.disabled = false;
+    commit.focus();
+  }
+
+  function keptOutOfShirt() {
+    return new Set([...document.querySelectorAll("#shirtTiles .notThem")].map((tile) => Number(tile.dataset.track)));
+  }
+
+  function countShirtMatches() {
+    const count = shirtMatches.length - keptOutOfShirt().size + 1;  // and the person picked
+    document.getElementById("shirtCommit").textContent = `Set aside ${count}`;
+  }
+
+  function setAsideOtherTeam(tracks) {
+    const formerOwners = new Set(tracks.map((track) => ownerByTrack.get(track.id)).filter(Boolean));
+    for (const track of tracks) {
+      unnameTrack(track);
+      for (const name of ["skipped", "mixed", "not_person", "not_player", "other_team"]) roster[name] = roster[name].filter((id) => id !== track.id);
+      roster.other_team.push(track.id);
+    }
+    // Letters given to opponents before this are of no use once nobody holds them.
+    roster.players = roster.players.filter((player) => !(formerOwners.has(player) && PLACEHOLDER.test(player.name)
+      && !player.tracks.length && !player.groups.length));
+    closeShirtDialog();
+    saveRoster();
+    showSnackbar(`Set aside ${tracks.length} as the other team. Undo brings them back.`);
+    moveOn();
+  }
+
+  function commitShirt() {
+    const keptOut = keptOutOfShirt();
+    setAsideOtherTeam([shirtPicked, ...shirtMatches.filter((track) => !keptOut.has(track.id))]);
+  }
+
+  function closeShirtDialog() {
+    shirtPicked = null;
+    document.getElementById("shirtDialog").close();
+  }
 
   const MAX_PHOTO_CHOICES = 10;
   const PLACEHOLDER = /^[A-Z]{1,2}$/;  // the letters Unnamed gives; must match PLACEHOLDER_NAME in roster.py
@@ -3412,6 +3514,7 @@
       roster.not_them = roster.not_them || [];
       roster.batch_checked = roster.batch_checked || [];
       roster.drawn = roster.drawn || [];
+      roster.other_team = roster.other_team || [];
       savedRoster = JSON.stringify(roster);
       const known = await fetch("/api/known_names");
       knownNames = known.ok ? (await known.json()).names : [];
@@ -3444,6 +3547,11 @@
   document.getElementById("someoneFilter").addEventListener("input", drawSomeoneCards);
   document.getElementById("someoneFilter").addEventListener("keydown", (event) => event.stopPropagation());
   document.getElementById("notPlayer").addEventListener("click", () => setSelectedAside("not_player", "Set aside as not playing."));
+  document.getElementById("otherTeam").addEventListener("click", openShirtDialog);
+  document.getElementById("shirtCommit").addEventListener("click", commitShirt);
+  document.getElementById("shirtOnlyThis").addEventListener("click", () => setAsideOtherTeam([shirtPicked]));
+  document.getElementById("shirtCancel").addEventListener("click", closeShirtDialog);
+  document.getElementById("shirtDialog").addEventListener("cancel", () => { shirtPicked = null; });
   document.getElementById("notPerson").addEventListener("click", () => setSelectedAside("not_person", "Set aside as nobody."));
   document.getElementById("undoNames").addEventListener("click", undoAnything);
   document.getElementById("playerStrip").addEventListener("click", seekToStripMoment);

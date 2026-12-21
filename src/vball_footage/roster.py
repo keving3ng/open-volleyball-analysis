@@ -3,7 +3,7 @@
 review/roster.json (names never leave the computer; work/ is git-ignored):
     {"players": [{"id": "p1", "name": "Sam", "groups": [3, 7], "tracks": [120]}],
      "splits": [{"track": 12, "at": 431.5, "new_track": 3002}], "not_named": [44], "skipped": [51], "accepted": [130],
-     "mixed": [77], "not_person": [80], "not_player": [91]}
+     "mixed": [77], "not_person": [80], "not_player": [91], "other_team": [95]}
 
 A player owns whole appearance groups (every track the tracker grouped together) and single tracks.
 A track named directly wins over its group; a track in `not_named` has no name even if its group has one.
@@ -15,6 +15,8 @@ A track in `not_person` is a box with nobody in it (the detector saw a person in
 it has no name, is never guessed, and marks a false detection for tuning the detector.
 A track in `not_player` is a real person who isn't playing (a scorekeeper, someone waiting, a spectator) that
 the on-court check let through: no name, never guessed, and a label for tuning that check.
+A track in `other_team` is an opponent nobody needs named (set aside by shirt, see shirts.py): a real player, but
+with no name and never guessed.
 A box in `bad_boxes` ({"track": 12, "t": 431.5}) is one moment where the box missed its person (it sits between
 people or on empty floor): the stretch keeps its name, and the box is a label for tuning the detector.
 A pair in `not_them` ({"track": 12, "player": "p3"}) is a guess a person took out: that stretch is not that
@@ -121,6 +123,7 @@ class Roster:
     not_them: list[NotThem] = field(default_factory=list)
     batch_checked: list[int] = field(default_factory=list)
     drawn: list[DrawnBox] = field(default_factory=list)
+    other_team: list[int] = field(default_factory=list)
 
 
 def is_verified(track_id: int, roster: Roster) -> bool:
@@ -265,8 +268,9 @@ def roster_from(payload: object) -> Roster | None:
     not_them = _not_them_from(payload.get("not_them", []))
     batch_checked = _int_list(payload.get("batch_checked", []))
     drawn = _drawn_from(payload.get("drawn", []))
+    other_team = _int_list(payload.get("other_team", []))
     lists = (not_named, skipped, accepted, mixed, not_person, not_player, removed, bad_boxes, not_them, batch_checked,
-             drawn)
+             drawn, other_team)
     if any(value is None for value in lists):
         return None
     if not isinstance(raw_players, list) or not isinstance(raw_splits, list) or len(raw_players) > MAX_PLAYERS:
@@ -284,7 +288,7 @@ def roster_from(payload: object) -> Roster | None:
         return None
     return Roster(valid_players, [split for split in splits if split is not None], not_named, skipped, accepted, mixed,
                   not_person, not_player, removed or [], bad_boxes or [], not_them or [], batch_checked or [],
-                  drawn or [])
+                  drawn or [], other_team or [])
 
 
 def read_roster(path: Path) -> Roster:

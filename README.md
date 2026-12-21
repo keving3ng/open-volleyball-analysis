@@ -153,6 +153,11 @@ unnamed a real person who isn't playing (a scorekeeper, someone waiting) that th
 is never guessed. **Not a person** does the same for a box with
 nobody in it (a post, a bag, a shadow), and keeps it as a detector mistake.
 
+**Other team** is for a match against people you don't need named. Pick one opponent and press it: everyone in the
+same shirt across the whole video is shown, least sure first. Click any who are on your team, then press Enter to
+set the rest aside. People with a real name are left alone. For an opponent in a different shirt, use **Only this
+person**. To leave out spectators, fit the court.
+
 Under each strip picture, **Bad box** marks a moment where the box missed its person (it sits between
 people or on empty floor). The stretch keeps its name; the mark is saved in roster.json (`bad_boxes`) as a
 label for tuning the detector. Click it again to unmark. When every picture left is a bad box (say a one-picture stretch of two people

@@ -254,6 +254,18 @@
     playTouch();
   }
 
+  function playToRallyEnd() {
+    // Every touch is named: play on from this one to the end of the rally, so a missed touch can still be added (T).
+    const rally = rallies[current];
+    const item = items[focus];
+    stopPlaying();
+    document.getElementById("touchTitle").textContent = "All named: watch to the end, and press T at any touch that was missed";
+    stopAt = rally.end;
+    video.playbackRate = 1;
+    video.currentTime = item ? item.t : rally.start;
+    video.play();
+  }
+
   function stopPlaying() {
     // Hand the video to the person: nothing plays on or jumps back by itself.
     showBallMark(false);
@@ -271,8 +283,12 @@
   });
 
   function moveOn() {
-    const next = items.findIndex((item, index) => index > focus && item.player === undefined);
-    if (next >= 0) focusOn(next); else { drawTouch(); drawBar(); }
+    const later = items.findIndex((item, index) => index > focus && item.player === undefined);
+    const next = later >= 0 ? later : items.findIndex((item) => item.player === undefined);
+    if (next >= 0) { focusOn(next); return; }
+    drawTouch();
+    drawBar();
+    playToRallyEnd();
   }
 
   async function name(playerId) {

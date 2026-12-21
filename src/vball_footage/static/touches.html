@@ -32,6 +32,8 @@
     border: 2px solid #ffdc3c; box-sizing: border-box; font-size: 9px; display: flex; align-items: center;
     justify-content: center; color: #000; }
   .marker.labelled { background: #4caf50; border-color: #4caf50; }
+  .marker.serve { border-radius: 3px; border-color: #c792ea; }
+  .marker.serve.labelled { background: #c792ea; }
   .marker.focus { outline: 3px solid #8ab4f8; outline-offset: 1px; }
   .playhead { position: absolute; top: 0; bottom: 0; width: 2px; background: #fff; pointer-events: none; }
   .strip { display: flex; flex-wrap: wrap; gap: 3px; padding: 10px 16px 16px; }
@@ -72,7 +74,7 @@
       <button id="rallyDone">Rally done <kbd>Enter</kbd></button>
     </div>
     <p class="note">
-      Each touch plays slowly on a loop, slowest right around the touch, with the ball circled. The yellow rings are touches found from the ball's path; green
+      Each touch plays slowly on a loop, slowest right around the touch, with the ball circled. The yellow rings are touches found from the ball's path, and the purple square is the serve; green
       ones are named. The player nearest the ball has a yellow border. Name each, take out the wrong ones, and add
       any that were missed, then Rally done.
       <kbd>Space</kbd> pauses and plays on from the playhead, <kbd>W</kbd> plays the whole rally, <kbd>←</kbd> <kbd>→</kbd> move between touches,
@@ -171,7 +173,8 @@
     const span = rally.end - rally.start;
     const markers = items.map((item, index) => {
       const marker = document.createElement("div");
-      marker.className = "marker" + (item.player !== undefined ? " labelled" : "") + (index === focus ? " focus" : "");
+      marker.className = "marker" + (index === 0 ? " serve" : "") + (item.player !== undefined ? " labelled" : "") + (index === focus ? " focus" : "");
+      if (index === 0) marker.title = "The serve";
       marker.style.left = `${((item.t - rally.start) / span) * 100}%`;
       marker.textContent = item.player ? (shortNames[item.player] || "?") : "";
       marker.addEventListener("click", (event) => { event.stopPropagation(); focusOn(index); });

@@ -153,6 +153,12 @@ unnamed a real person who isn't playing (a scorekeeper, someone waiting) that th
 is never guessed. **Not a person** does the same for a box with
 nobody in it (a post, a bag, a shadow), and keeps it as a detector mistake.
 
+**Name everyone** (in the Players panel) is the quickest way to label a video: one card per person, most seen
+first, each with pictures from their most different clips. Type a name and press Enter, and every clip on the card
+gets it. **Other team** sets a card aside with every other card in the same bright shirt. If a card shows two people,
+click the other person's pictures and press **Split**. The pictured clips count as checked; the rest are accepted
+guesses. Clips that aren't clearly anyone are left unnamed. Fit the court first, so spectators get no card.
+
 **Other team** is for a match against people you don't need named. Pick one opponent and press it: everyone in the
 same shirt across the whole video is shown, least sure first. Click any who are on your team, then press Enter to
 set the rest aside. People with a real name are left alone. For an opponent in a different shirt, use **Only this

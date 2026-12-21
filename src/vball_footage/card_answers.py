@@ -1,0 +1,71 @@
+"""Save who a person card is: a name, or one of the set-aside lists, for all of the card's clips at once."""
+
+from dataclasses import dataclass, replace
+
+from vball_footage.roster import Player, Roster
+
+ASIDE_LISTS = ("other_team", "not_player")
+MAX_NAME_LENGTH = 60
+
+
+@dataclass(frozen=True)
+class CardAnswer:
+    tracks: list[int]
+    pictured: list[int]  # the clips whose pictures were on the card, so a person looked at them
+    name: str | None
+    aside: str | None
+
+
+def _is_track_list(value: object) -> bool:
+    return isinstance(value, list) and all(isinstance(item, int) and not isinstance(item, bool) for item in value)
+
+
+def answer_from(payload: object) -> CardAnswer | None:
+    """An answer with either a name or a set-aside list; None when it isn't one. Neither clears the card."""
+    if not isinstance(payload, dict):
+        return None
+    tracks, pictured = payload.get("tracks"), payload.get("pictured")
+    name, aside = payload.get("name"), payload.get("aside")
+    if not _is_track_list(tracks) or not tracks or not _is_track_list(pictured):
+        return None
+    if name is not None and (not isinstance(name, str) or not name.strip() or len(name) > MAX_NAME_LENGTH):
+        return None
+    if aside is not None and (aside not in ASIDE_LISTS or name is not None):
+        return None
+    return CardAnswer(tracks, pictured, name.strip() if name else None, aside)
+
+
+def _new_id(players: list[Player]) -> str:
+    taken = {player.id for player in players}
+    number = len(players) + 1
+    while f"p{number}" in taken:
+        number += 1
+    return f"p{number}"
+
+
+def _named(players: list[Player], name: str, tracks: list[int]) -> list[Player]:
+    if not any(player.name.lower() == name.lower() for player in players):
+        return [*players, Player(_new_id(players), name, tracks=tracks)]
+    return [replace(player, tracks=[*player.tracks, *tracks]) if player.name.lower() == name.lower() else player
+            for player in players]
+
+
+def apply_answer(roster: Roster, answer: CardAnswer) -> Roster:
+    """The roster with this card's clips named or set aside, whatever they were before. Clips that were pictured
+    count as checked; the rest were only grouped with them, so they count as accepted guesses."""
+    moved = set(answer.tracks)
+
+    def without(tracks: list[int]) -> list[int]:
+        return [track for track in tracks if track not in moved]
+
+    players = [replace(player, tracks=without(player.tracks)) for player in roster.players]
+    accepted, checked = without(roster.accepted), without(roster.batch_checked)
+    aside = {name: without(getattr(roster, name)) for name in ASIDE_LISTS}
+    if answer.name is not None:
+        players = _named(players, answer.name, answer.tracks)
+        looked_at = set(answer.pictured)
+        checked += [track for track in answer.tracks if track in looked_at]
+        accepted += [track for track in answer.tracks if track not in looked_at]
+    if answer.aside is not None:
+        aside[answer.aside] += answer.tracks
+    return replace(roster, players=players, accepted=accepted, batch_checked=checked, **aside)

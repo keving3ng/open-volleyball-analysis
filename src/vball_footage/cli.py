@@ -15,6 +15,7 @@ from vball_footage.ball import (
     track_ball,
     write_ball_track,
 )
+from vball_footage.carry_names import replace_tracks
 from vball_footage.court import (
     GUESS_FILE_NAME,
     GUESS_SECONDS_INTO_MATCH,
@@ -192,7 +193,9 @@ def _run_tracking(video: Path, work_dir: Path) -> None:
     review_dir = _review_dir(work_dir)
     spans_payload = json.loads((review_dir / "spans.json").read_text())
     spans = [(span["start"], span["end"]) for span in spans_payload["spans"]]
-    count = run_tracking(video, spans, review_dir / "tracks.json")
+    fresh = review_dir / "tracks_new.json"
+    count = run_tracking(video, spans, fresh)
+    replace_tracks(review_dir, fresh)
     print(f"{count} tracks written to {review_dir / 'tracks.json'}", flush=True)
 
 

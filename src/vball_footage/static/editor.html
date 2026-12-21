@@ -263,6 +263,7 @@
     </div>
   </div>
   <div class="rosterRow">
+    <button id="nameEveryone" title="One card per person for the whole video: type a name once and all their clips get it">Name everyone</button>
     <button id="findNewFaces" title="Find everyone first: the person least like anyone named so far, each time you name one">Find new players</button>
     <button id="nextUnnamed" title="Go to the longest stretch left to name anywhere in the video">Start naming</button>
     <button id="acceptRally" title="One player at a time: everyone the guesses put on them across the whole video, to confirm at once">Check guesses by player</button>
@@ -3578,6 +3579,7 @@
   document.getElementById("mergePlayers").addEventListener("click", mergePlayers);
   document.getElementById("nextUnnamed").addEventListener("click", nextUnnamed);
   document.getElementById("findNewFaces").addEventListener("click", findNewFace);
+  document.getElementById("nameEveryone").addEventListener("click", () => { window.location.href = "/people"; });
   document.getElementById("drawMissed").addEventListener("click", startDrawing);
   document.getElementById("drawnForm").addEventListener("submit", nameDrawnBox);
   document.getElementById("drawnCancel").addEventListener("click", () => {

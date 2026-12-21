@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Who's playing</title>
+<style>
+  body { margin: 0; background: #15171a; color: #e8e8e8; font: 14px system-ui, sans-serif; }
+  header { display: flex; gap: 16px; align-items: baseline; padding: 10px 16px; position: sticky; top: 0; background: #15171a; z-index: 1; }
+  header h1 { font-size: 16px; margin: 0; }
+  header a { color: #8ab4f8; }
+  .note { color: #aaa; }
+  p.note { margin: 0 16px 12px; max-width: 80ch; }
+  .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(420px, 1fr)); gap: 12px; padding: 0 16px 24px; }
+  .card { background: #1d2024; border: 2px solid #33363b; border-radius: 8px; padding: 10px; }
+  .card:focus-within { border-color: #ffdc3c; }
+  .card.done { border-color: #2e7d32; }
+  .card.aside { opacity: 0.45; }
+  .pictures { display: flex; gap: 4px; height: 170px; }
+  .pictures img { flex: 1; min-width: 0; object-fit: contain; border-radius: 4px; background: #000; }
+  .pictures img { cursor: pointer; }
+  .pictures img.someoneElse { outline: 3px solid #e53935; outline-offset: -3px; opacity: 0.6; }
+  .line { display: flex; gap: 6px; margin-top: 8px; align-items: center; }
+  .line input { flex: 1; min-width: 0; background: #111; color: #fff; border: 1px solid #44484f; border-radius: 6px; padding: 8px; font: inherit; }
+  button { background: #2a2d32; color: #e8e8e8; border: 1px solid #44484f; border-radius: 6px; padding: 8px 10px; font: inherit; cursor: pointer; }
+  button:hover { border-color: #8ab4f8; }
+  button.picked { background: #8ab4f8; color: #000; }
+  kbd { background: #2a2d32; border: 1px solid #44484f; border-radius: 3px; padding: 0 4px; font-size: 12px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Who's playing</h1>
+  <span class="note" id="progress">Finding everyone…</span>
+  <a href="/?mode=players">Back to the editor</a>
+</header>
+<p class="note" id="hint">One card per person, most seen first. Type a name and press <kbd>Enter</kbd> to name all of their
+  clips and go to the next. The same person on two cards: give both the same name. Someone else in
+  a picture: click it, then Split. Skip anyone you don't care about.</p>
+<datalist id="names"></datalist>
+<div class="cards" id="cards"></div>
+<script>
+  let cards = [];  // { pictures, shirt, element, answer }: a picture carries the clips it stands for
+
+  function tracksOf(card) {
+    return card.pictures.flatMap((picture) => picture.clips);
+  }
+
+  function secondsOf(card) {
+    return card.pictures.reduce((sum, picture) => sum + picture.seconds, 0);
+  }
+
+  function splitCard(card, marked) {
+    // The marked pictures, with the clips most like each, become a card of their own right after this one.
+    const parts = [card.pictures.filter((picture) => !marked.has(picture)), card.pictures.filter((picture) => marked.has(picture))]
+      .map((pictures) => makeCard({ pictures, shirt: card.shirt }));
+    cards.splice(cards.indexOf(card), 1, ...parts);
+    card.element.replaceWith(...parts.map((part) => part.element));
+    showProgress();
+    parts[0].element.querySelector("input").focus();
+  }
+
+  function makeCard({ pictures, shirt }) {
+    const card = { pictures, shirt, answer: null };
+    card.element = cardElement(card);
+    return card;
+  }
+
+  function clock(seconds) {
+    return `${Math.floor(seconds / 60)}:${String(Math.round(seconds % 60)).padStart(2, "0")}`;
+  }
+
+  function showProgress() {
+    const answered = cards.filter((card) => card.answer).length;
+    const total = cards.reduce((sum, card) => sum + secondsOf(card), 0);
+    const done = cards.filter((card) => card.answer).reduce((sum, card) => sum + secondsOf(card), 0);
+    const share = total ? Math.round((100 * done) / total) : 0;
+    document.getElementById("progress").textContent = `${answered} of ${cards.length} people done · ${share}% of time on court`;
+  }
+
+  async function saveAnswer(card, answer) {
+    const body = { tracks: tracksOf(card), pictured: card.pictures.map((picture) => picture.track), ...answer };
+    const response = await fetch("/api/people", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })
+      .catch(() => null);
+    if (!response || !response.ok) {
+      document.getElementById("progress").textContent = "Not saved: the editor server didn't answer. Try that card again.";
+      return false;
+    }
+    card.answer = answer.name || answer.aside ? answer : null;
+    drawAnswer(card);
+    showProgress();
+    return true;
+  }
+
+  function drawAnswer(card) {
+    const aside = card.answer ? card.answer.aside : null;
+    card.element.classList.toggle("done", Boolean(card.answer));
+    card.element.classList.toggle("aside", Boolean(aside));
+    for (const button of card.element.querySelectorAll("button[data-aside]")) button.classList.toggle("picked", button.dataset.aside === aside);
+    if (aside) card.element.querySelector("input").value = "";
+  }
+
+  function focusNext(card) {
+    const next = cards.slice(cards.indexOf(card) + 1).find((other) => !other.answer);
+    if (next) next.element.querySelector("input").focus();
+  }
+
+  async function nameCard(card, name) {
+    if (!name) { focusNext(card); return; }
+    if (await saveAnswer(card, { name })) focusNext(card);
+    if (![...document.getElementById("names").options].some((option) => option.value === name)) {
+      document.getElementById("names").append(new Option(name));
+    }
+  }
+
+  async function setAside(card, aside) {
+    // Pressing the picked one again takes it back.
+    const undoing = card.answer && card.answer.aside === aside;
+    if (!await saveAnswer(card, undoing ? {} : { aside })) return;
+    if (undoing) return;
+    if (aside === "other_team" && card.shirt !== null) {
+      // A team in one bright colour: the other cards in it are the same team.
+      for (const other of cards.filter((item) => !item.answer && item.shirt === card.shirt)) await saveAnswer(other, { aside });
+    }
+    focusNext(card);
+  }
+
+  function cardElement(card) {
+    const element = Object.assign(document.createElement("div"), { className: "card" });
+    const pictures = Object.assign(document.createElement("div"), { className: "pictures" });
+    const marked = new Set();
+    const split = Object.assign(document.createElement("button"), { textContent: "Split", hidden: true });
+    split.addEventListener("click", () => splitCard(card, marked));
+    pictures.append(...card.pictures.map((picture) => {
+      const image = Object.assign(document.createElement("img"),
+        { src: `/api/person_picture?t=${picture.t}&box=${picture.box.join(",")}`, alt: "", loading: "lazy", title: "Click if this is someone else" });
+      image.addEventListener("click", () => {
+        if (card.answer) return;  // named already: its pictures stay together
+        if (marked.has(picture)) marked.delete(picture); else marked.add(picture);
+        image.classList.toggle("someoneElse", marked.has(picture));
+        split.hidden = marked.size === 0 || marked.size === card.pictures.length;
+      });
+      return image;
+    }));
+    const line = Object.assign(document.createElement("div"), { className: "line" });
+    const input = Object.assign(document.createElement("input"), { placeholder: "Name", maxLength: 60, autocomplete: "off" });
+    input.setAttribute("list", "names");
+    input.addEventListener("keydown", (event) => {
+      if (event.key !== "Enter" || event.isComposing) return;
+      event.preventDefault();
+      nameCard(card, input.value.trim());
+    });
+    const buttons = [["other_team", "Other team"], ["not_player", "Not playing"]].map(([aside, label]) => {
+      const button = Object.assign(document.createElement("button"), { textContent: label });
+      button.dataset.aside = aside;
+      button.addEventListener("click", () => setAside(card, aside));
+      return button;
+    });
+    line.append(input, split, ...buttons);
+    const about = Object.assign(document.createElement("div"), { className: "note",
+      textContent: `${clock(secondsOf(card))} on court in ${tracksOf(card).length} clips` });
+    element.append(pictures, line, about);
+    return element;
+  }
+
+  async function load() {
+    const response = await fetch("/api/people").catch(() => null);
+    if (!response || !response.ok) { document.getElementById("progress").textContent = "Couldn't load: reload the page to try again."; return; }
+    const state = await response.json();
+    document.getElementById("names").replaceChildren(...state.names.map((name) => new Option(name)));
+    if (!state.ready) {
+      document.getElementById("progress").textContent = "This video needs its players tracked again before people can be grouped.";
+      return;
+    }
+    cards = state.cards.map(makeCard);
+    document.getElementById("cards").replaceChildren(...cards.map((card) => card.element));
+    showProgress();
+    if (cards.length) cards[0].element.querySelector("input").focus();
+    else document.getElementById("progress").textContent = "Everyone found is named.";
+  }
+
+  load();
+</script>
+</body>
+</html>

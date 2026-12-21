@@ -83,6 +83,24 @@ def test_link_does_not_follow_an_impossible_jump() -> None:
     assert len(tracks) == 2
 
 
+def test_two_people_crossing_keep_their_own_tracks_by_look() -> None:
+    # They swap places between samples: by place alone each would take the other's box.
+    one, two = np.array([1.0, 0.0], dtype=np.float32), np.array([0.0, 1.0], dtype=np.float32)
+    left, right = (0, 0, 50, 100), (30, 0, 80, 100)
+    tracks: list[Track] = []
+    link_detections(tracks, [Detection(left, 0.9, look=one), Detection(right, 0.9, look=two)], time=0.0)
+    link_detections(tracks, [Detection(left, 0.9, look=two), Detection(right, 0.9, look=one)], time=0.25)
+    assert [track.samples[-1].box for track in tracks] == [right, left]
+
+
+def test_a_track_never_moves_to_someone_in_another_shirt() -> None:
+    look = np.array([1.0, 0.0], dtype=np.float32)
+    tracks: list[Track] = []
+    link_detections(tracks, [Detection((0, 0, 50, 100), 0.9, _colour(11), look)], time=0.0)
+    link_detections(tracks, [Detection((5, 0, 55, 100), 0.9, _colour(12), look)], time=0.25)
+    assert len(tracks) == 2
+
+
 def test_link_gives_each_detection_to_its_closest_track() -> None:
     tracks: list[Track] = []
     link_detections(tracks, [Detection((0, 0, 50, 100), 0.9), Detection((100, 0, 150, 100), 0.9)], time=0.0)

@@ -20,6 +20,7 @@ from vball_footage.ball import (
 )
 from vball_footage.body_outline import Outliner
 from vball_footage.camera_moves import camera_moves
+from vball_footage.card_answers import answer_from, apply_answer
 from vball_footage.court import (
     COURT_FILE_NAME,
     court_maps_from,
@@ -38,6 +39,7 @@ from vball_footage.export import (
     plan_segments,
     render_export,
 )
+from vball_footage.people import card_json, clips_from, people_cards, person_picture
 from vball_footage.player_stats import player_stats
 from vball_footage.player_suggest import Suggester, on_court_tracks, split_touched
 from vball_footage.rally_outcomes import (
@@ -63,6 +65,7 @@ from vball_footage.roster import (
     TRACKS_FILE_NAME,
     Roster,
     known_names,
+    player_for,
     read_roster,
     roster_from,
     stretches_of,
@@ -93,6 +96,7 @@ from vball_footage.touches import (
     touches_state,
     write_touches,
 )
+from vball_footage.tracking import DETECTIONS_FILE_NAME
 
 STATIC_DIR = Path(__file__).parent / "static"
 CHUNK_BYTES = 1024 * 1024
@@ -239,7 +243,7 @@ def make_handler(session: EditorSession, port: int) -> type[BaseHTTPRequestHandl
                 self._send_bytes((STATIC_DIR / "library.html").read_bytes(), "text/html; charset=utf-8")
             elif route.path == "/edit" and session.has_library:
                 self._edit_library_video(parse_qs(route.query).get("video", [""])[0])
-            elif route.path in ("/outcomes", "/touches", "/stats"):
+            elif route.path in ("/outcomes", "/touches", "/stats", "/people"):
                 page = STATIC_DIR / f"{route.path.removeprefix('/')}.html"
                 self._send_bytes(page.read_bytes(), "text/html; charset=utf-8")
             elif route.path in ("/", "/edit"):  # the editor keeps its view in the query string
@@ -265,6 +269,11 @@ def make_handler(session: EditorSession, port: int) -> type[BaseHTTPRequestHandl
             elif self.path == "/api/known_names":
                 names = known_names(session.roster_paths())
                 self._send_bytes(json.dumps({"names": names}).encode(), "application/json")
+            elif self.path.startswith("/api/person_picture"):
+                self._send_person_picture(files, parse_qs(urlsplit(self.path).query))
+            elif self.path == "/api/people":
+                body = _people_state(files) | {"names": known_names(session.roster_paths())}
+                self._send_bytes(json.dumps(body).encode(), "application/json")
             elif self.path == "/api/roster":
                 roster = read_roster(files.spans_json.parent / ROSTER_FILE_NAME)
                 self._send_bytes(json.dumps(asdict(roster)).encode(), "application/json")
@@ -318,6 +327,9 @@ def make_handler(session: EditorSession, port: int) -> type[BaseHTTPRequestHandl
                 return
             if self.path == "/api/roster" and files is not None:
                 self._put_roster(files)
+                return
+            if self.path == "/api/people" and files is not None:
+                self._put_card_answer(files)
                 return
             if self.path == "/api/touches" and files is not None:
                 self._put_touches(files)
@@ -456,6 +468,18 @@ def make_handler(session: EditorSession, port: int) -> type[BaseHTTPRequestHandl
             write_named_boxes(review / TRACKS_FILE_NAME, roster, review / BOXES_FILE_NAME)
             self._send_bytes(b'{"saved": true}', "application/json")
 
+        def _put_card_answer(self, files: EditorFiles) -> None:
+            answer = answer_from(self._read_json()) if self._is_json() else None
+            if answer is None:
+                self.send_error(400, "Bad answer")
+                return
+            review = files.spans_json.parent
+            with _ROSTER_LOCK:
+                roster = apply_answer(read_roster(review / ROSTER_FILE_NAME), answer)
+                write_roster(roster, review / ROSTER_FILE_NAME)
+                write_named_boxes(review / TRACKS_FILE_NAME, roster, review / BOXES_FILE_NAME)
+            self._send_bytes(b'{"saved": true}', "application/json")
+
         def _put_touches(self, files: EditorFiles) -> None:
             touches = touches_from(self._read_json()) if self._is_json() else None
             if touches is None:
@@ -536,6 +560,18 @@ def make_handler(session: EditorSession, port: int) -> type[BaseHTTPRequestHandl
                 roster = read_roster(review / ROSTER_FILE_NAME)
                 AHEAD.submit(embed_stretch_ahead, files.proxy, review / TRACKS_FILE_NAME, roster, int(track_text),
                              reid_model())
+
+        def _send_person_picture(self, files: EditorFiles, query: dict[str, list[str]]) -> None:
+            numbers = [_float_or_none(text) for text in [query.get("t", [""])[0], *query.get("box", [""])[0].split(",")]]
+            if len(numbers) != 1 + BOX_EDGES or None in numbers:
+                self.send_error(400, "t and box must be numbers")
+                return
+            time, *box = [number for number in numbers if number is not None]
+            picture = person_picture(files.proxy, time, box)
+            if picture is None:
+                self.send_error(404, "No picture there")
+                return
+            self._send_bytes(picture, "image/jpeg")
 
         def _send_same_shirt(self, files: EditorFiles, track_text: str) -> None:
             if not track_text.isdigit():
@@ -663,7 +699,9 @@ def _byte_range(match: re.Match[str] | None, size: int) -> tuple[int, int]:
 # Per review folder and preparation: the stretch vectors read from (and written back to) its stretch_vectors.npz.
 _SPLIT_VECTORS: dict[tuple[Path, str], dict[StretchKey, np.ndarray]] = {}
 _SPLIT_LOCK = threading.Lock()
+BOX_EDGES = 4
 _SHIRT_LOCK = threading.Lock()
+_ROSTER_LOCK = threading.Lock()  # a card's answer reads the roster and writes it back
 _REID_MODEL: list[ReidModel] = []
 OUTLINER = Outliner()
 # One worker that compares a shown strip's samples ahead of a ×, never holding up a request.
@@ -713,6 +751,26 @@ def _same_shirt(files: EditorFiles, track_id: int) -> list[ShirtMatch]:
     with _SHIRT_LOCK:  # a second click while the first is measuring waits for it
         colours = shirt_colours(files.proxy, tracks, review / SHIRT_COLOURS_FILE_NAME, tracks_fingerprint(tracks_path))
     return same_shirt(track_id, stretches, tracks, colours)
+
+
+def _people_state(files: EditorFiles) -> dict[str, object]:
+    """Cards for everyone on court not named or set aside yet; not ready until tracked with looks saved."""
+    review = files.spans_json.parent
+    tracks_path, detections = review / TRACKS_FILE_NAME, review / DETECTIONS_FILE_NAME
+    if not tracks_path.exists() or not detections.exists():
+        return {"ready": False, "cards": []}
+    tracks = json.loads(tracks_path.read_text())["tracks"]
+    roster = read_roster(review / ROSTER_FILE_NAME)
+    stretches = stretches_of(tracks, roster)
+    clips = clips_from(stretches, detections)
+    if stretches and not clips:
+        return {"ready": False, "cards": []}
+    aside = {*roster.skipped, *roster.mixed, *roster.not_person, *roster.not_player, *roster.other_team}
+    named = {int(stretch["id"]) for stretch in stretches if player_for(stretch, roster) is not None}
+    maps = read_court_maps(review / COURT_FILE_NAME)
+    on_court = on_court_tracks(stretches, maps) if maps else {clip.track for clip in clips}
+    left = [clip for clip in clips if clip.track in on_court - aside - named]
+    return {"ready": True, "cards": [card_json(card) for card in people_cards(left)]}
 
 
 def _stretch_key(track: dict) -> tuple[int, float, float, int]:

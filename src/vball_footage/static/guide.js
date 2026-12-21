@@ -5,6 +5,7 @@
   const PAGES = { "/people": "names", "/outcomes": "outcomes", "/touches": "touches", "/stats": "stats" };
   const PLACES = {
     court: (editor) => `${editor}mode=court&step=court`,
+    trim: (editor) => `${editor}panel=trim-start&step=trim`,
     clips: (editor) => `${editor}step=clips`,
     find: (editor) => `${editor}step=find`,
     names: () => "/people?step=names",
@@ -15,6 +16,7 @@
   };
   const WHAT_TO_DO = {
     court: "Drag the yellow corners onto the court lines, and the net points onto the posts. This is how players are told from spectators. If the camera was moved partway, go there and press Camera moved here.",
+    trim: "Cut off the warm-up before the first serve and anything after the last point. Play to the moment, press Start or End, then Set. Clips outside the trim are dropped when it's saved.",
     clips: "Look at each clip marked “check”. Press Looks right (L) or Not a clip (X), or fix its start and end. Add any rally that was missed with New clip here (N).",
     find: "The computer looks through your clips and follows each player. It takes about as long as the whole video, sometimes twice that. You can leave this page.",
     names: "Name each person once: type a name and press Enter. Press Other team for opponents, and leave repeats and anyone you don’t care about. If a card shows two people, click the pictures of the second one, then Split. Then press Fill in the rest to name everyone’s other cards and clips.",
@@ -92,6 +94,9 @@
     // The court is saved on the way out; any other unfinished step is one the person says is enough.
     if (step.name === "court" && window.saveCourtForGuide) {
       if (!await window.saveCourtForGuide()) return;
+    } else if (step.name === "trim" && window.saveTrimForGuide) {
+      if (!await window.saveTrimForGuide()) return;
+      await send("/api/guide/finish", { step: step.name });
     } else if (!step.done) {
       const response = await send("/api/guide/finish", { step: step.name });
       if (!response || !response.ok) { problem = "Not saved: the editor server didn't answer."; draw(); return; }
@@ -110,7 +115,7 @@
   }
 
   function nextLabel(step, next) {
-    if (step.name === "court") return `Save and go to: ${next.title}`;
+    if (step.name === "court" || step.name === "trim") return `Save and go to: ${next.title}`;
     return step.done ? `Next: ${next.title}` : `Done with this, next: ${next.title}`;
   }
 

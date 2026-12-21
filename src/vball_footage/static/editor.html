@@ -855,7 +855,28 @@
     showSnackbar(message);
   }
 
-  document.getElementById("save").addEventListener("click", () => saveAll("Saved trim."));
+  function dropClipsOutsideTrim() {
+    // Clips wholly outside the trim go to "not a clip"; ones crossing its ends are cut at them.
+    const outside = autoSpans.filter((span) => span.end <= trim.start || span.start >= trim.end);
+    rejectedSpans.push(...outside);
+    autoSpans = autoSpans.filter((span) => !outside.includes(span))
+      .map((span) => ({ ...span, start: Math.max(span.start, trim.start), end: Math.min(span.end, trim.end) }));
+    selected = Math.min(selected, autoSpans.length - 1);
+    render();
+    return outside.length;
+  }
+
+  async function saveTrim() {
+    const dropped = dropClipsOutsideTrim();
+    await saveAll(dropped ? `Saved trim. ${dropped} clip${dropped === 1 ? "" : "s"} outside it dropped.` : "Saved trim.");
+  }
+
+  window.saveTrimForGuide = async () => {
+    await saveTrim();
+    return true;
+  };
+
+  document.getElementById("save").addEventListener("click", saveTrim);
 
   video.addEventListener("timeupdate", () => {
     if (!video.paused && video.currentTime >= currentRange().end) video.pause();

@@ -9,7 +9,10 @@
   header h1 { font-size: 16px; margin: 0; }
   header a { color: #8ab4f8; }
   main { display: flex; gap: 16px; padding: 0 16px 10px; }
-  video { width: min(70vw, 1280px); background: #000; border-radius: 6px; }
+  video { width: min(70vw, 1280px); background: #000; border-radius: 6px; display: block; }
+  .player { position: relative; align-self: flex-start; }
+  .ballMark { position: absolute; width: 46px; height: 46px; margin: -23px 0 0 -23px; border: 3px solid #ffdc3c;
+    border-radius: 50%; box-shadow: 0 0 0 2px rgba(0,0,0,0.6); pointer-events: none; }
   .side { display: flex; flex-direction: column; gap: 12px; min-width: 280px; max-width: 340px; }
   h2 { font-size: 14px; margin: 0 0 6px; color: #aaa; font-weight: 500; }
   .choices { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -40,7 +43,10 @@
   <a href="/" id="back">Back to the editor</a>
 </header>
 <main>
-  <video id="video" src="/proxy" muted preload="auto"></video>
+  <div class="player">
+    <video id="video" src="/proxy" muted preload="auto"></video>
+    <div class="ballMark" id="ballMark" hidden></div>
+  </div>
   <div class="side">
     <div>
       <h2 id="touchTitle">Who touched it?</h2>
@@ -60,7 +66,7 @@
       <button id="rallyDone">Rally done <kbd>Enter</kbd></button>
     </div>
     <p class="note">
-      Each touch plays slowly on a loop, stopping for a moment on the touch. The yellow rings are touches found from the ball's path; green
+      Each touch plays slowly on a loop, stopping for a moment on the touch with the ball circled. The yellow rings are touches found from the ball's path; green
       ones are named. Name each, take out the wrong ones, and add any that were missed, then Rally done.
       <kbd>Space</kbd> replays, <kbd>W</kbd> plays the whole rally, <kbd>←</kbd> <kbd>→</kbd> move between touches,
       <kbd>[</kbd> <kbd>]</kbd> between rallies.
@@ -169,12 +175,33 @@
     document.getElementById("strip").replaceChildren(...chips);
   }
 
+  const FRAME_W = 1920;  // ball positions are in the full frame's pixels
+  let ballPlace = null;  // [x, y] of the ball at the focused touch, when it was seen
+
+  async function loadBallPlace(time) {
+    ballPlace = null;
+    const response = await fetch(`/api/touches/choices?t=${time}`).catch(() => null);
+    if (response && response.ok && holdAt === time) ballPlace = (await response.json()).ball;
+  }
+
+  function showBallMark(shown) {
+    // A ring on the ball at the touch, while the video stops there.
+    const mark = document.getElementById("ballMark");
+    mark.hidden = !shown || !ballPlace;
+    if (mark.hidden) return;
+    const scale = video.clientWidth / FRAME_W;  // the video keeps the frame's shape, so one scale fits both
+    mark.style.left = `${ballPlace[0] * scale}px`;
+    mark.style.top = `${ballPlace[1] * scale}px`;
+  }
+
   function playPart(start, end, rate, touchAt = null) {
+    showBallMark(false);
     // A touch (touchAt given) plays slowly over and over, stopping briefly on the touch; anything else plays once.
     clearTimeout(holdTimer);
     loopFrom = touchAt === null ? null : start;
     holdAt = touchAt;
     held = false;
+    if (touchAt !== null) loadBallPlace(touchAt);
     stopAt = end;
     video.playbackRate = rate;
     video.currentTime = start;
@@ -195,7 +222,8 @@
       held = true;
       video.pause();
       video.currentTime = holdAt;
-      holdTimer = setTimeout(() => { if (holdAt !== null) video.play(); }, HOLD_MS);
+      showBallMark(true);
+      holdTimer = setTimeout(() => { showBallMark(false); if (holdAt !== null) video.play(); }, HOLD_MS);
       return;
     }
     if (stopAt === null || video.currentTime < stopAt) return;
@@ -211,6 +239,7 @@
   function stopPlaying() {
     // Hand the video to the person: nothing plays on or jumps back by itself.
     clearTimeout(holdTimer);
+    showBallMark(false);
     stopAt = null;
     loopFrom = null;
     holdAt = null;

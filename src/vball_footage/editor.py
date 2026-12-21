@@ -319,7 +319,8 @@ def make_handler(session: EditorSession, port: int) -> type[BaseHTTPRequestHandl
             elif self.path.startswith("/api/touches/choices"):
                 time = _float_or_none(parse_qs(urlsplit(self.path).query).get("t", [""])[0])
                 choices = _touchers_at(files, time) if time is not None else []
-                self._send_bytes(json.dumps({"choices": choices}).encode(), "application/json")
+                ball = _ball_place(files, time) if time is not None else None
+                self._send_bytes(json.dumps({"choices": choices, "ball": ball}).encode(), "application/json")
             elif self.path == "/api/outcomes":
                 state = outcomes_state(files.spans_json, files.ball_track, _court_path(files))
                 self._send_bytes(json.dumps(state).encode(), "application/json")
@@ -940,6 +941,13 @@ def _touchers_at(files: EditorFiles, time: float) -> list[str]:
     ball, tracks, roster = _touch_inputs(files)
     place = ball_at(ball, time)
     return likely_touchers(named_stretches(tracks, roster), place, time) if place else []
+
+
+def _ball_place(files: EditorFiles, time: float) -> list[float] | None:
+    """Where the ball was in the frame at this moment, for marking a touch on the video."""
+    ball, _, _ = _touch_inputs(files)
+    place = ball_at(ball, time)
+    return list(place) if place else None
 
 
 def _court_path(files: EditorFiles) -> Path:

@@ -214,6 +214,11 @@ time; click one to edit it, and use **All videos** to go back. **Add video** tak
 on this computer and cuts it in the background into a new folder under the library, showing progress
 on its card.
 
+**Collections** (linked from the video list) keep sets of video links, such as one tournament's games, so they can be
+found again before any is downloaded. They live in `collections.json` in the library folder:
+`{"collections": [{"name": "...", "date": "YYYY-MM-DD", "videos": [{"label": "Game 1, set 1", "url": "https://youtu.be/..."}]}]}`.
+A video already in the library links straight to it.
+
 Outputs go in `work/review/`: `spans.csv` and `spans.json` (rallies), `kept_spans.mp4` (rallies only),
 `ball_track.csv` (per-frame ball position), `court_guess.json` (first court guess), `timings.json`, and with `--track`, `tracks.json` and `person_detections.npz`. Footage and outputs in `work/` are git-ignored.
 

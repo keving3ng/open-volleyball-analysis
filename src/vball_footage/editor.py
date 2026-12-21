@@ -134,6 +134,8 @@ class VideoLibrary(Protocol):
 
     def jobs(self) -> list[dict[str, object]]: ...
 
+    def collections(self) -> dict[str, object]: ...
+
     def remembered_video(self) -> str | None: ...
 
     def remember_video(self, video_id: str) -> None: ...
@@ -197,6 +199,9 @@ class EditorSession:
 
     def thumbnail(self, index: int) -> Path | None:
         return self._library.thumbnail(index) if self._library else None
+
+    def collections(self) -> dict[str, object]:
+        return self._library.collections() if self._library else {"collections": []}
 
     def add(self, source: str) -> str | None:
         """Start cutting a new video. None without a library; ValueError for a bad source."""
@@ -268,6 +273,10 @@ def make_handler(session: EditorSession, port: int) -> type[BaseHTTPRequestHandl
                 self._send_bytes((STATIC_DIR / "editor.html").read_bytes(), "text/html; charset=utf-8")
             elif self.path.startswith("/api/thumb/"):
                 self._send_thumbnail(self.path.removeprefix("/api/thumb/").split("?")[0])
+            elif route.path == "/collections" and session.has_library:
+                self._send_bytes((STATIC_DIR / "collections.html").read_bytes(), "text/html; charset=utf-8")
+            elif self.path == "/api/collections":
+                self._send_bytes(json.dumps(session.collections()).encode(), "application/json")
             elif self.path == "/api/library":
                 self._send_bytes(json.dumps(session.library_state()).encode(), "application/json")
             elif self.path == "/api/render":

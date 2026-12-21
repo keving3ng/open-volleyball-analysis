@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Collections</title>
+<style>
+  body { font-family: system-ui, sans-serif; margin: 0; background: #15171a; color: #e8e8e8; }
+  header { display: flex; align-items: center; gap: 16px; padding: 12px 24px; border-bottom: 1px solid #23262a; }
+  header h1 { font-size: 18px; font-weight: 600; margin: 0; }
+  header a { color: #8ab4f8; font-size: 14px; }
+  main { padding: 20px 24px 40px; max-width: 900px; }
+  section { margin-bottom: 32px; }
+  h2 { font-size: 17px; margin: 0 0 2px; }
+  .date { color: #9aa0a6; font-size: 13px; margin-bottom: 10px; }
+  table { border-collapse: collapse; width: 100%; }
+  td { padding: 7px 10px 7px 0; border-bottom: 1px solid #23262a; font-size: 14px; }
+  td.label { width: 45%; }
+  a { color: #8ab4f8; }
+  .state { color: #9aa0a6; font-size: 13px; }
+  .state.inLibrary { color: #56c98e; }
+  .empty, .error { color: #9aa0a6; padding: 30px 0; }
+  .error { color: #e5484d; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Collections</h1>
+  <a href="/">All videos</a>
+</header>
+<main id="main"></main>
+<script>
+  // Sets of video links, such as one tournament's games, with the ones already in the library linked to them.
+  function videoRow(video) {
+    const row = document.createElement("tr");
+    const label = Object.assign(document.createElement("td"), { className: "label", textContent: video.label });
+    const link = document.createElement("td");
+    link.append(Object.assign(document.createElement("a"), { href: video.url, target: "_blank", rel: "noopener", textContent: video.url }));
+    const state = document.createElement("td");
+    if (video.library_id) {
+      state.append(Object.assign(document.createElement("a"), { href: `/edit?video=${encodeURIComponent(video.library_id)}`, textContent: "Open in the library" }));
+      state.className = "state inLibrary";
+    } else {
+      state.textContent = "Not downloaded yet";
+      state.className = "state";
+    }
+    row.append(label, link, state);
+    return row;
+  }
+
+  function collectionSection(collection) {
+    const section = document.createElement("section");
+    const inLibrary = collection.videos.filter((video) => video.library_id).length;
+    section.append(
+      Object.assign(document.createElement("h2"), { textContent: collection.name }),
+      Object.assign(document.createElement("div"), { className: "date",
+        textContent: `${collection.date ? collection.date + " · " : ""}${collection.videos.length} videos, ${inLibrary} in the library` }),
+    );
+    const table = document.createElement("table");
+    table.append(...collection.videos.map(videoRow));
+    section.append(table);
+    return section;
+  }
+
+  async function load() {
+    const main = document.getElementById("main");
+    const response = await fetch("/api/collections").catch(() => null);
+    if (!response || !response.ok) {
+      main.replaceChildren(Object.assign(document.createElement("p"), { className: "error", textContent: "Couldn't load the collections: is the app still running?" }));
+      return;
+    }
+    const { collections } = await response.json();
+    if (!collections.length) {
+      main.replaceChildren(Object.assign(document.createElement("p"), { className: "empty", textContent: "No collections yet." }));
+      return;
+    }
+    main.replaceChildren(...collections.map(collectionSection));
+  }
+  load();
+</script>
+</body>
+</html>

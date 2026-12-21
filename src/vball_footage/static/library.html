@@ -8,6 +8,7 @@
   header { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: 16px; padding: 12px 24px; background: #15171a; border-bottom: 1px solid #23262a; }
   header h1 { font-size: 18px; font-weight: 600; margin: 0; }
   header .count { color: #9aa0a6; font-size: 13px; }
+  .collectionsLink { color: #8ab4f8; font-size: 14px; }
   #addButton { margin-left: auto; background: #e8e8e8; color: #15171a; border: 0; border-radius: 18px; padding: 8px 16px; font: 600 14px system-ui, sans-serif; cursor: pointer; }
   #addButton:hover { background: #fff; }
   main { padding: 20px 24px 40px; }
@@ -42,6 +43,7 @@
 <body>
 <header>
   <h1>Videos</h1><span class="count" id="count"></span>
+  <a class="collectionsLink" href="/collections">Collections</a>
   <button id="addButton">+ Add video</button>
 </header>
 <main>

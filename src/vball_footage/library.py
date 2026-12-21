@@ -15,6 +15,7 @@ from vball_footage.review import (
     SOURCE_FILE_NAME,
     TRIM_FILE_NAME,
 )
+from vball_footage.video_collections import collections_state, read_collections
 
 REVIEW_DIR_NAME = "review"
 SPANS_FILE_NAME = "spans.json"
@@ -177,6 +178,11 @@ class FolderLibrary:
         folder = unused_folder(self._root, folder_name_for(source))
         self._jobs.append(ProcessingJob(source, folder))
         return folder.name
+
+    def collections(self) -> dict[str, object]:
+        """The library's collections of video links, marking the ones already processed."""
+        processed = [(entry.video_id, entry.review_dir) for entry in find_videos(self._root)]
+        return collections_state(read_collections(self._root), processed)
 
     def jobs(self) -> list[dict[str, object]]:
         """Videos being cut, and ones that failed. Finished ones show up in the listing instead."""

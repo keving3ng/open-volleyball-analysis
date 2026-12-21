@@ -42,6 +42,9 @@ class _FakeLibrary:
     def jobs(self) -> list[dict[str, object]]:
         return []
 
+    def collections(self) -> dict[str, object]:
+        return {"collections": []}
+
     def remembered_video(self) -> str | None:
         return self.remembered
 

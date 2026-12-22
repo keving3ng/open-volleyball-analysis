@@ -88,10 +88,11 @@
       </div>
       </div>
       <div class="choices" style="margin-top: 6px">
-        <button id="earlier" title="Move this touch a twentieth of a second earlier">Earlier <kbd>,</kbd></button>
-        <button id="later" title="Move this touch a twentieth of a second later">Later <kbd>.</kbd></button>
-        <button id="addTouch" title="Add one that was missed, at the playhead">Add a touch <kbd>T</kbd></button>
-        <button id="touchesDone" title="Enter: go on to who won; touches still unnamed are left out">Done <kbd>↵</kbd></button>
+        <button id="earlier" title="Move the playhead back a twentieth of a second">Earlier <kbd>,</kbd></button>
+        <button id="later" title="Move the playhead on a twentieth of a second">Later <kbd>.</kbd></button>
+        <button id="setTouch" class="wide" title="Moves the touch beside the playhead to it, or adds one when none is near (Shift+T always adds)"><span
+          id="setTouchLabel">Set touch here</span> <kbd>T</kbd></button>
+        <button id="touchesDone" class="wide" title="Enter: go on to who won; touches still unnamed are left out">Done <kbd>↵</kbd></button>
       </div>
     </div>
     <div id="resultStep" class="waiting">
@@ -116,7 +117,8 @@
         picture whose turn it likely is. Once every touch is named, the rally plays on a loop: pick who won and
         how, and the next rally starts.
         <kbd>Space</kbd> pauses and plays on from the playhead, <kbd>W</kbd> plays the whole rally,
-        Drag a touch along the timeline to move it; the picture follows.
+        Drag a touch along the timeline to move it, or go to the moment with <kbd>,</kbd> and <kbd>.</kbd> and press
+        <kbd>T</kbd>: the touch beside it moves there, or a new one is added when none is near (<kbd>Shift</kbd>+<kbd>T</kbd> always adds).
         <kbd>←</kbd> <kbd>→</kbd> move between touches, <kbd>[</kbd> <kbd>]</kbd> between rallies.
       </p>
     </details>
@@ -480,6 +482,7 @@
     stopAt = end;
     video.playbackRate = rate;
     video.currentTime = start;
+    showPlayhead();
     video.play();
   }
 
@@ -494,8 +497,7 @@
   }
 
   video.addEventListener("timeupdate", () => {
-    const rally = rallies[current];
-    if (rally) document.getElementById("playhead").style.left = `${((video.currentTime - rally.start) / (rally.end - rally.start)) * 100}%`;
+    showPlayhead();
     if (touchAt !== null) {
       const nearTouch = Math.abs(video.currentTime - touchAt) <= TOUCH_SECONDS;
       const catchingUp = loopFrom !== null && video.currentTime < loopFrom;  // playing on towards this touch
@@ -526,7 +528,7 @@
 
   function playOrPause() {
     // Space: pause; or, when paused, play on from where the playhead is (a spot picked on the timeline, or a
-    // touch moved with Earlier or Later), else play the touch again.
+    // moment stepped to with Earlier or Later), else play the touch again.
     if (!video.paused) { video.pause(); return; }
     if (stopAt !== null || loopFrom !== null) { video.play(); return; }
     const rally = rallies[current];
@@ -678,28 +680,44 @@
     focusOn(next >= 0 ? next : focus);
   }
 
-  async function nudge(seconds) {
-    const item = items[focus];
-    if (!item) return;
-    const [earliest, latest] = roomFor(focus);
-    item.t = Math.round(Math.min(latest, Math.max(earliest, item.t + seconds)) * 1000) / 1000;
-    if (choosingResult) {  // the touch just named: back to it, and Enter goes on again
-      choosingResult = false;
-      drawResult();
-      drawTouch();
-    }
+  function step(seconds) {
+    // Moves only the playhead; T then puts a touch there.
+    const rally = rallies[current];
+    const time = Math.min(rally.end, Math.max(rally.start, video.currentTime + seconds));
     stopPlaying();
-    video.currentTime = item.t;
-    drawBar();
-    if (item.player !== undefined) await save(false);
+    video.currentTime = time;
+    showPlayhead();
   }
 
-  async function addTouch() {
+  function touchBeside(time) {
+    // The touch this moment most likely means, or -1: real touches are hardly ever closer together than this.
+    const nearest = items.reduce((best, item, index) =>
+      (best < 0 || Math.abs(item.t - time) < Math.abs(items[best].t - time) ? index : best), -1);
+    return nearest >= 0 && Math.abs(items[nearest].t - time) < SAME_TOUCH_SECONDS ? nearest : -1;
+  }
+
+  function showPlayhead() {
+    const rally = rallies[current];
+    if (!rally) return;
+    document.getElementById("playhead").style.left = `${((video.currentTime - rally.start) / (rally.end - rally.start)) * 100}%`;
+    const beside = touchBeside(video.currentTime);
+    const says = beside >= 0 ? `Move touch ${beside + 1} here` : "Add a touch here";
+    document.getElementById("setTouchLabel").textContent = video.paused ? says : "Set touch here";  // no flicker while it loops
+  }
+
+  async function setTouch(alwaysAdd) {
     const time = Math.round(video.currentTime * 1000) / 1000;
     const rally = rallies[current];
     if (time < rally.start || time > rally.end) return;  // the playhead is outside this rally
+    const beside = alwaysAdd ? -1 : touchBeside(time);
+    if (beside < 0) { await addTouch(time); return; }
+    items[beside].t = time;
+    await putDown(items[beside], beside);
+  }
+
+  async function addTouch(time) {
     const there = items.findIndex((item) => Math.abs(item.t - time) < NUDGE_SECONDS);
-    if (there >= 0) { focusOn(there); return; }  // the playhead is on a touch already: that one is meant
+    if (there >= 0) { focusOn(there); return; }  // two can't share a moment
     const response = await fetch(`/api/touches/choices?t=${time}`).catch(() => null);
     const choices = response && response.ok ? (await response.json()).choices : [];
     items.push({ t: time, player: undefined, choices });
@@ -731,9 +749,10 @@
 
   document.getElementById("unknown").addEventListener("click", () => name(null));
   document.getElementById("noTouch").addEventListener("click", removeTouch);
-  document.getElementById("earlier").addEventListener("click", () => nudge(-NUDGE_SECONDS));
-  document.getElementById("later").addEventListener("click", () => nudge(NUDGE_SECONDS));
-  document.getElementById("addTouch").addEventListener("click", addTouch);
+  document.getElementById("earlier").addEventListener("click", () => step(-NUDGE_SECONDS));
+  document.getElementById("later").addEventListener("click", () => step(NUDGE_SECONDS));
+  document.getElementById("setTouch").addEventListener("click", () => setTouch(false));
+  for (const change of ["seeked", "play", "pause"]) video.addEventListener(change, showPlayhead);
   document.getElementById("touchesDone").addEventListener("click", chooseResult);
   document.getElementById("near").addEventListener("click", () => pickWinner("near"));
   document.getElementById("far").addEventListener("click", () => pickWinner("far"));
@@ -755,9 +774,9 @@
     else if (key === "o" && item) name(OTHER_TEAM);
     else if (key === "0") name(null);
     else if (key === "x" || key === "backspace" || key === "delete") removeTouch();
-    else if (key === ",") nudge(-NUDGE_SECONDS);
-    else if (key === ".") nudge(NUDGE_SECONDS);
-    else if (key === "t") addTouch();
+    else if (key === ",") step(-NUDGE_SECONDS);
+    else if (key === ".") step(NUDGE_SECONDS);
+    else if (key === "t") setTouch(event.shiftKey);
     else if (key === "enter") { if (!event.repeat) enter(); }
     else if (key === " ") playOrPause();
     else if (key === "w") playWhole();

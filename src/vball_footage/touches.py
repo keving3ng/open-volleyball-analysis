@@ -15,6 +15,7 @@ The likeliest toucher is the named person whose upper body is nearest the ball a
 import json
 import math
 from bisect import bisect_left
+from collections.abc import Sequence
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
@@ -32,6 +33,9 @@ TOUCHER_SECONDS = 0.3  # a box sample this close to the touch counts as there
 BRIDGE_SECONDS = 2.0  # a player lost and found again within this is taken to have moved straight between the two
 LINGER_SECONDS = 0.5  # one just lost, or about to be found, is taken to be about where they were seen
 UNSEEN_COST = 0.3  # box heights added per second away from the nearest sighting: someone in view goes first
+UNNAMED_COST = 0.1  # box heights added for a guess that someone unnamed at the ball is a player not seen elsewhere,
+GONE_COST = 0.05  # and for each second since they were last seen,
+AWAY_COST = 0.1  # and for each box height from where that was
 REACH = 0.5  # box heights: a ball further than this from everyone wasn't touched
 TENTHS = 10
 NEAR_TENTHS = 2  # people are looked for a few times a second, so a box up to this long before or after counts
@@ -170,9 +174,7 @@ def beside_someone(times: list[float], ball: list[BallSample], tracks: list[dict
 
     def is_in_reach(time: float) -> bool:
         place = ball_at(ball, time)
-        tenth = round(time * TENTHS)
-        near = [box for at in range(tenth - NEAR_TENTHS, tenth + NEAR_TENTHS + 1) for box in boxes.get(at, [])]
-        return place is None or any(_distance_from(box, place) <= REACH for box in near)
+        return place is None or any(_distance_from(box, place) <= REACH for box in boxes_near(boxes, time))
 
     return times[:1] + [time for time in times[1:] if is_in_reach(time)]
 
@@ -222,11 +224,33 @@ def _reach(box: Box, place: tuple[float, float]) -> float:
     return math.hypot(dx, dy) / height
 
 
-def likely_touchers(sightings: Sightings, place: tuple[float, float], time: float) -> list[str]:
-    """Named players whose upper body is nearest the ball at this moment, nearest first."""
+def unnamed_boxes(tracks: list[dict], roster: Roster) -> dict[int, list[Box]]:
+    """Everyone seen but not named, by tenth of a second."""
+    return _boxes_by_tenth([track for track in stretches_of(tracks, roster) if player_for(track, roster) is None])
+
+
+def boxes_near(boxes: dict[int, list[Box]], time: float) -> list[Box]:
+    tenth = round(time * TENTHS)
+    return [box for at in range(tenth - NEAR_TENTHS, tenth + NEAR_TENTHS + 1) for box in boxes.get(at, [])]
+
+
+def _cost_of_being_unnamed(samples: list[tuple[float, Box]], place: tuple[float, float], time: float) -> float:
+    """How unlikely it is that an unnamed person at the ball is this player, from when and where they were last named."""
+    seen_at, (left, top, right, bottom) = min(samples, key=lambda sample: abs(sample[0] - time))
+    away = math.hypot((left + right) / 2 - place[0], (top + bottom) / 2 - place[1]) / max(bottom - top, 1.0)
+    return UNNAMED_COST + GONE_COST * abs(seen_at - time) + AWAY_COST * away
+
+
+def likely_touchers(sightings: Sightings, place: tuple[float, float], time: float,
+                    unnamed: Sequence[Box] = ()) -> list[str]:
+    """Named players whose upper body is nearest the ball at this moment, nearest first. Someone unnamed there could
+    be any player not seen anywhere else just then: tracking often loses people as they jump or dive for the ball."""
     distance: dict[str, float] = {}
+    nearest_unnamed = min((_reach(box, place) for box in unnamed), default=math.inf)
     for owner, samples in sightings.items():
         found = box_near(samples, time)
         if found is not None:
             distance[owner] = _reach(found[0], place) + UNSEEN_COST * found[1]
+        elif samples and nearest_unnamed < math.inf:
+            distance[owner] = nearest_unnamed + _cost_of_being_unnamed(samples, place, time)
     return sorted(distance, key=distance.__getitem__)[:TOUCHER_CHOICES]

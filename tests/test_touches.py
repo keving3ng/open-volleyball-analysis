@@ -67,3 +67,14 @@ def test_a_bend_with_nobody_near_the_ball_is_not_a_touch() -> None:
     tracks = [{"id": 1, "samples": [{"t": 1.0, "box": far}, {"t": 5.1, "box": beside}, {"t": 9.0, "box": far}]}]
     assert beside_someone([1.0, 5.0, 9.0], ball, tracks) == [1.0, 5.0]  # the serve always stays
     assert beside_someone([1.0, 5.0, 9.0], ball, []) == [1.0, 5.0, 9.0]  # people not looked for yet
+
+
+@pytest.mark.parametrize(("someone_unnamed_at_the_ball", "expected"), [
+    ([[220.0, 100.0, 250.0, 200.0]], ["lost", "elsewhere"]),
+    ([], ["elsewhere"]),
+])
+def test_someone_unnamed_at_the_ball_may_be_the_player_seen_nowhere_else(
+        someone_unnamed_at_the_ball: list[list[float]], expected: list[str]) -> None:
+    # Bug: a player lost by the tracking as they reached the ball was never offered.
+    sightings = {"elsewhere": [(9.0, [600.0, 100.0, 650.0, 200.0])], "lost": [(6.0, [180.0, 100.0, 230.0, 200.0])]}
+    assert likely_touchers(sightings, (225.0, 110.0), 9.0, someone_unnamed_at_the_ball) == expected

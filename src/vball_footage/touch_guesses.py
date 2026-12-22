@@ -13,9 +13,11 @@ from vball_footage.touches import (
     TouchLabels,
     ball_at,
     beside_someone,
+    boxes_near,
     likely_touchers,
     propose_touches,
     sightings_of,
+    unnamed_boxes,
 )
 
 MID_RALLY_SECONDS = 1.0  # a clip starting this near the video's start may have missed the serve
@@ -55,10 +57,11 @@ def touches_state(spans: list[tuple[float, float]], ball: list[BallSample], trac
     ball = without_misreads(ball)
     sightings = sightings_of(tracks, roster)
     past = past_rallies(spans, labels, outcomes)
+    unnamed = unnamed_boxes(tracks, roster)
 
     def choices(time: float) -> list[str]:
         place = ball_at(ball, time)
-        return likely_touchers(sightings, place, time) if place else []
+        return likely_touchers(sightings, place, time, boxes_near(unnamed, time)) if place else []
 
     rallies = []
     for index, span in enumerate(spans):

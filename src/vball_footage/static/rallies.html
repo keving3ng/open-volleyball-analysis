@@ -22,10 +22,11 @@
   .ballMark span { position: absolute; top: 50px; left: 50%; transform: translateX(-50%); white-space: nowrap;
     background: rgba(0,0,0,0.7); color: #ffdc3c; font-size: 12px; padding: 1px 6px; border-radius: 4px; }
   .ballMark span:empty { display: none; }
-  /* Who it was, on the ball itself: yellow for a guess good enough to take with Enter, green once named. */
+  /* Who it was, on the ball itself: filled yellow for a guess good enough to take with Enter, dark for a shakier one, green once named. */
   .ballMark #ballName { top: auto; bottom: 48px; background: #ffdc3c; color: #15171a; font-size: 15px; font-weight: 700; padding: 3px 9px;
     box-shadow: 0 0 0 2px rgba(0,0,0,0.6); }
   .ballMark #ballName.named { background: #4caf50; }
+  .ballMark #ballName.unsure { background: rgba(0,0,0,0.75); color: #ffdc3c; font-weight: 500; }
   .ballMark.high #ballName { bottom: auto; top: 72px; }
   .ballMark.atLeft span { left: 0; transform: none; }
   .ballMark.atRight span { left: auto; right: 0; transform: none; }
@@ -142,8 +143,8 @@
         Each touch plays slowly on a loop, slowest right around the touch, with the ball circled. Yellow rings are
         touches found from the ball's path, the purple square is the serve, and green ones are named. The player
         we think it was has a yellow border: the one nearest the ball, or the other team when it's their turn; for a serve, the one missing from the
-        picture whose turn it likely is. A name on the ball itself is one we're
-        rarely wrong about; with none there, look at the buttons. <kbd>Enter</kbd> takes the suggestion marked ↵, here and for who won and how;
+        picture whose turn it likely is. The guess is on the ball too, with how often
+        guesses like it were right: in a yellow box we're rarely wrong, in a dark one have a look. <kbd>Enter</kbd> takes the suggestion marked ↵, here and for who won and how;
         <kbd>D</kbd> is Done, when the touches left don't need a name. Once every touch is named, the rally plays on a loop: pick who won and
         how, and the next rally starts.
         <kbd>Space</kbd> pauses and plays on from the playhead, <kbd>W</kbd> plays the whole rally,
@@ -188,7 +189,7 @@
   let rallies = [];
   let players = {};
   let current = 0;
-  let items = [];  // this rally's touches: { t, player (id, null for unknown, undefined if not named), choices, is_sure (a serve whose first choice the rules settle) }
+  let items = [];  // this rally's touches: { t, player (id, null for unknown, undefined if not named), choices, chance (that the first of them is right) }
   let focus = 0;
   let stopAt = null;
   let loopFrom = null;  // set while a touch plays over and over: where each time round starts
@@ -434,10 +435,10 @@
     const rally = rallies[current];
     loadBallPath();
     items = rally.touches.map((touch) => ({ ...touch }));
-    if (rally.left) items.push(...rally.left.map((touch) => ({ t: touch.t, player: undefined, choices: touch.choices, is_sure: touch.is_sure })));
+    if (rally.left) items.push(...rally.left.map((touch) => ({ t: touch.t, player: undefined, choices: touch.choices, chance: touch.chance })));
     else if (!rally.checked) {
       for (const proposal of rally.proposed) {
-        if (!items.some((item) => Math.abs(item.t - proposal.t) < SAME_TOUCH_SECONDS)) items.push({ t: proposal.t, player: undefined, choices: proposal.choices, is_sure: proposal.is_sure });
+        if (!items.some((item) => Math.abs(item.t - proposal.t) < SAME_TOUCH_SECONDS)) items.push({ t: proposal.t, player: undefined, choices: proposal.choices, chance: proposal.chance });
       }
     }
     items.sort((first, second) => first.t - second.t);
@@ -493,11 +494,19 @@
     return index > 0 && isTheirTurn(index) ? [OTHER_TEAM, ...guesses] : guesses;
   }
 
-  function isSureOf(item) {
-    // Whose turn it is was right for 137 of 147 touches it gave to the other team, on three videos. Which of our own players
-    // it was, after the serve, is right only about half the time, however near the ball they are: never sure.
+  // How often the other team did touch it when it was their turn, on the same 80 rallies as CHANCE_BY_LEAD in touches.py.
+  const THEIR_CHANCE = { receiving: 0.85, playingOn: 0.93, ballCameOver: 0.79 };
+  const SURE = 0.75;  // from here on the name stands out: press Enter without looking further
+
+  function chanceOf(item) {
+    // That the first guess is right, from 0 to 1; null when nothing before it says whose turn it is.
     const index = items.indexOf(item);
-    return index === 0 ? Boolean(item.is_sure) : isTheirTurn(index) === true;
+    if (index === 0) return item.chance ?? null;
+    const isTheirs = isTheirTurn(index);
+    if (isTheirs === null) return null;
+    if (!isTheirs) return item.chance ?? null;
+    if (items[index - 1].player === OTHER_TEAM) return THEIR_CHANCE.playingOn;
+    return index === 1 ? THEIR_CHANCE.receiving : THEIR_CHANCE.ballCameOver;
   }
 
   function nameOf(playerId) {
@@ -508,9 +517,13 @@
     const item = items[focus];
     const label = document.getElementById("ballName");
     const isNamed = Boolean(item && item.player);
-    const suggested = item && item.player === undefined && isSureOf(item) ? guessesFor(item)[0] : null;
+    const suggested = item && item.player === undefined ? guessesFor(item)[0] : null;
+    const chance = suggested ? chanceOf(item) : null;
+    const isSure = chance !== null && chance >= SURE;
     label.classList.toggle("named", isNamed);
-    label.textContent = isNamed ? nameOf(item.player) : suggested ? `${nameOf(suggested)} ↵` : "";
+    label.classList.toggle("unsure", Boolean(suggested) && !isSure);
+    const percent = chance === null ? "" : ` ${Math.round(chance * 20) * 5}%`;  // to the nearest 5: it's no more exact than that
+    label.textContent = isNamed ? nameOf(item.player) : suggested ? `${nameOf(suggested)}${percent}${isSure ? " ↵" : ""}` : "";
   }
 
   function drawTouchers(item) {
@@ -905,9 +918,10 @@
     const time = item.t;
     const response = await fetch(`/api/touches/choices?t=${time}`).catch(() => null);
     if (!response || !response.ok) return;
-    const { choices } = await response.json();
+    const { choices, chance } = await response.json();
     if (item.t !== time) return;  // moved again since
     item.choices = choices;
+    item.chance = chance;
     if (items[focus] === item && !choosingResult) drawTouch();
   }
 
@@ -1089,9 +1103,9 @@
   async function save(rallyFinished) {
     const rally = rallies[current];
     rally.touches = items.filter((item) => item.player !== undefined)
-      .map((item) => ({ t: item.t, player: item.player, choices: item.choices, is_sure: item.is_sure }));
+      .map((item) => ({ t: item.t, player: item.player, choices: item.choices, chance: item.chance }));
     // Once anything here has changed, what is left to name is what shows now, not what was first proposed.
-    rally.left = rallyFinished ? null : items.filter((item) => item.player === undefined).map(({ t, choices, is_sure }) => ({ t, choices, is_sure }));
+    rally.left = rallyFinished ? null : items.filter((item) => item.player === undefined).map(({ t, choices, chance }) => ({ t, choices, chance }));
     if (rallyFinished) rally.checked = true;
     const touches = rallies.flatMap((each) => each.touches.map(({ t, player }) => ({ t, player })));
     const checked = rallies.filter((each) => each.checked).map(({ start, end }) => ({ start, end }));

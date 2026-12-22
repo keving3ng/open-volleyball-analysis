@@ -14,6 +14,8 @@ from vball_footage.touches import OTHER_TEAM, Sightings
 MISSING_SECONDS = 0.5  # not seen from this long before the serve until it: not in the picture
 RETURNS_SECONDS = 6.0  # a server is back in the picture by about this long after
 SAME_SIDE_RALLIES = 10  # how far back to look for which side is ours
+SURE_CHANCE = 0.96  # how often the first of likely_servers was right when is_sure_server: 50 of 52 hand-labelled serves,
+UNSURE_CHANCE = 0.33  # and when it was not: 9 of 27
 OTHERS_IN_ROTATION = 5  # serve turns before a player's comes round again, with six on court
 
 
@@ -60,7 +62,7 @@ def _missing(sightings: Sightings, time: float) -> dict[str, float]:
 
 
 def is_sure_server(past: list[PastRally], sightings: Sightings, time: float) -> bool:
-    """Whether the first of likely_servers can be relied on: right for 43 of 45 hand-labelled serves on three videos.
+    """Whether the first of likely_servers can be relied on (see SURE_CHANCE).
 
     It can when the rules say who it is: the other team won the last rally; or we did, and either its server is ours and
     out of the picture, or only one of us is."""

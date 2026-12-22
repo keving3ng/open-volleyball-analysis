@@ -5,8 +5,10 @@ from vball_footage.touches import (
     TouchLabels,
     beside_someone,
     boxes_by_tenth,
-    likely_touchers,
+    chance_of_nearest,
+    nearest_first,
     propose_touches,
+    toucher_distances,
     touches_from,
 )
 
@@ -45,7 +47,7 @@ def test_a_sharp_bend_is_a_touch_and_the_top_of_an_arc_is_not() -> None:
 def test_the_likeliest_toucher_has_their_upper_body_nearest_the_ball() -> None:
     sightings = {"feet": [(2.0, [0, 100, 50, 200])], "hands": [(2.0, [200, 100, 250, 200])]}
     ball = (225.0, 110.0)
-    assert likely_touchers(sightings, ball, 2.0) == ["hands", "feet"]
+    assert nearest_first(toucher_distances(sightings, ball, 2.0)) == ["hands", "feet"]
 
 
 @pytest.mark.parametrize(("seen_at", "offered"), [
@@ -55,7 +57,7 @@ def test_the_likeliest_toucher_has_their_upper_body_nearest_the_ball() -> None:
 ])
 def test_a_player_lost_for_a_moment_can_still_be_the_toucher(seen_at: tuple[float, ...], offered: bool) -> None:
     sightings = {"p1": [(time, [100 * time, 100, 100 * time + 50, 200]) for time in seen_at]}
-    assert likely_touchers(sightings, (225.0, 110.0), 2.0) == (["p1"] if offered else [])
+    assert nearest_first(toucher_distances(sightings, (225.0, 110.0), 2.0)) == (["p1"] if offered else [])
 
 
 def test_an_empty_file_has_no_labels() -> None:
@@ -78,7 +80,7 @@ def test_someone_unnamed_at_the_ball_may_be_the_player_seen_nowhere_else(
         someone_unnamed_at_the_ball: list[list[float]], expected: list[str]) -> None:
     # Bug: a player lost by the tracking as they reached the ball was never offered.
     sightings = {"elsewhere": [(9.0, [600.0, 100.0, 650.0, 200.0])], "lost": [(6.0, [180.0, 100.0, 230.0, 200.0])]}
-    assert likely_touchers(sightings, (225.0, 110.0), 9.0, someone_unnamed_at_the_ball) == expected
+    assert nearest_first(toucher_distances(sightings, (225.0, 110.0), 9.0, someone_unnamed_at_the_ball)) == expected
 
 
 @pytest.mark.parametrize(("ball_height", "kept"), [
@@ -89,3 +91,9 @@ def test_a_bounce_by_someones_feet_is_not_proposed(ball_height: float, kept: boo
     tracks = [{"samples": [{"t": 5.0, "box": [100.0, 100.0, 150.0, 200.0]}]}]
     ball = _path([(1.0, 900.0, 100.0), (5.0, 160.0, ball_height)])
     assert (5.0 in beside_someone([1.0, 5.0], ball, boxes_by_tenth(tracks))) == kept
+
+
+def test_a_clearer_lead_gives_the_nearest_player_a_better_chance() -> None:
+    level, ahead, far_ahead, alone = (chance_of_nearest(distances) for distances in ([0.2, 0.1], [0.3, 0.1], [0.9, 0.1], [0.1]))
+    assert level < ahead < far_ahead == alone
+    assert chance_of_nearest([]) is None

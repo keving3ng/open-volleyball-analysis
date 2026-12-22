@@ -95,15 +95,15 @@ from vball_footage.stretch_vectors import (
     read_stretch_vectors,
     write_stretch_vectors,
 )
-from vball_footage.touch_guesses import touches_state
+from vball_footage.touch_guesses import guess_at, touches_state
 from vball_footage.touches import (
     SAME_TOUCH_SECONDS,
     TOUCHES_FILE_NAME,
     ball_at,
-    likely_touchers,
     read_touches,
     sightings_of,
     touches_from,
+    unnamed_boxes,
     write_touches,
 )
 from vball_footage.tracking import DETECTIONS_FILE_NAME
@@ -356,9 +356,9 @@ def make_handler(session: EditorSession, port: int) -> type[BaseHTTPRequestHandl
                 self._send_bytes(json.dumps(_touches_page(files)).encode(), "application/json")
             elif self.path.startswith("/api/touches/choices"):
                 time = _float_or_none(parse_qs(urlsplit(self.path).query).get("t", [""])[0])
-                choices = _touchers_at(files, time) if time is not None else []
+                guess = _touchers_at(files, time) if time is not None else {"choices": [], "chance": None}
                 place = _ball_place(files, time) if time is not None else {"ball": None, "is_estimate": True}
-                self._send_bytes(json.dumps({"choices": choices, **place}).encode(), "application/json")
+                self._send_bytes(json.dumps({**guess, **place}).encode(), "application/json")
             elif self.path.startswith("/api/ball_path"):
                 query = parse_qs(urlsplit(self.path).query)
                 start, end = (_float_or_none(query.get(name, [""])[0]) for name in ("start", "end"))
@@ -1014,10 +1014,9 @@ def _outcomes_page(files: EditorFiles) -> dict[str, object]:
     return state | {"rallies": [rally | {"how_guess": guess} for rally, guess in zip(rallies, guesses, strict=True)]}
 
 
-def _touchers_at(files: EditorFiles, time: float) -> list[str]:
+def _touchers_at(files: EditorFiles, time: float) -> dict[str, object]:
     ball, tracks, roster = _touch_inputs(files)
-    place = ball_at(ball, time)
-    return likely_touchers(sightings_of(tracks, roster), place, time) if place else []
+    return guess_at(ball, sightings_of(tracks, roster), unnamed_boxes(tracks, roster), time)
 
 
 def _ball_place(files: EditorFiles, time: float) -> dict[str, object]:

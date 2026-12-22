@@ -184,7 +184,7 @@ Outputs go in `work/review/`: `spans.csv` and `spans.json` (rallies), `kept_span
 **Label rallies** goes one rally at a time: first who touched the ball, then who won the point. Yellow rings on the
 timeline are touches found from the ball's path: the serve (its first sighting, a purple square) and every sharp bend
 in its flight, which gravity alone can't make (the top of an arc bends slowly and is left out). Each plays slowly
-around its moment. When the rules of the game settle who it was, the name shows on the ball itself.
+around its moment. The guess shows on the ball itself, with how often guesses like it have been right: in a yellow box it can be trusted.
 Press Enter to take the suggested player, marked ↵, or a player's number to name it, `O` for the other team, `0` when you can't tell who, or `X`
 when it wasn't a touch. Drag a ring along the timeline to move its touch. Or step
 the playhead with `,` and `.`, a twentieth of a second at a time, and press `M` to move the outlined touch

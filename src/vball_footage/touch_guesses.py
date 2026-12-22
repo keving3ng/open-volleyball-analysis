@@ -4,10 +4,17 @@ from vball_footage.ball import BallSample
 from vball_footage.ball_path import without_misreads
 from vball_footage.rally_outcomes import RallyOutcome, label_for
 from vball_footage.roster import Roster
-from vball_footage.servers import PastRally, is_sure_server, likely_servers
+from vball_footage.servers import (
+    SURE_CHANCE,
+    UNSURE_CHANCE,
+    PastRally,
+    is_sure_server,
+    likely_servers,
+)
 from vball_footage.touches import (
     SAME_CLIP_SECONDS,
     TOUCHER_CHOICES,
+    Box,
     Sightings,
     Touch,
     TouchLabels,
@@ -15,9 +22,11 @@ from vball_footage.touches import (
     beside_someone,
     boxes_by_tenth,
     boxes_near,
-    likely_touchers,
+    chance_of_nearest,
+    nearest_first,
     propose_touches,
     sightings_of,
+    toucher_distances,
     unnamed_boxes,
 )
 
@@ -49,6 +58,14 @@ def past_rallies(spans: list[tuple[float, float]], labels: TouchLabels, outcomes
     return past
 
 
+def guess_at(ball: list[BallSample], sightings: Sightings, unnamed: dict[int, list[Box]], time: float) -> dict[str, object]:
+    """Our likeliest touchers at this moment, and the chance that the first is right (None when there is no guess)."""
+    place = ball_at(ball, time)
+    distances = toucher_distances(sightings, place, time, boxes_near(unnamed, time)) if place else {}
+    return {"choices": nearest_first(distances),
+            "chance": chance_of_nearest(distances.values())}
+
+
 def server_choices(past: list[PastRally], sightings: Sightings, time: float) -> list[str]:
     return likely_servers(past, sightings, time)[:TOUCHER_CHOICES]
 
@@ -61,22 +78,21 @@ def touches_state(spans: list[tuple[float, float]], ball: list[BallSample], trac
     unnamed = unnamed_boxes(tracks, roster)
     everyone = boxes_by_tenth(tracks)
 
-    def choices(time: float) -> list[str]:
-        place = ball_at(ball, time)
-        return likely_touchers(sightings, place, time, boxes_near(unnamed, time)) if place else []
+    def guess(time: float) -> dict[str, object]:
+        return guess_at(ball, sightings, unnamed, time)
 
     rallies = []
     for index, span in enumerate(spans):
-        labelled = [{"t": touch.t, "player": touch.player, "choices": choices(touch.t)} for touch in _touches_in(span, labels)]
-        proposed = [{"t": time, "choices": choices(time)} for time in beside_someone(propose_touches(ball, *span), ball, everyone)]
+        labelled = [{"t": touch.t, "player": touch.player, **guess(touch.t)} for touch in _touches_in(span, labels)]
+        proposed = [{"t": time, **guess(time)} for time in beside_someone(propose_touches(ball, *span), ball, everyone)]
         left_times = _left_in(span, labels)
-        left = None if left_times is None else [{"t": time, "choices": choices(time)} for time in left_times]
+        left = None if left_times is None else [{"t": time, **guess(time)} for time in left_times]
         serve_is_left = bool(left) and (not labelled or left[0]["t"] < labelled[0]["t"])
         for touches in (labelled, proposed, left if serve_is_left else None):
             if touches and span[0] >= MID_RALLY_SECONDS:
                 serve = float(touches[0]["t"])
                 touches[0]["choices"] = server_choices(past[:index], sightings, serve)
-                touches[0]["is_sure"] = is_sure_server(past[:index], sightings, serve)
+                touches[0]["chance"] = SURE_CHANCE if is_sure_server(past[:index], sightings, serve) else UNSURE_CHANCE
         rallies.append({"start": span[0], "end": span[1], "touches": labelled, "proposed": proposed, "left": left,
                         "checked": _is_checked(span, labels)})
     return {"rallies": rallies, "players": {player.id: player.name for player in roster.players}}

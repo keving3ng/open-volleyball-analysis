@@ -15,7 +15,7 @@ The likeliest toucher is the named person whose upper body is nearest the ball a
 import json
 import math
 from bisect import bisect_left, bisect_right
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
@@ -36,6 +36,9 @@ UNSEEN_COST = 0.3  # box heights added per second away from the nearest sighting
 UNNAMED_COST = 0.1  # box heights added for a guess that someone unnamed at the ball is a player not seen elsewhere,
 GONE_COST = 0.05  # and for each second since they were last seen,
 AWAY_COST = 0.1  # and for each box height from where that was
+# The nearest player's lead over the next, in box heights, and how often they were then the one who touched it. Measured
+# on 80 rallies of three videos, counting a proposal that was no touch as wrong.
+CHANCE_BY_LEAD = ((0.3, 0.58), (0.15, 0.41), (-math.inf, 0.29))
 REACH = 0.5  # box heights: a ball further than this from everyone wasn't touched
 KNEES = 0.3  # of a person's height: a ball turning lower than this hit the floor; 1 of 192 labelled touches was lower
 TENTHS = 10
@@ -253,10 +256,10 @@ def _cost_of_being_unnamed(samples: list[tuple[float, Box]], place: tuple[float,
     return UNNAMED_COST + GONE_COST * abs(seen_at - time) + AWAY_COST * away
 
 
-def likely_touchers(sightings: Sightings, place: tuple[float, float], time: float,
-                    unnamed: Sequence[Box] = ()) -> list[str]:
-    """Named players whose upper body is nearest the ball at this moment, nearest first. Someone unnamed there could
-    be any player not seen anywhere else just then: tracking often loses people as they jump or dive for the ball."""
+def toucher_distances(sightings: Sightings, place: tuple[float, float], time: float,
+                      unnamed: Sequence[Box] = ()) -> dict[str, float]:
+    """How far each named player's upper body is from the ball at this moment. Someone unnamed there could be any
+    player not seen anywhere else just then: tracking often loses people as they jump or dive for the ball."""
     distance: dict[str, float] = {}
     nearest_unnamed = min((_reach(box, place) for box in unnamed), default=math.inf)
     for owner, samples in sightings.items():
@@ -265,4 +268,18 @@ def likely_touchers(sightings: Sightings, place: tuple[float, float], time: floa
             distance[owner] = _reach(found[0], place) + UNSEEN_COST * found[1]
         elif samples and nearest_unnamed < math.inf:
             distance[owner] = nearest_unnamed + _cost_of_being_unnamed(samples, place, time)
-    return sorted(distance, key=distance.__getitem__)[:TOUCHER_CHOICES]
+    return distance
+
+
+def nearest_first(distances: dict[str, float]) -> list[str]:
+    """The players offered as the toucher, likeliest first."""
+    return sorted(distances, key=distances.__getitem__)[:TOUCHER_CHOICES]
+
+
+def chance_of_nearest(distances: Iterable[float]) -> float | None:
+    """How often the nearest player was the toucher in hand-labelled rallies, by how much further the next one was."""
+    nearest = sorted(distances)[:2]
+    if not nearest:
+        return None
+    lead = nearest[1] - nearest[0] if len(nearest) > 1 else math.inf
+    return next(chance for least, chance in CHANCE_BY_LEAD if lead > least)

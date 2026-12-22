@@ -31,6 +31,24 @@ def test_every_court_corner_is_in_reach_when_the_court_opens(page: Page, match: 
         assert handle["y"] + handle["height"] <= controls.bounding_box()["y"]
 
 
+def test_a_dragged_court_corner_is_saved_without_pressing_anything(page: Page, match: Match) -> None:
+    page.goto(f"{match.rallies_page}&step=court")
+    corner = page.locator("#courtLayer circle").first
+    expect(page.locator("#courtNote")).to_contain_text("Court saved")
+    before = json.loads((match.review / "court.json").read_text())["maps"][0]["corners"]
+    place = corner.bounding_box()
+    page.mouse.move(place["x"] + place["width"] / 2, place["y"] + place["height"] / 2)
+    page.mouse.down()
+    page.mouse.move(place["x"] + 40, place["y"] + 30, steps=4)
+    expect(page.locator("#courtNote")).not_to_contain_text("Court saved")
+    with page.expect_response("**/api/court"):
+        page.mouse.up()
+    expect(page.locator("#courtNote")).to_contain_text("Court saved")
+    after = json.loads((match.review / "court.json").read_text())["maps"][0]["corners"]
+    assert after[0] != before[0]
+    assert after[1:] == before[1:]
+
+
 def test_court_step_waits_for_a_saved_court(page: Page, match: Match) -> None:
     match.forget("court.json", "guide.json")
     page.goto(match.rallies_page)  # goes to the first step left to do

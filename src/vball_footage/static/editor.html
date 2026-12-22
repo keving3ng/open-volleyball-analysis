@@ -1590,6 +1590,13 @@
   let courtMap = null;  // the fit in use at the time showing: one of courtMaps
   let courtMaps = [];  // one fit per stretch of time the camera stood still, in time order
   let courtSaved = false;
+  let courtChanges = 0;  // counted, so a change made while an earlier one is being saved still reads as unsaved
+  let courtSaving = Promise.resolve();  // saves go one after another, so an older one can never land last
+
+  function courtChanged() {
+    courtChanges += 1;
+    courtSaved = false;
+  }
   let courtShown = false;
 
   function squareToQuad(corners) {
@@ -1719,6 +1726,7 @@
       // Keep where in the handle it was grabbed, so the point doesn't jump to the pointer.
       const grabbed = new DOMPoint(event.clientX, event.clientY).matrixTransform(courtLayer.getScreenCTM().inverse());
       const offset = [point[0] - grabbed.x, point[1] - grabbed.y];
+      let hasMoved = false;
       const move = (moveEvent) => {
         // Keep the handle on the dark stage, where it can still be grabbed; the stage grows as it nears an edge.
         const stage = player.getBoundingClientRect();
@@ -1733,7 +1741,8 @@
         const x = Math.min(COURT_LIMITS.maxX, Math.max(COURT_LIMITS.minX, snappedX));
         const y = Math.min(COURT_LIMITS.maxY, Math.max(COURT_LIMITS.minY, snappedY));
         place([Math.round(x * 10) / 10, Math.round(y * 10) / 10]);
-        courtSaved = false;
+        hasMoved = true;
+        courtChanged();
         showCourtNote();
         growCourtView([x, y]);
         drawCourt();
@@ -1744,6 +1753,7 @@
         window.removeEventListener("pointermove", move);
         window.removeEventListener("pointerup", stop);
         window.removeEventListener("pointercancel", stop);
+        if (hasMoved) saveCourt();
       };
       window.addEventListener("pointermove", move);
       window.addEventListener("pointerup", stop);
@@ -1757,7 +1767,7 @@
     const which = courtMaps.length > 1
       ? ` This fit is for ${clock(courtMap.valid_from)} to ${courtMap.valid_to == null ? "the end" : clock(courtMap.valid_to)}.` : "";
     document.getElementById("courtNote").textContent = (courtSaved
-      ? "Court saved. Drag any point to adjust it."
+      ? "Court saved. Drag any point to adjust it: changes save by themselves."
       : "Drag the yellow court corners onto the court lines, and the blue net post tops and white post feet onto the posts. Corners can go off the edge of the video.") + which + unfittedMoveNote();
   }
 
@@ -1807,10 +1817,11 @@
     before.valid_to = time;
     courtMaps = [...courtMaps, after].sort((first, second) => first.valid_from - second.valid_from);
     courtMap = after;
-    courtSaved = false;
+    courtChanged();
     showCourtNote();
     drawCourt();
-    showSnackbar(`New fit from ${clock(time)}: drag it onto the court as it is now, then Save court`);
+    saveCourt();
+    showSnackbar(`New fit from ${clock(time)}: drag it onto the court as it is now`);
   }
 
   function readSizeInput(id) {
@@ -1939,20 +1950,30 @@
     drawCourt();
   }
 
-  async function saveCourt() {
+  function saveCourt() {
+    courtSaving = courtSaving.then(sendCourt);
+    return courtSaving;
+  }
+
+  async function sendCourt() {
     // Every fit is saved together; the sizes are the court's, so the same in each.
     const sizes = { length_m: readSizeInput("courtLength"), width_m: readSizeInput("courtWidth"),
                     net_height_m: readSizeInput("netHeight") };
     const maps = courtMaps.map((item) => ({ ...item, ...sizes, source: item === courtMap ? "person" : item.source }));
-    const response = await fetch("/api/court", { method: "PUT", headers: { "Content-Type": "application/json" },
-                                                 body: JSON.stringify({ maps }) });
-    if (!response.ok) {
-      document.getElementById("courtNote").textContent = "Could not save: the corners must go round the court without crossing.";
-      return;
-    }
     const index = courtMaps.indexOf(courtMap);
     courtMaps = maps;
     courtMap = maps[index];
+    const sent = courtChanges;
+    // keepalive: a save just before the page closes still goes through.
+    const response = await fetch("/api/court", { method: "PUT", headers: { "Content-Type": "application/json" },
+                                                 body: JSON.stringify({ maps }), keepalive: true }).catch(() => null);
+    if (sent !== courtChanges) return;  // changed again since: that change has its own save
+    if (!response || !response.ok) {
+      document.getElementById("courtNote").textContent = response
+        ? "Not saved: the corners must go round the court without crossing."
+        : "Not saved: the editor server didn't answer. Press Save court to try again.";
+      return;
+    }
     courtSaved = true;
     showCourtNote();
     window.refreshGuide();
@@ -1963,6 +1984,10 @@
     if (courtShown && courtMap) await saveCourt();
     return courtSaved;
   };
+
+  for (const id of ["courtLength", "courtWidth", "netHeight"]) {
+    document.getElementById(id).addEventListener("change", () => { courtChanged(); saveCourt(); });
+  }
 
   async function toggleCourt() {
     courtShown = !courtShown;
@@ -2025,7 +2050,7 @@
     const fresh = { ...editableCourt(state.maps[0]), valid_from: courtMap.valid_from, valid_to: courtMap.valid_to ?? null };
     courtMaps = courtMaps.map((item) => (item === courtMap ? fresh : item));
     courtMap = fresh;
-    courtSaved = false;
+    courtChanged();  // not saved until a point is dragged or Save court is pressed: the saved fit may be the better one
     showCourtNote();
     fitCourtView();
     drawCourt();

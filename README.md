@@ -184,8 +184,8 @@ timeline are touches found from the ball's path: the serve (its first sighting, 
 in its flight, which gravity alone can't make (the top of an arc bends slowly and is left out). Each plays slowly
 around its moment. Press a player's number to name it, `O` for the other team, `0` when you can't tell who, or `X`
 when it wasn't a touch. Drag a ring along the timeline to move its touch. Or step
-the playhead with `,` and `.`, a twentieth of a second at a time, and press `T`: the touch within a third of a second
-moves there, or a new one is added when none is that near (`Shift`+`T` always adds).
+the playhead with `,` and `.`, a twentieth of a second at a time, and press `M` to move the outlined touch
+there, or `T` to add a new one.
 
 Once every touch is named (or you press Enter), the rally plays on a loop. Press `N` or `F` for the side of the net,
 as the camera sees it, that won, then a number for how: kill, ace, block, serve error, attack error, other error or not

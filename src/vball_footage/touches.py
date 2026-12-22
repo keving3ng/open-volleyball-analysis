@@ -37,6 +37,7 @@ UNNAMED_COST = 0.1  # box heights added for a guess that someone unnamed at the 
 GONE_COST = 0.05  # and for each second since they were last seen,
 AWAY_COST = 0.1  # and for each box height from where that was
 REACH = 0.5  # box heights: a ball further than this from everyone wasn't touched
+KNEES = 0.3  # of a person's height: a ball turning lower than this hit the floor; 1 of 192 labelled touches was lower
 TENTHS = 10
 NEAR_TENTHS = 2  # people are looked for a few times a second, so a box up to this long before or after counts
 UPPER_BODY = 0.5  # the top half of a box: hands and arms
@@ -164,17 +165,26 @@ def _distance_from(box: Box, place: tuple[float, float]) -> float:
     return math.hypot(dx, dy) / max(bottom - top, 1.0)
 
 
+def _height_above_feet(box: Box, place: tuple[float, float]) -> float:
+    """How high a place is on a person, from 0 at their feet to 1 at the top of their head."""
+    return (box[3] - place[1]) / max(box[3] - box[1], 1.0)
+
+
 def beside_someone(times: list[float], ball: list[BallSample], tracks: list[dict]) -> list[float]:
     """The proposed times when the ball was within anyone's reach, named or not. A bend in the ball's path with
-    nobody there is a misread sighting, or the ball going out of the picture and back. The first time is the serve,
-    often by someone out of the picture, so it always stays."""
+    nobody there is a misread sighting, or the ball going out of the picture and back; one below the knees of whoever
+    is nearest is a bounce or a pick-up. The first time is the serve, often by someone out of the picture, so it always
+    stays."""
     if not tracks:
         return times
     boxes = _boxes_by_tenth(tracks)
 
     def is_in_reach(time: float) -> bool:
         place = ball_at(ball, time)
-        return place is None or any(_distance_from(box, place) <= REACH for box in boxes_near(boxes, time))
+        if place is None:
+            return True
+        nearest = min(boxes_near(boxes, time), key=lambda box: _distance_from(box, place), default=None)
+        return nearest is not None and _distance_from(nearest, place) <= REACH and _height_above_feet(nearest, place) >= KNEES
 
     return times[:1] + [time for time in times[1:] if is_in_reach(time)]
 

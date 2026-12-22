@@ -78,3 +78,13 @@ def test_someone_unnamed_at_the_ball_may_be_the_player_seen_nowhere_else(
     # Bug: a player lost by the tracking as they reached the ball was never offered.
     sightings = {"elsewhere": [(9.0, [600.0, 100.0, 650.0, 200.0])], "lost": [(6.0, [180.0, 100.0, 230.0, 200.0])]}
     assert likely_touchers(sightings, (225.0, 110.0), 9.0, someone_unnamed_at_the_ball) == expected
+
+
+@pytest.mark.parametrize(("ball_height", "kept"), [
+    (150.0, True),  # at the waist
+    (190.0, False),  # a bounce by their feet
+])
+def test_a_bounce_by_someones_feet_is_not_proposed(ball_height: float, kept: bool) -> None:
+    tracks = [{"samples": [{"t": 5.0, "box": [100.0, 100.0, 150.0, 200.0]}]}]
+    ball = _path([(1.0, 900.0, 100.0), (5.0, 160.0, ball_height)])
+    assert (5.0 in beside_someone([1.0, 5.0], ball, tracks)) == kept

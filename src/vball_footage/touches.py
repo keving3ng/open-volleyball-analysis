@@ -1,10 +1,11 @@
 """Touches: the moments someone plays the ball, labelled by a person, proposed from the ball track.
 
 review/touches.json (git-ignored with the rest of work/):
-    {"touches": [{"t": 99.81, "player": "p3"}], "checked": [{"start": 96.49, "end": 140.6}]}
+    {"touches": [{"t": 99.81, "player": "p3"}], "checked": [{"start": 96.49, "end": 140.6}],
+     "unfinished": [{"start": 150.2, "end": 161.0, "left": [153.4]}]}
 
 `player` is a roster player id, or null when the toucher isn't known yet. `checked` lists clips gone through
-to the end (see TouchLabels).
+to the end, and `unfinished` what is still to name in clips begun (see TouchLabels).
 
 A touch is proposed where the ball's path bends sharply: between two short runs of sightings, its velocity
 changes by far more than gravity alone could in that time. The top of an arc bends slowly and is left out.
@@ -14,7 +15,7 @@ The likeliest toucher is the named person whose upper body is nearest the ball a
 import json
 import math
 from bisect import bisect_left
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from itertools import pairwise
 from pathlib import Path
 
@@ -49,11 +50,22 @@ class Touch:
 
 
 @dataclass(frozen=True)
+class UnfinishedClip:
+    """A clip begun but not gone through: the moments still to name, in place of what was proposed there."""
+
+    start: float
+    end: float
+    left: list[float]
+
+
+@dataclass(frozen=True)
 class TouchLabels:
     touches: list[Touch]
     # Clips a person went through to the end: there, a proposed touch left unlabelled was wrong, and a labelled
     # touch nothing proposed was missed. Elsewhere, unlabelled proposals are just not looked at yet.
     checked: list[tuple[float, float]]
+    # Without this, a proposal taken out or moved would come back each time the page loads.
+    unfinished: list[UnfinishedClip] = field(default_factory=list)
 
 
 def _is_time(value: object) -> bool:
@@ -69,6 +81,15 @@ def _touch_from(item: object) -> Touch | None:
     return Touch(float(item["t"]), player)
 
 
+def _unfinished_from(item: object) -> UnfinishedClip | None:
+    if not isinstance(item, dict) or not _is_time(item.get("start")) or not _is_time(item.get("end")):
+        return None
+    left = item.get("left")
+    if not isinstance(left, list) or not all(_is_time(time) for time in left):
+        return None
+    return UnfinishedClip(float(item["start"]), float(item["end"]), sorted(float(time) for time in left))
+
+
 def touches_from(payload: object) -> TouchLabels | None:
     """The labels in a touches.json payload, or None if anything is malformed."""
     if not isinstance(payload, dict) or not isinstance(payload.get("touches"), list):
@@ -79,9 +100,14 @@ def touches_from(payload: object) -> TouchLabels | None:
         return None
     checked = [(float(item["start"]), float(item["end"])) for item in raw_checked
                if isinstance(item, dict) and _is_time(item.get("start")) and _is_time(item.get("end"))]
-    if len(checked) != len(raw_checked):
+    raw_unfinished = payload.get("unfinished", [])
+    if len(checked) != len(raw_checked) or not isinstance(raw_unfinished, list):
         return None
-    return TouchLabels(sorted((touch for touch in touches if touch is not None), key=lambda touch: touch.t), checked)
+    unfinished = [clip for item in raw_unfinished if (clip := _unfinished_from(item)) is not None]
+    if len(unfinished) != len(raw_unfinished):
+        return None
+    return TouchLabels(sorted((touch for touch in touches if touch is not None), key=lambda touch: touch.t),
+                       checked, unfinished)
 
 
 def read_touches(path: Path) -> TouchLabels:
@@ -95,7 +121,8 @@ def read_touches(path: Path) -> TouchLabels:
 
 def write_touches(labels: TouchLabels, path: Path) -> None:
     payload = {"touches": [asdict(touch) for touch in labels.touches],
-               "checked": [{"start": start, "end": end} for start, end in labels.checked]}
+               "checked": [{"start": start, "end": end} for start, end in labels.checked],
+               "unfinished": [asdict(clip) for clip in labels.unfinished]}
     path.write_text(json.dumps(payload, indent=2) + "\n")
 
 

@@ -16,6 +16,8 @@ from vball_footage.touches import (
     ({"touches": [{"t": 1, "player": ""}]}, False),
     ({"touches": [{"t": 1, "player": "p1"}], "checked": [{"start": 0}]}, False),
     ({"touches": {"t": 1}}, False),
+    ({"touches": [], "unfinished": [{"start": 0, "end": 9, "left": [2.5]}]}, True),
+    ({"touches": [], "unfinished": [{"start": 0, "end": 9, "left": ["2.5"]}]}, False),
 ])
 def test_touch_labels_are_read_or_rejected(payload: object, valid: bool) -> None:
     labels = touches_from(payload)

@@ -324,7 +324,7 @@
     // Who served and who won this rally say who likely serves the next ones.
     const response = await fetch("/api/touches").catch(() => null);
     if (!response || !response.ok) return;
-    (await response.json()).rallies.forEach((fresh, index) => { if (!rallies[index].checked) rallies[index].proposed = fresh.proposed; });
+    (await response.json()).rallies.forEach((fresh, index) => { if (!rallies[index].checked) Object.assign(rallies[index], { proposed: fresh.proposed, left: fresh.left }); });
   }
 
   function enter() {
@@ -343,7 +343,8 @@
     current = Math.max(0, Math.min(rallies.length - 1, index));
     const rally = rallies[current];
     items = rally.touches.map((touch) => ({ ...touch }));
-    if (!rally.checked) {
+    if (rally.left) items.push(...rally.left.map((touch) => ({ t: touch.t, player: undefined, choices: touch.choices })));
+    else if (!rally.checked) {
       for (const proposal of rally.proposed) {
         if (!items.some((item) => Math.abs(item.t - proposal.t) < SAME_TOUCH_SECONDS)) items.push({ t: proposal.t, player: undefined, choices: proposal.choices });
       }
@@ -672,8 +673,8 @@
 
   async function putDown(item, index) {
     focusOn(index);
-    if (item.player !== undefined) { await save(false); return; }
-    if (index === 0) return;  // who serves is guessed from who is missing, not from the exact moment
+    await save(false);
+    if (item.player !== undefined || index === 0) return;  // who serves is guessed from who is missing, not from the exact moment
     const time = item.t;
     const response = await fetch(`/api/touches/choices?t=${time}`).catch(() => null);
     if (!response || !response.ok) return;
@@ -852,17 +853,22 @@
     drawResult();
     drawTouch();
     drawBar();
+    await save(false);
   }
 
   async function save(rallyFinished) {
     const rally = rallies[current];
     rally.touches = items.filter((item) => item.player !== undefined)
       .map((item) => ({ t: item.t, player: item.player, choices: item.choices }));
+    // Once anything here has changed, what is left to name is what shows now, not what was first proposed.
+    rally.left = rallyFinished ? null : items.filter((item) => item.player === undefined).map(({ t, choices }) => ({ t, choices }));
     if (rallyFinished) rally.checked = true;
     const touches = rallies.flatMap((each) => each.touches.map(({ t, player }) => ({ t, player })));
     const checked = rallies.filter((each) => each.checked).map(({ start, end }) => ({ start, end }));
+    const unfinished = rallies.filter((each) => each.left)
+      .map(({ start, end, left }) => ({ start, end, left: left.map(({ t }) => t) }));
     const response = await fetch("/api/touches", { method: "PUT", headers: { "Content-Type": "application/json" },
-                                                    body: JSON.stringify({ touches, checked }) }).catch(() => null);
+                                                    body: JSON.stringify({ touches, checked, unfinished }) }).catch(() => null);
     const saved = Boolean(response && response.ok);
     if (!saved) {
       document.getElementById("touchTitle").textContent = "Not saved: is the editor still running?";

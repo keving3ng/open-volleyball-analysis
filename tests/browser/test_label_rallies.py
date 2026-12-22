@@ -433,6 +433,19 @@ def test_a_slow_save_does_not_undo_a_newer_one(rally: Page, match: Match) -> Non
     assert [touch["player"] for touch in match.saved_touches()["touches"]] == ["p1", "p2"]
 
 
+@pytest.mark.parametrize("key", ["1", "x"])
+def test_a_touch_that_could_not_be_saved_says_so_until_one_is(rally: Page, key: str) -> None:
+    # Bug: moving on to the next touch wrote over the message at once, so labelling went on unsaved.
+    title = rally.locator("#touchTitle")
+    rally.route("**/api/touches", lambda route: route.abort() if route.request.method == "PUT" else route.continue_())
+    rally.keyboard.press(key)
+    rally.wait_for_timeout(300)
+    expect(title).to_contain_text("Not saved")
+    rally.unroute("**/api/touches")
+    rally.keyboard.press("o")
+    expect(title).to_contain_text("who touched it?")
+
+
 # ---- The timeline
 
 def test_a_long_rally_scrolls_and_a_short_one_fills_the_timeline(rally: Page) -> None:

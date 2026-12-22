@@ -298,9 +298,9 @@
     choosingResult = true;
     rally.howGuess = null;  // made before the last touches were named
     showBallMark(false);
-    document.getElementById("touchTitle").textContent = unnamed
+    showTitle(unnamed
       ? `${unnamed} unnamed ${unnamed === 1 ? "touch" : "touches"} will be left out. Click one on the timeline to name it.`
-      : "Touches named. Press T at any that was missed.";
+      : "Touches named. Press T at any that was missed.");
     drawResult();
     slideTo("resultStep");
     touchAt = null;
@@ -409,7 +409,7 @@
     const labelled = rallies.filter((rally) => rally.winner && rally.how)
       .map(({ start, end, winner, how }) => ({ start, end, winner, how }));
     if (await put("/api/outcomes", { rallies: labelled })) return true;
-    document.getElementById("guessNote").textContent = "Not saved: is the editor still running?";
+    document.getElementById("guessNote").textContent = NOT_SAVED;
     slideTo("resultStep");
     return false;
   }
@@ -442,7 +442,7 @@
     if (item.player !== undefined) { moveOn(); return; }  // it has a name already: keep that and go on
     const suggested = guessesFor(item)[0];
     if (suggested) name(suggested);
-    else document.getElementById("touchTitle").textContent = `No suggestion for touch ${focus + 1}: pick who touched it.`;
+    else showTitle(`No suggestion for touch ${focus + 1}: pick who touched it.`);
   }
 
   function markReplayed() {
@@ -480,17 +480,26 @@
     playTouch();
   }
 
+  const NOT_SAVED = "Not saved: is the editor still running?";
+  let isUnsaved = false;  // the last save of the touches failed; the next one holds them all again
+  let wantedTitle = "";
+
+  function showTitle(title) {
+    // Labelling can go on after a failed save, so that stays shown until one gets through.
+    wantedTitle = title;
+    document.getElementById("touchTitle").textContent = isUnsaved ? NOT_SAVED : title;
+  }
+
   function drawTouch() {
     const item = items[focus];
-    const title = document.getElementById("touchTitle");
     if (!item) {
-      title.textContent = "No touches found in this rally: add any with T, then press D";
+      showTitle("No touches found in this rally: add any with T, then press D");
       drawTouchers({ choices: [] });
       return;
     }
-    title.textContent = focus === 0
+    showTitle(focus === 0
       ? `Touch 1 of ${items.length}, the serve: who served?`
-      : `Touch ${focus + 1} of ${items.length}: who touched it?`;
+      : `Touch ${focus + 1} of ${items.length}: who touched it?`);
     drawTouchers(item);
   }
 
@@ -1152,10 +1161,9 @@
     const unfinished = rallies.filter((each) => each.left)
       .map(({ start, end, left }) => ({ start, end, left: left.map(({ t }) => t) }));
     const saved = await put("/api/touches", { touches, checked, unfinished });
-    if (!saved) {
-      document.getElementById("touchTitle").textContent = "Not saved: is the editor still running?";
-      slideTo("touchStep");
-    }
+    isUnsaved = !saved;
+    showTitle(wantedTitle);
+    if (!saved) slideTo("touchStep");
     drawStrip();
     return saved;
   }

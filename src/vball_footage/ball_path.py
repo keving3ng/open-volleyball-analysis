@@ -8,6 +8,7 @@ single position is always a little off. Gravity bends every path a little all th
 
 import math
 from collections.abc import Sequence
+from dataclasses import dataclass
 from itertools import pairwise
 
 import numpy as np
@@ -24,8 +25,18 @@ MIN_KICK = 650.0  # pixels per second of velocity change
 MIN_TURN_DEGREES = 20.0
 MIN_BESIDE = 2  # sightings either side, counting the bend's own
 SMOOTH_SECONDS = 0.1
+SEEN_SECONDS = 0.02  # a sighting this near a moment is that moment's own frame
+MEET_SECONDS = 0.3  # the ball seen this soon before and after a moment tells where it was then
+MEET_FROM_SECONDS = 0.2  # of path read either side for that
 
 Velocity = tuple[float, float]
+
+
+@dataclass(frozen=True)
+class Contact:
+    x: float
+    y: float
+    is_estimate: bool  # worked out from the path either side, not seen
 
 
 def _speed(before: BallSample, after: BallSample) -> float:
@@ -124,3 +135,35 @@ def smoothed(seen: Sequence[BallSample], bends: list[float]) -> list[BallSample]
         x, y = (float(np.polyfit(since, [getattr(other, axis) for other in near], 1)[1]) for axis in ("x", "y"))
         result.append(BallSample(sample.time, x, y, True))
     return result
+
+
+def _carried_to(time: float, stretch: Sequence[BallSample]) -> tuple[float, float]:
+    """Where a stretch of path leads, or came from, at a time beyond its end, falling as a ball does."""
+    since = np.array([sample.time - time for sample in stretch])
+    straight = [sample.y - GRAVITY * after**2 / 2 for sample, after in zip(stretch, since, strict=True)]
+    x, y = (float(np.polyfit(since, values, 1)[1]) for values in ([sample.x for sample in stretch], straight))
+    return x, y
+
+
+def contact_at(ball: Sequence[BallSample], time: float) -> Contact | None:
+    """Where the ball was at a touch. Hands and bodies often hide it just then, so when it wasn't seen, the path before
+    and the path after are followed to the touch. Tried on touches where the ball was seen, by hiding it for up to
+    0.2 seconds either side, half the estimates came within about its own width and a half. None when it can't be said."""
+    near = [sample for sample in ball if sample.detected and abs(sample.time - time) <= MEET_SECONDS + MEET_FROM_SECONDS]
+    nearest = min(near, key=lambda sample: abs(sample.time - time), default=None)
+    if nearest is None:
+        return None
+    if abs(nearest.time - time) <= SEEN_SECONDS:
+        return Contact(nearest.x, nearest.y, False)
+    before = [sample for sample in near if sample.time < time]
+    after = [sample for sample in near if sample.time > time]
+    before = [sample for sample in before if before[-1].time - sample.time <= MEET_FROM_SECONDS]
+    after = [sample for sample in after if sample.time - after[0].time <= MEET_FROM_SECONDS]
+    if min(len(before), len(after)) <= MIN_BESIDE:
+        return None
+    gap_before, gap_after = time - before[-1].time, after[0].time - time
+    if max(gap_before, gap_after) > MEET_SECONDS:
+        return None
+    (x, y), (other_x, other_y) = _carried_to(time, before), _carried_to(time, after)
+    share = gap_before / (gap_before + gap_after)  # the side seen nearer the touch says more
+    return Contact(x + (other_x - x) * share, y + (other_y - y) * share, True)

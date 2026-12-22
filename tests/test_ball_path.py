@@ -1,7 +1,13 @@
 import pytest
 
 from vball_footage.ball import BallSample
-from vball_footage.ball_path import bend_times, smoothed, without_misreads
+from vball_footage.ball_path import (
+    Contact,
+    bend_times,
+    contact_at,
+    smoothed,
+    without_misreads,
+)
 
 APART = 0.35
 FRAME = 1 / 30
@@ -45,3 +51,23 @@ def test_smoothing_steadies_the_wobble_and_leaves_the_bend_where_it_was() -> Non
     steadied = smoothed(wobbly, bends)
     assert steadied[11] == wobbly[11]
     assert abs(steadied[5].x - path[5].x) < 2
+
+
+def test_a_hidden_touch_is_where_the_paths_either_side_meet() -> None:
+    def height(since: float, speed: float) -> float:
+        return 475.0 + speed * since + 1500.0 * since**2 / 2  # falling at the pull of gravity in the picture
+
+    times = [(step - 11) * FRAME for step in range(23)]
+    path = _flight([(500.0, height(since, 500.0 if since <= 0 else -700.0)) for since in times])
+    touch = path[11]
+    seen = [sample for sample in path if abs(sample.time - touch.time) > 0.1]
+    contact = contact_at(seen, touch.time)
+    assert contact is not None
+    assert contact.is_estimate
+    assert (contact.x, contact.y) == (pytest.approx(touch.x, abs=25), pytest.approx(touch.y, abs=25))
+
+
+def test_a_touch_in_plain_sight_is_where_it_was_seen_and_one_long_after_is_unknown() -> None:
+    path = _down_and_up(0)
+    assert contact_at(path, path[11].time) == Contact(path[11].x, path[11].y, False)
+    assert contact_at(path, path[-1].time + 1) is None

@@ -17,7 +17,7 @@ from vball_footage.ball import (
     last_fast_ball_times,
     read_ball_track,
 )
-from vball_footage.ball_path import bend_times, smoothed, without_misreads
+from vball_footage.ball_path import bend_times, contact_at, smoothed, without_misreads
 from vball_footage.body_outline import Outliner
 from vball_footage.camera_moves import camera_moves
 from vball_footage.card_answers import answer_from, apply_answer, fill_in
@@ -357,8 +357,8 @@ def make_handler(session: EditorSession, port: int) -> type[BaseHTTPRequestHandl
             elif self.path.startswith("/api/touches/choices"):
                 time = _float_or_none(parse_qs(urlsplit(self.path).query).get("t", [""])[0])
                 choices = _touchers_at(files, time) if time is not None else []
-                ball = _ball_place(files, time) if time is not None else None
-                self._send_bytes(json.dumps({"choices": choices, "ball": ball}).encode(), "application/json")
+                place = _ball_place(files, time) if time is not None else {"ball": None, "is_estimate": True}
+                self._send_bytes(json.dumps({"choices": choices, **place}).encode(), "application/json")
             elif self.path.startswith("/api/ball_path"):
                 query = parse_qs(urlsplit(self.path).query)
                 start, end = (_float_or_none(query.get(name, [""])[0]) for name in ("start", "end"))
@@ -1020,11 +1020,14 @@ def _touchers_at(files: EditorFiles, time: float) -> list[str]:
     return likely_touchers(sightings_of(tracks, roster), place, time) if place else []
 
 
-def _ball_place(files: EditorFiles, time: float) -> list[float] | None:
-    """Where the ball was in the frame at this moment, for marking a touch on the video."""
-    ball, _, _ = _touch_inputs(files)
-    place = ball_at(ball, time)
-    return list(place) if place else None
+def _ball_place(files: EditorFiles, time: float) -> dict[str, object]:
+    """Where the ball was in the frame at this moment, for marking a touch on the video, and whether that was seen."""
+    ball = _clean_ball(files)
+    contact = contact_at(ball, time)
+    if contact is not None:
+        return {"ball": [contact.x, contact.y], "is_estimate": contact.is_estimate}
+    nearby = ball_at(ball, time)
+    return {"ball": list(nearby) if nearby else None, "is_estimate": True}
 
 
 def _ball_path(files: EditorFiles, start: float, end: float) -> list[list[float]]:

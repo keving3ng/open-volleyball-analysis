@@ -49,6 +49,7 @@ from vball_footage.rally_outcomes import (
     OUTCOMES_FILE_NAME,
     outcomes_from,
     outcomes_state,
+    read_outcomes,
     write_outcomes,
 )
 from vball_footage.reid import (
@@ -89,14 +90,14 @@ from vball_footage.stretch_vectors import (
     read_stretch_vectors,
     write_stretch_vectors,
 )
+from vball_footage.touch_guesses import touches_state
 from vball_footage.touches import (
     TOUCHES_FILE_NAME,
     ball_at,
     likely_touchers,
-    named_stretches,
     read_touches,
+    sightings_of,
     touches_from,
-    touches_state,
     write_touches,
 )
 from vball_footage.tracking import DETECTIONS_FILE_NAME
@@ -969,20 +970,22 @@ def _player_stats(files: EditorFiles) -> list[dict[str, object]]:
     saved = json.loads(files.spans_json.read_text()) if files.spans_json.exists() else {}
     spans = [(float(span["start"]), float(span["end"])) for span in saved.get("spans", [])]
     _, tracks, roster = _touch_inputs(files)
-    return player_stats(tracks, roster, spans, _court_path(files))
+    return player_stats(tracks, roster, spans, _court_path(files),
+                        read_touches(files.spans_json.parent / TOUCHES_FILE_NAME).touches)
 
 
 def _touches_page(files: EditorFiles) -> dict[str, object]:
     saved = json.loads(files.spans_json.read_text()) if files.spans_json.exists() else {}
     spans = [(float(span["start"]), float(span["end"])) for span in saved.get("spans", [])]
     ball, tracks, roster = _touch_inputs(files)
-    return touches_state(spans, ball, tracks, roster, read_touches(files.spans_json.parent / TOUCHES_FILE_NAME))
+    return touches_state(spans, ball, tracks, roster, read_touches(files.spans_json.parent / TOUCHES_FILE_NAME),
+                         read_outcomes(files.spans_json.parent / OUTCOMES_FILE_NAME))
 
 
 def _touchers_at(files: EditorFiles, time: float) -> list[str]:
     ball, tracks, roster = _touch_inputs(files)
     place = ball_at(ball, time)
-    return likely_touchers(named_stretches(tracks, roster), place, time) if place else []
+    return likely_touchers(sightings_of(tracks, roster), place, time) if place else []
 
 
 def _ball_place(files: EditorFiles, time: float) -> list[float] | None:

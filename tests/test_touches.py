@@ -39,10 +39,19 @@ def test_a_sharp_bend_is_a_touch_and_the_top_of_an_arc_is_not() -> None:
 
 
 def test_the_likeliest_toucher_has_their_upper_body_nearest_the_ball() -> None:
-    near_feet = {"id": 1, "samples": [{"t": 2.0, "box": [0, 100, 50, 200]}]}  # ball at their feet
-    hands = {"id": 2, "samples": [{"t": 2.0, "box": [200, 100, 250, 200]}]}  # ball at their hands
+    sightings = {"feet": [(2.0, [0, 100, 50, 200])], "hands": [(2.0, [200, 100, 250, 200])]}
     ball = (225.0, 110.0)
-    assert likely_touchers([("p1", near_feet), ("p2", hands)], ball, 2.0) == ["p2", "p1"]
+    assert likely_touchers(sightings, ball, 2.0) == ["hands", "feet"]
+
+
+@pytest.mark.parametrize(("seen_at", "offered"), [
+    ((1.2, 2.8), True),  # lost for a jump: halfway between, right at the ball
+    ((0.0, 5.0), False),  # gone too long to say
+    ((2.4,), True),  # about to be found
+])
+def test_a_player_lost_for_a_moment_can_still_be_the_toucher(seen_at: tuple[float, ...], offered: bool) -> None:
+    sightings = {"p1": [(time, [100 * time, 100, 100 * time + 50, 200]) for time in seen_at]}
+    assert likely_touchers(sightings, (225.0, 110.0), 2.0) == (["p1"] if offered else [])
 
 
 def test_an_empty_file_has_no_labels() -> None:

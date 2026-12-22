@@ -14,6 +14,8 @@
   .card h2 { font-size: 14px; margin: 0 0 2px; }
   .card p { margin: 0 0 6px; color: #aaa; font-size: 12px; }
   svg { display: block; }
+  .warning { color: #ffb547; }
+  .card p:empty { display: none; }
 </style>
 </head>
 <body>
@@ -69,7 +71,11 @@
                                                                 textContent: player.name, style: "color: inherit" }));
       const line = Object.assign(document.createElement("p"),
         { textContent: `${clock(player.seconds)} seen in rallies · ${player.rallies} rallies` });
-      card.append(title, line, courtPicture(player.places));
+      const followed = document.createElement("p");
+      if (player.touches) followed.textContent = `In view and named at ${player.touches_seen} of ${player.touches} touches`;
+      const warning = Object.assign(document.createElement("p"), { className: "warning",
+        textContent: player.seen_little ? "Seen far less than teammates: a sub, or check their guesses" : "" });
+      card.append(title, line, followed, warning, courtPicture(player.places));
       return card;
     });
     document.getElementById("cards").replaceChildren(...cards);

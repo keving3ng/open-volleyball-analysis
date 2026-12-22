@@ -1,0 +1,72 @@
+"""A guess at who serves, for when the server stands outside the picture and no box can be nearest the ball.
+
+Three things are known without seeing them: the team that wins a rally serves the next one; a server keeps serving
+until their team loses a rally, and then doesn't serve again until the others have; and the one missing from the
+picture at the serve, who then walks into it, is likely the one who served.
+"""
+
+from dataclasses import dataclass
+from itertools import pairwise
+
+from vball_footage.rally_outcomes import SIDES
+from vball_footage.touches import OTHER_TEAM, Sightings
+
+MISSING_SECONDS = 0.5  # not seen from this long before the serve until it: not in the picture
+RETURNS_SECONDS = 6.0  # a server is back in the picture by about this long after
+SAME_SIDE_RALLIES = 10  # how far back to look for which side is ours
+OTHERS_IN_ROTATION = 5  # serve turns before a player's comes round again, with six on court
+
+
+@dataclass(frozen=True)
+class PastRally:
+    """What a person said about a rally: who served (a player, OTHER_TEAM, or None if unknown) and which side won."""
+
+    server: str | None
+    winner: str | None
+
+
+def _our_side(past: list[PastRally]) -> str | None:
+    """The side of the net the named players' wins are labelled with, from who served after each win.
+
+    Only the latest rallies count: teams swap sides between games."""
+    votes = dict.fromkeys(SIDES, 0)
+    for before, after in pairwise(past[-SAME_SIDE_RALLIES:]):
+        if before.winner not in SIDES or after.server is None:
+            continue
+        other = SIDES[1 - SIDES.index(before.winner)]
+        votes[other if after.server == OTHER_TEAM else before.winner] += 1
+    if votes[SIDES[0]] == votes[SIDES[1]]:
+        return None
+    return max(votes, key=votes.__getitem__)
+
+
+def _recent_servers(past: list[PastRally]) -> list[str]:
+    """Our players' serve turns, latest first, without repeats."""
+    ours = [rally.server for rally in reversed(past) if rally.server not in (None, OTHER_TEAM)]
+    return list(dict.fromkeys(server for server in ours if server is not None))
+
+
+def _returns_after(sightings: Sightings, player: str, time: float) -> float | None:
+    """How long after the serve this player is first seen, or None if they are in the picture at it."""
+    times = [seen for seen, _ in sightings[player]]
+    if any(time - MISSING_SECONDS <= seen <= time for seen in times):
+        return None
+    return min((seen - time for seen in times if time < seen <= time + RETURNS_SECONDS), default=RETURNS_SECONDS)
+
+
+def likely_servers(past: list[PastRally], sightings: Sightings, time: float) -> list[str]:
+    """Who likely served at this moment, likeliest first; OTHER_TEAM leads when the last rally says it is theirs."""
+    missing = {player: after for player in sightings if (after := _returns_after(sightings, player, time)) is not None}
+    recent = _recent_servers(past)
+    due_later = set(recent[:OTHERS_IN_ROTATION])
+    last = past[-1] if past else None
+    still_serving = last.server if last is not None else None
+
+    def order(player: str) -> tuple[bool, bool, float]:
+        return player != still_serving, player in due_later, missing[player]
+
+    ours = sorted(missing, key=order)
+    side = _our_side(past)
+    if last is None or last.winner not in SIDES or side is None or last.winner == side:
+        return ours
+    return [OTHER_TEAM, *ours]

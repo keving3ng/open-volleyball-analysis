@@ -13,11 +13,10 @@ The likeliest toucher is the named person whose upper body is nearest the ball a
 
 import json
 import math
+from bisect import bisect_left
 from dataclasses import asdict, dataclass
 from itertools import pairwise
 from pathlib import Path
-
-import numpy as np
 
 from vball_footage.ball import BallSample
 from vball_footage.roster import Roster, player_for, stretches_of
@@ -33,7 +32,14 @@ SAME_TOUCH_SECONDS = 0.35
 SAME_CLIP_SECONDS = 1.5  # a checked clip whose start moved this little is still the same clip
 TOUCHER_CHOICES = 3
 TOUCHER_SECONDS = 0.3  # a box sample this close to the touch counts as there
+BRIDGE_SECONDS = 2.0  # a player lost and found again within this is taken to have moved straight between the two
+LINGER_SECONDS = 0.5  # one just lost, or about to be found, is taken to be about where they were seen
+UNSEEN_COST = 0.3  # box heights added per second away from the nearest sighting: someone in view goes first
 UPPER_BODY = 0.5  # the top half of a box: hands and arms
+OTHER_TEAM = "other_team"  # stored as the toucher when someone on the other team touched the ball
+
+Box = list[float]
+Sightings = dict[str, list[tuple[float, Box]]]  # per player, when and where they were seen, in time order
 
 
 @dataclass(frozen=True)
@@ -146,37 +152,51 @@ def named_stretches(tracks: list[dict], roster: Roster) -> list[tuple[str, dict]
     return [(owner, track) for track in stretches_of(tracks, roster) if (owner := player_for(track, roster))]
 
 
-def likely_touchers(named: list[tuple[str, dict]], place: tuple[float, float], time: float) -> list[str]:
-    """Named players whose upper body is nearest the ball at this moment, nearest first, measured in box heights
-    so people far from the camera aren't favoured."""
+def sightings_of(tracks: list[dict], roster: Roster) -> Sightings:
+    """Every named player's sightings, all their stretches together."""
+    seen: Sightings = {}
+    for owner, track in named_stretches(tracks, roster):
+        seen.setdefault(owner, []).extend((float(sample["t"]), sample["box"]) for sample in track["samples"])
+    return {owner: sorted(samples, key=lambda sample: sample[0]) for owner, samples in seen.items()}
+
+
+def _between(before: tuple[float, Box], after: tuple[float, Box], time: float) -> Box:
+    share = (time - before[0]) / (after[0] - before[0])
+    return [start + (end - start) * share for start, end in zip(before[1], after[1], strict=True)]
+
+
+def box_near(samples: list[tuple[float, Box]], time: float) -> tuple[Box, float] | None:
+    """A player's box at this moment and how many seconds from a real sighting it is.
+
+    A jump, a dive or a crowd at the net often loses someone just as they play the ball, so a short time unseen is
+    bridged. None when they weren't seen near enough to say."""
+    index = bisect_left(samples, time, key=lambda sample: sample[0])
+    around = samples[max(index - 1, 0):index + 1]
+    if not around:
+        return None
+    nearest = min(around, key=lambda sample: abs(sample[0] - time))
+    away = abs(nearest[0] - time)
+    if away <= TOUCHER_SECONDS:
+        return nearest[1], 0.0
+    if 0 < index < len(samples) and samples[index][0] - samples[index - 1][0] <= BRIDGE_SECONDS:
+        return _between(samples[index - 1], samples[index], time), away
+    return (nearest[1], away) if away <= LINGER_SECONDS else None
+
+
+def _reach(box: Box, place: tuple[float, float]) -> float:
+    """How far the ball is from a box's upper half, in box heights, so people far away aren't favoured."""
+    left, top, right, bottom = box
+    height = max(bottom - top, 1.0)
+    dx = max(left - place[0], 0.0, place[0] - right)
+    dy = max(top - place[1], 0.0, place[1] - (top + height * UPPER_BODY))
+    return math.hypot(dx, dy) / height
+
+
+def likely_touchers(sightings: Sightings, place: tuple[float, float], time: float) -> list[str]:
+    """Named players whose upper body is nearest the ball at this moment, nearest first."""
     distance: dict[str, float] = {}
-    for owner, track in named:
-        sample = min(track["samples"], key=lambda item: abs(item["t"] - time))
-        if abs(sample["t"] - time) > TOUCHER_SECONDS:
-            continue
-        left, top, right, bottom = sample["box"]
-        height = max(bottom - top, 1.0)
-        dx = max(left - place[0], 0.0, place[0] - right)
-        dy = max(top - place[1], 0.0, place[1] - (top + height * UPPER_BODY))
-        distance[owner] = min(distance.get(owner, np.inf), math.hypot(dx, dy) / height)
+    for owner, samples in sightings.items():
+        found = box_near(samples, time)
+        if found is not None:
+            distance[owner] = _reach(found[0], place) + UNSEEN_COST * found[1]
     return sorted(distance, key=distance.__getitem__)[:TOUCHER_CHOICES]
-
-
-def touches_state(spans: list[tuple[float, float]], ball: list[BallSample], tracks: list[dict], roster: Roster,
-                  labels: TouchLabels) -> dict[str, object]:
-    """For the touches page: each clip's proposed and labelled touches, with likely touchers for each."""
-    names = {player.id: player.name for player in roster.players}
-    named = named_stretches(tracks, roster)
-
-    def choices(time: float) -> list[str]:
-        place = ball_at(ball, time)
-        return likely_touchers(named, place, time) if place else []
-
-    rallies = []
-    for start, end in spans:
-        labelled = [{"t": touch.t, "player": touch.player, "choices": choices(touch.t)}
-                    for touch in labels.touches if start <= touch.t <= end]
-        proposed = [{"t": time, "choices": choices(time)} for time in propose_touches(ball, start, end)]
-        checked = any(abs(start - done[0]) <= SAME_CLIP_SECONDS for done in labels.checked)
-        rallies.append({"start": start, "end": end, "touches": labelled, "proposed": proposed, "checked": checked})
-    return {"rallies": rallies, "players": names}

@@ -96,7 +96,8 @@
       <p class="note">
         Each touch plays slowly on a loop, slowest right around the touch, with the ball circled. Yellow rings are
         touches found from the ball's path, the purple square is the serve, and green ones are named. The player
-        nearest the ball has a yellow border. Once every touch is named, the rally plays on a loop: pick who won and
+        we think it was has a yellow border: the one nearest the ball, or for a serve, the one missing from the
+        picture whose turn it likely is. Once every touch is named, the rally plays on a loop: pick who won and
         how, and the next rally starts.
         <kbd>Space</kbd> pauses and plays on from the playhead, <kbd>W</kbd> plays the whole rally,
         <kbd>←</kbd> <kbd>→</kbd> move between touches, <kbd>[</kbd> <kbd>]</kbd> between rallies.
@@ -248,7 +249,7 @@
     finishing = false;
     if (!saved) { Object.assign(rally, before); return; }
     if (window.refreshGuide) window.refreshGuide();
-    await refreshGuesses();
+    await Promise.all([refreshGuesses(), refreshTouchers()]);
     const next = rallies.findIndex((other, index) => index > current && !isDone(other));
     const earlier = rallies.findIndex((other) => !isDone(other));
     showRally(next >= 0 ? next : earlier >= 0 ? earlier : current + 1);
@@ -269,6 +270,13 @@
     const response = await fetch("/api/outcomes").catch(() => null);
     if (!response || !response.ok) return;
     (await response.json()).rallies.forEach((fresh, index) => { rallies[index].guess = fresh.guess; });
+  }
+
+  async function refreshTouchers() {
+    // Who served and who won this rally say who likely serves the next ones.
+    const response = await fetch("/api/touches").catch(() => null);
+    if (!response || !response.ok) return;
+    (await response.json()).rallies.forEach((fresh, index) => { if (!rallies[index].checked) rallies[index].proposed = fresh.proposed; });
   }
 
   function enter() {
@@ -327,12 +335,13 @@
       button.classList.toggle("guess", guesses[0] === playerId);
       button.classList.toggle("nearby", guesses.slice(1).includes(playerId));
       button.classList.toggle("picked", item.player === playerId);
-      button.title = guesses[0] === playerId ? "Nearest the ball" : guesses.includes(playerId) ? "Near the ball" : "";
+      button.title = guesses[0] === playerId ? "Our first guess" : guesses.includes(playerId) ? "Another likely one" : "";
       button.addEventListener("click", () => name(playerId));
       return button;
     });
     document.getElementById("choices").replaceChildren(...buttons);
     document.getElementById("otherTeam").classList.toggle("picked", item.player === OTHER_TEAM);
+    document.getElementById("otherTeam").classList.toggle("guess", guesses[0] === OTHER_TEAM);
   }
 
   function drawBar() {
@@ -460,7 +469,7 @@
   });
 
   function initials(name) {
-    // "Kevin Geng" → "KG": first names alone often start alike.
+    // "Sam Kim" → "SK": first names alone often start alike.
     return name.split(/\s+/).filter(Boolean).map((word) => word[0].toUpperCase()).join("").slice(0, 3);
   }
 

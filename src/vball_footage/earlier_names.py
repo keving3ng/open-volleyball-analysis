@@ -70,16 +70,33 @@ def _named_vectors(earlier: People) -> tuple[list[np.ndarray], list[str]]:
     return [vector for vector, _ in known], [label for _, label in known]
 
 
+def _likeness(alike: np.ndarray, labels: np.ndarray) -> dict[str, float]:
+    """How alike someone is to each person, from their similarity to every named stretch."""
+    return {str(label): float(np.sort(alike[labels == label])[-ALIKE_STRETCHES:].mean()) for label in np.unique(labels)}
+
+
+def _without_doubtful(seen: list[np.ndarray], labels: list[str]) -> tuple[list[np.ndarray], list[str]]:
+    """The named stretches less any that look more like someone else. A few wrong names among those accepted in
+    bulk are enough to make two players look alike: one hid most of a player's time in the next set."""
+    view = learn_projection(seen, labels)
+    if view is None:
+        return seen, labels
+    looks = np.stack([project(vector, view) for vector in seen])
+    alike = looks @ looks.T
+    np.fill_diagonal(alike, -1.0)  # no stretch speaks for itself
+    likeness = [_likeness(row, np.array(labels)) for row in alike]
+    kept = [index for index, label in enumerate(labels) if max(likeness[index], key=likeness[index].__getitem__) == label]
+    return [seen[index] for index in kept], [labels[index] for index in kept]
+
+
 def _clear_matches(vectors: Vectors, seen: list[np.ndarray], labels: list[str]) -> list[Match]:
     view = learn_projection(seen, labels)
     if view is None:
         return []
     gallery = np.stack([project(vector, view) for vector in seen])
-    rows = {label: np.array([other == label for other in labels]) for label in set(labels)}
     matches = []
     for track, vector in vectors.items():
-        alike = gallery @ project(vector, view)
-        scores = {label: float(np.sort(alike[own])[-ALIKE_STRETCHES:].mean()) for label, own in rows.items()}
+        scores = _likeness(gallery @ project(vector, view), np.array(labels))
         best, second = sorted(scores, key=scores.__getitem__, reverse=True)[:2]
         if scores[best] - scores[second] >= CLEAR_MARGIN:
             matches.append(Match(track, best, scores[best]))
@@ -104,7 +121,7 @@ def names_from_earlier(found: People, earlier: People, on_court: Iterable[int] |
     """A first roster for a new set: the earlier set's players, with everyone clearly recognised named.
 
     `on_court` limits it to those tracks, when the new set's court is known."""
-    seen, labels = _named_vectors(earlier)
+    seen, labels = _without_doubtful(*_named_vectors(earlier))
     allowed = set(found.vectors) if on_court is None else set(found.vectors) & set(on_court)
     moments = {track["id"]: {round(sample["t"], 2) for sample in track["samples"]} for track in found.tracks}
     matches = _one_place_at_a_time(_clear_matches({track: found.vectors[track] for track in allowed}, seen, labels), moments)

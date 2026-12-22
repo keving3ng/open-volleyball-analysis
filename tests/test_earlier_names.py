@@ -59,3 +59,15 @@ def test_a_player_is_never_named_in_two_places_at_once() -> None:
 def test_people_off_the_court_are_not_named() -> None:
     roster = names_from_earlier(_found([_track(1, 0)], {1: _look("p1", 108)}), _earlier_set(), on_court=[])
     assert _tracks_named(roster)["Sam"] == []
+
+
+def test_a_wrong_name_in_the_earlier_set_does_not_hide_a_player() -> None:
+    # Bug: a few stretches of one player saved under another's name made the two look alike, so neither was named.
+    earlier = _earlier_set()
+    sam, kim = (next(player for player in earlier.roster.players if player.name == name) for name in ("Sam", "Kim"))
+    wrong = {100: _look("p2", 200)}
+    sam.tracks.extend(wrong)
+    earlier.tracks.append(_track(100, 900.0))
+    earlier.vectors.update(wrong)
+    roster = names_from_earlier(_found([_track(1, 0)], {1: _look("p2", 109)}), earlier)
+    assert _tracks_named(roster)[kim.name] == [1]

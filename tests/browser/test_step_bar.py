@@ -138,7 +138,7 @@ def test_rallies_step_waits_for_every_rally(page: Page, match: Match) -> None:
     page.goto(match.rallies_page)
     page.wait_for_url("**/rallies?step=rallies")
     page.wait_for_selector("#bar .marker")
-    onward = page.get_by_role("button", name="Next: Stats and export")
+    onward = page.get_by_role("button", name="Next: Final check")
     for done in range(3):
         expect(page.locator("#progress")).to_contain_text(f"{done} done")
         expect(onward).to_be_disabled()

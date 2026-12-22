@@ -1,0 +1,78 @@
+"""Final check: odd rallies are described and shown, and fixed, called right or opened from there."""
+
+import json
+
+import pytest
+from conftest import BLOCKED, HITS, LONG, SHORT, VIDEO_ID, Match
+from playwright.sync_api import Page, expect
+
+SPANS = [{"start": start, "end": end} for start, end in (LONG, BLOCKED, SHORT)]
+
+
+@pytest.fixture
+def check(page: Page, match: Match) -> Page:
+    """Two endings that do not fit: a kill on a serve the receiver never controlled, and an ace the server lost."""
+    players = ["p1", "other_team", "p2", "other_team", "other_team", "p3"]  # we attack last and win
+    touches = [{"t": time, "player": player} for time, player in zip(HITS[LONG], players, strict=True)]
+    touches += [{"t": 49.0, "player": "p1"}, {"t": 51.0, "player": "other_team"}, {"t": 58.5, "player": "other_team"}]
+    (match.review / "touches.json").write_text(json.dumps({"touches": touches, "checked": SPANS}))
+    results = [("near", "kill"), ("near", "kill"), ("far", "ace")]
+    (match.review / "rally_outcomes.json").write_text(json.dumps(
+        {"rallies": [span | {"winner": winner, "how": how} for span, (winner, how) in zip(SPANS, results, strict=True)]}))
+    page.goto(f"{match.address}/edit?video={VIDEO_ID}")
+    page.wait_for_url("**/check?step=check")  # the first step left to do
+    return page
+
+
+def _answer(page: Page, key: str) -> None:
+    with page.expect_response(lambda response: response.request.method == "PUT"):
+        page.keyboard.press(key)
+
+
+def _open(page: Page, title: str) -> None:
+    page.locator("#list button", has_text=title).click()
+    expect(page.locator("#title")).to_contain_text(title)
+
+
+def test_an_ending_is_fixed_and_undone_from_the_page(check: Page, match: Match) -> None:
+    def saved() -> str:
+        return json.loads((match.review / "rally_outcomes.json").read_text())["rallies"][1]["how"]
+
+    _open(check, "“Kill” doesn’t fit")
+    expect(check.locator("#endings button").first).to_contain_text("Change to Ace")
+    _answer(check, "1")
+    expect(check.locator("#list button", has_text="“Kill” doesn’t fit")).to_have_count(0)
+    assert saved() == "ace"
+    _answer(check, "z")
+    expect(check.locator("#title")).to_contain_text("“Kill” doesn’t fit")
+    assert saved() == "kill"
+
+
+def test_the_step_is_done_once_every_doubt_is_answered(check: Page) -> None:
+    onward = check.get_by_role("button", name="Next: Stats and export")
+    count = check.locator("#list button").count()
+    assert count > 1
+    for left in range(count, 0, -1):
+        expect(check.locator("#progress")).to_have_text(f"{left} left to look at")
+        expect(onward).to_be_disabled()
+        _answer(check, "r")
+    expect(check.locator("#title")).to_have_text("All looked at")
+    expect(onward).to_be_enabled()
+
+
+def test_the_picture_zooms_in_on_the_ball_and_back_out(check: Page) -> None:
+    _open(check, "“Kill” doesn’t fit")
+    check.wait_for_function("document.getElementById('picture').style.transform.startsWith('scale(')")
+    check.keyboard.press("q")
+    check.wait_for_function("document.getElementById('picture').style.transform === 'none'")
+
+
+def test_a_rally_opens_at_the_doubtful_touch_and_comes_back(check: Page) -> None:
+    _open(check, "“Kill” doesn’t fit")
+    check.keyboard.press("f")
+    check.wait_for_url("**/rallies?*from=check*")
+    check.wait_for_function("items.length === 2 && current === 1 && focus === 1 && !choosingResult")
+    check.click("#touchesDone")
+    check.keyboard.press("n")
+    check.keyboard.press("1")  # the same ending again: back without going on to another rally
+    check.wait_for_url("**/check?step=check")

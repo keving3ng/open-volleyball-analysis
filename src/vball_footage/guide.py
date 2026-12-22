@@ -14,6 +14,7 @@ from vball_footage.ball import fast_ball_seconds, read_ball_track
 from vball_footage.court import COURT_FILE_NAME, read_court_maps
 from vball_footage.dead_time import Span
 from vball_footage.player_suggest import on_court_tracks
+from vball_footage.rally_checks import doubts_left
 from vball_footage.rally_outcomes import OUTCOMES_FILE_NAME, label_for, read_outcomes
 from vball_footage.review import TRIM_FILE_NAME
 from vball_footage.roster import (
@@ -32,7 +33,8 @@ CHECK_FAST_BALL_SECONDS = 1.5
 TRIMMED_SECONDS = 1.0  # cutting less than this off either end isn't a trim
 MOST_NAMED = 0.8  # of the time on court: enough to go from naming people to checking the leftovers
 STEP_TITLES = {"court": "Fit the court", "trim": "Trim start and end", "clips": "Check clips", "find": "Find players", "names": "Name everyone",
-               "guesses": "Check guesses", "rallies": "Label rallies", "stats": "Stats and export"}
+               "guesses": "Check guesses", "rallies": "Label rallies",
+               "check": "Final check", "stats": "Stats and export"}
 OLD_RALLY_STEPS = {"outcomes", "touches"}  # one step now; both called finished before means it is
 COLOURS_ENTRY = "colours.npy"  # in person_detections.npz only when it was made by the current player finder
 
@@ -48,6 +50,7 @@ class Progress:
     players_found: bool
     share_named: float  # of the time on court, named or set aside
     rallies: int  # clips with their touches gone through and a winner
+    doubts: int  # odd things in the labels nobody has answered yet
 
 
 @dataclass(frozen=True)
@@ -112,6 +115,7 @@ def read_progress(review: Path, ball_track: Path | None) -> Progress:
         share = _share_named(tracks, spans, read_roster(review / ROSTER_FILE_NAME), review / COURT_FILE_NAME)
     outcomes = read_outcomes(review / OUTCOMES_FILE_NAME)
     checked = read_touches(review / TOUCHES_FILE_NAME).checked
+    ends = [(float(span["start"]), float(span["end"])) for span in spans]
     return Progress(
         court_saved=(review / COURT_FILE_NAME).exists(),
         trimmed=_is_trimmed(review / TRIM_FILE_NAME),
@@ -121,6 +125,7 @@ def read_progress(review: Path, ball_track: Path | None) -> Progress:
         share_named=share,
         rallies=sum(label_for((float(span["start"]), float(span["end"])), outcomes) is not None
                     and any(abs(float(span["start"]) - start) <= SAME_CLIP_SECONDS for start, _ in checked) for span in spans),
+        doubts=doubts_left(review, ends),
     )
 
 
@@ -128,6 +133,7 @@ def steps_for(progress: Progress, finished: set[str]) -> list[Step]:
     """Every step in order. One counts as done when its files say so, or when a person called it finished."""
     named = f"{round(progress.share_named * 100)}% of time on court named"
     left = progress.clips_to_check
+    all_labelled = 0 < progress.clips <= progress.rallies
     measured = {
         "court": (progress.court_saved, "saved" if progress.court_saved else "not saved yet"),
         # Videos checked before this step existed count as trimmed: their clips are already settled.
@@ -136,8 +142,9 @@ def steps_for(progress: Progress, finished: set[str]) -> list[Step]:
         "find": (progress.players_found, "found" if progress.players_found else "not found yet"),
         "names": (progress.players_found and progress.share_named >= MOST_NAMED, named),
         "guesses": (False, named),  # only its page knows whether pictures are left, and says so through finish_step
-        "rallies": (0 < progress.clips <= progress.rallies or finished >= OLD_RALLY_STEPS,
+        "rallies": (all_labelled or finished >= OLD_RALLY_STEPS,
                     f"{progress.rallies} of {progress.clips} rallies"),
+        "check": (all_labelled and progress.doubts == 0, f"{progress.doubts} left to look at" if progress.doubts else "nothing odd"),
         "stats": (False, ""),
     }
     return [Step(name, title, measured[name][0] or name in finished, measured[name][1]) for name, title in STEP_TITLES.items()]

@@ -3,7 +3,7 @@
 (() => {
   const REFRESH_MS = 5000;
   const NAMED_ENOUGH = "80%";  // MOST_NAMED in guide.py
-  const PAGES = { "/people": "names", "/rallies": "rallies", "/stats": "stats" };
+  const PAGES = { "/people": "names", "/rallies": "rallies", "/check": "check", "/stats": "stats" };
   const PLACES = {
     court: (editor) => `${editor}mode=court&step=court`,
     trim: (editor) => `${editor}panel=trim-start&step=trim`,
@@ -12,6 +12,7 @@
     names: () => "/people?step=names",
     guesses: (editor) => `${editor}mode=players&step=guesses`,
     rallies: () => "/rallies?step=rallies",
+    check: () => "/check?step=check",
     stats: () => "/stats?step=stats",
   };
   const WHAT_TO_DO = {
@@ -22,6 +23,7 @@
     names: "Name each person once: type a name and press Enter. Press Other team for opponents, and leave repeats and anyone you don’t care about. If a card shows two people, click the pictures of the second one, then Split. Then press Fill in the rest to name everyone’s other cards and clips.",
     guesses: "Clips it wasn’t sure about, one player at a time. Take out the wrong pictures and confirm the rest, until no pictures are left. Not sure? Take it out: it stays unnamed or comes back under another player.",
     rallies: "For each rally, say who touched the ball at each marked moment, then who won the point and how.",
+    check: "These can’t be right by the rules, or rarely are. Watch each one, then fix it, or say it’s right as it is.",
     stats: "See each player’s time and place on court, or export the video.",
   };
   const ACTIONS = {

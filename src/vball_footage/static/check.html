@@ -1,0 +1,342 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Final check</title>
+<style>
+  body { margin: 0; background: #15171a; color: #e8e8e8; font: 14px system-ui, sans-serif; height: 100vh; display: flex;
+    flex-direction: column; overflow: hidden; }
+  header { display: flex; gap: 16px; align-items: baseline; padding: 10px 16px; }
+  h1 { font-size: 16px; margin: 0; }
+  header a { color: #8ab4f8; }
+  .note { color: #aaa; margin: 0; }
+  /* The same places as Label rallies: what to do left, the video in the middle, the list right. */
+  main { flex: 1; min-height: 0; display: grid; grid-template-columns: 300px minmax(0, 1fr) 270px; gap: 16px; padding: 0 16px 12px; }
+  @media (max-width: 1200px) { main { grid-template-columns: 250px minmax(0, 1fr) 210px; } }
+  .side { display: flex; flex-direction: column; gap: 10px; overflow-y: auto; }
+  .side h2 { font-size: 18px; line-height: 1.3; margin: 0; }
+  .side .detail { line-height: 1.45; margin: 0 0 6px; color: #c8ccd1; }
+  button { background: #2a2d32; color: #e8e8e8; border: 1px solid #44484f; border-radius: 6px; padding: 7px 11px; font: inherit; cursor: pointer; }
+  button:hover { border-color: #8ab4f8; }
+  .side button { display: flex; justify-content: space-between; align-items: center; gap: 8px; text-align: left; }
+  .side .apart { margin-top: 10px; }
+  kbd { background: #2a2d32; border: 1px solid #44484f; border-radius: 3px; padding: 0 4px; font-size: 12px; }
+  .centre { min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 10px; }
+  .player { position: relative; flex: 0 1 auto; min-height: 160px; aspect-ratio: 16 / 9; overflow: hidden; border-radius: 6px; background: #000; }
+  .picture { position: absolute; inset: 0; transform-origin: 0 0; }
+  video { width: 100%; height: 100%; display: block; }
+  .ring { position: absolute; width: 0; height: 0; pointer-events: none; }
+  .ring i { position: absolute; width: 44px; height: 44px; margin: -25px 0 0 -25px; border: 3px solid #e8e8e8; border-radius: 50%;
+    box-shadow: 0 0 0 2px rgba(0,0,0,0.6); }
+  .ring span { position: absolute; bottom: 30px; transform: translateX(-50%); white-space: nowrap; background: rgba(0,0,0,0.75); padding: 3px 9px;
+    border-radius: 4px; font-size: 15px; }
+  .ring.doubtful i { border-color: #ffb547; }
+  .ring.doubtful span { background: #ffb547; color: #15171a; font-weight: 700; }
+  .controls, .touches { flex: none; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  .touches { max-height: 96px; overflow-y: auto; }
+  .touches button { padding: 4px 9px; font-size: 13px; }
+  .touches button.doubtful { border-color: #ffb547; color: #ffb547; }
+  .touches button.playing { background: #e8e8e8; color: #15171a; }
+  .controls button[aria-pressed="true"] { border-color: #8ab4f8; background: #26313f; }
+  .list { list-style: none; margin: 0; padding: 0; overflow-y: auto; border: 1px solid #3a3d42; border-radius: 6px; }
+  .list button { display: block; width: 100%; background: none; border: 0; border-bottom: 1px solid #23262a; border-radius: 0; text-align: left;
+    padding: 7px 10px; font-size: 13px; line-height: 1.35; }
+  .list button:hover { background: #23262a; }
+  .list .which { display: block; color: #9aa0a6; }
+  .list button.right { color: #81c995; }
+  .list button.current { background: #3d3522; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Final check</h1>
+  <span class="note" id="progress"></span>
+  <a href="/">All videos</a>
+</header>
+<main>
+  <div class="side">
+    <h2 id="title">Looking through the rallies…</h2>
+    <p class="detail" id="detail"></p>
+    <div id="endings" class="side"></div>
+    <button id="fixBefore" hidden></button>
+    <button id="fix" hidden></button>
+    <button id="right" class="apart" hidden></button>
+    <button id="undo" hidden>Undo the last answer <kbd>Z</kbd></button>
+    <p class="note" id="problem" role="status"></p>
+  </div>
+  <div class="centre" id="centre">
+    <div class="player">
+      <div class="picture" id="picture">
+        <video id="video" src="/proxy" muted preload="auto"></video>
+        <div class="ring" id="ring" hidden><i></i><span id="ringName"></span></div>
+      </div>
+    </div>
+    <div class="controls">
+      <span id="clipButtons" class="controls"></span>
+      <button id="play">Pause <kbd>Space</kbd></button>
+      <button id="slow" aria-pressed="true">Slow <kbd>S</kbd></button>
+      <button id="closer" aria-pressed="true">Zoomed in <kbd>Q</kbd></button>
+    </div>
+    <div class="touches" id="touches"></div>
+  </div>
+  <div style="min-height: 0; display: flex"><ol class="list" id="list" style="flex: 1"></ol></div>
+</main>
+<script>
+  const FRAME_W = 1920;  // ball places are in this frame, whatever the video's own size
+  const FRAME_H = 1080;
+  const SLOW_RATE = 0.4;
+  const ZOOM = 1.8;
+  const STEADY_SECONDS = 0.6;  // the view follows where the ball is on average this long before and after
+  const BELOW_BALL = 130;  // frame pixels the view sits below the ball, where the players are
+  const RING_BEFORE = 0.12;  // a touch's ring shows from this long before it
+  const RING_AFTER = 0.5;
+  const video = document.getElementById("video");
+  let doubts = [];
+  let rallies = [];
+  let names = {};
+  let endingNames = {};
+  let current = 0;
+  let clipIndex = 0;
+  let ballPath = [];
+  let isSlow = true;
+  let isCloser = true;
+  let lastAnswer = null;  // what undo sends back
+  let isSaving = false;
+
+  function element(tag, properties = {}, children = []) {
+    const made = Object.assign(document.createElement(tag), properties);
+    made.append(...children);
+    return made;
+  }
+
+  async function load() {
+    const response = await fetch("/api/doubts").catch(() => null);
+    if (!response || !response.ok) { document.getElementById("title").textContent = "Couldn't load: is the editor still running?"; return false; }
+    ({ doubts, rallies, names, ending_names: endingNames } = await response.json());
+    return true;
+  }
+
+  function nextOpen(from) {
+    const later = doubts.findIndex((doubt, index) => index >= from && !doubt.is_right);
+    return later >= 0 ? later : doubts.findIndex((doubt) => !doubt.is_right);
+  }
+
+  function show(index) {
+    current = index;
+    const doubt = doubts[current];
+    drawList();
+    document.getElementById("centre").hidden = !doubt;
+    for (const id of ["fix", "fixBefore", "right"]) document.getElementById(id).hidden = !doubt;
+    document.getElementById("undo").hidden = lastAnswer === null;
+    document.getElementById("endings").replaceChildren();
+    if (!doubt) {
+      video.pause();
+      document.getElementById("title").textContent = doubts.length ? "All looked at" : "Nothing odd found";
+      document.getElementById("detail").textContent = "The touches, servers and endings all fit the rules. On to the stats.";
+      return;
+    }
+    document.getElementById("title").textContent = doubt.title;
+    document.getElementById("detail").textContent = doubt.detail;
+    drawAnswers(doubt);
+    showClip(doubt.clips.length - 1);
+  }
+
+  function labelled(text, key) {
+    return [element("span", { textContent: text }), element("kbd", { textContent: key })];
+  }
+
+  function drawAnswers(doubt) {
+    const how = rallies[doubt.rally].how;
+    document.getElementById("endings").replaceChildren(...doubt.endings.map((ending, index) =>
+      element("button", { onclick: () => changeEnding(ending) }, labelled(`Change to ${endingNames[ending]}`, index + 1))));
+    const before = document.getElementById("fixBefore");
+    before.hidden = doubt.clips.length < 2;
+    if (!before.hidden) before.replaceChildren(...labelled(`Open rally ${doubt.clips[0].rally + 1} to fix it`, "P"));
+    document.getElementById("fix").replaceChildren(...labelled(`Open rally ${doubt.rally + 1} to fix it`, "F"));
+    document.getElementById("right").replaceChildren(...labelled(
+      doubt.is_right ? "Marked right. Take that back" : doubt.endings.length ? `Right as it is: ${endingNames[how]}` : "Right as it is", "R"));
+  }
+
+  function drawList() {
+    const left = doubts.filter((doubt) => !doubt.is_right).length;
+    document.getElementById("progress").textContent = left ? `${left} left to look at` : "";
+    document.getElementById("list").parentElement.hidden = !doubts.length;
+    document.getElementById("list").replaceChildren(...doubts.map((doubt, index) => element("li", {}, [
+      element("button", { className: `${doubt.is_right ? "right" : ""} ${index === current ? "current" : ""}`, onclick: () => show(index) },
+        [element("span", { className: "which", textContent: `${doubt.is_right ? "✓ " : ""}Rally ${doubt.rally + 1}` }), doubt.title]),
+    ])));
+    const row = document.querySelector(".list .current");
+    if (row) row.scrollIntoView({ block: "nearest" });
+  }
+
+  // ---- The video: the part in doubt, over and over, zoomed in and following the ball.
+  function clip() {
+    return doubts[current] ? doubts[current].clips[clipIndex] : null;
+  }
+
+  async function showClip(index) {
+    clipIndex = index;
+    const shown = clip();
+    const clips = doubts[current].clips;
+    document.getElementById("clipButtons").replaceChildren(...(clips.length < 2 ? [] : clips.map((part, place) =>
+      element("button", { onclick: () => showClip(place), ariaPressed: String(place === index),
+                          textContent: place === 0 ? `How rally ${part.rally + 1} ended` : `Rally ${part.rally + 1}’s serve` }))));
+    document.getElementById("touches").replaceChildren(...rallies[shown.rally].touches.map((touch, place) =>
+      element("button", { className: shown.touches.includes(place) ? "doubtful" : "", textContent: `${place + 1} ${nameOf(touch.player)}`,
+                          title: "Stop at this touch", onclick: () => stopAt(touch.t) })));
+    ballPath = [];
+    view = null;
+    video.currentTime = shown.start;
+    play();
+    const response = await fetch(`/api/ball_path?start=${shown.start}&end=${shown.end}`).catch(() => null);
+    const path = response && response.ok ? (await response.json()).path : [];
+    if (clip() !== shown) return;  // on to another since
+    ballPath = path;
+  }
+
+  function nameOf(player) {
+    return player === null ? "Can't tell" : names[player] || player;
+  }
+
+  function between(value, least, most) {
+    return Math.min(most, Math.max(least, value));
+  }
+
+  let view = null;  // the middle of the zoomed picture, in frame pixels; kept while the ball isn't seen
+
+  function zoom() {
+    const time = video.currentTime;
+    const seen = ballPath.filter((place) => Math.abs(place[0] - time) <= STEADY_SECONDS);
+    const mean = (values) => values.reduce((sum, value) => sum + value, 0) / values.length;
+    if (seen.length) view = [mean(seen.map((place) => place[1])), mean(seen.map((place) => place[2])) + BELOW_BALL];
+    const scale = isCloser && view ? ZOOM : 1;
+    const [x, y] = view || [0, 0];
+    const leftEdge = between(x - FRAME_W / scale / 2, 0, FRAME_W - FRAME_W / scale);
+    const topEdge = between(y - FRAME_H / scale / 2, 0, FRAME_H - FRAME_H / scale);
+    document.getElementById("picture").style.transform = scale === 1 ? "none"
+      : `scale(${scale}) translate(${(-100 * leftEdge) / FRAME_W}%, ${(-100 * topEdge) / FRAME_H}%)`;
+    document.getElementById("ring").style.transform = `scale(${1 / scale})`;  // the ring and name stay one size
+  }
+
+  function play() {
+    video.playbackRate = isSlow ? SLOW_RATE : 1;
+    video.play().catch(() => {});
+  }
+
+  function stopAt(time) {
+    video.pause();
+    video.currentTime = time;
+  }
+
+  function drawRing() {
+    const shown = clip();
+    if (shown) {
+      if (!video.paused && (video.currentTime >= shown.end || video.currentTime < shown.start - 1)) video.currentTime = shown.start;
+      zoom();
+      const { touches } = rallies[shown.rally];
+      const time = video.currentTime;
+      const place = touches.findLastIndex((touch) => time >= touch.t - RING_BEFORE && time <= touch.t + RING_AFTER);
+      document.querySelectorAll("#touches button").forEach((button, index) => button.classList.toggle("playing", index === place));
+      const ring = document.getElementById("ring");
+      const ball = place >= 0 ? ballAt(touches[place].t) : null;
+      ring.hidden = !ball;
+      if (ball) {
+        ring.style.left = `${(100 * ball[1]) / FRAME_W}%`;
+        ring.style.top = `${(100 * ball[2]) / FRAME_H}%`;
+        ring.classList.toggle("doubtful", shown.touches.includes(place));
+        document.getElementById("ringName").textContent = nameOf(touches[place].player);
+      }
+    }
+    requestAnimationFrame(drawRing);
+  }
+
+  function ballAt(time) {
+    const nearest = ballPath.reduce((best, seen) => (!best || Math.abs(seen[0] - time) < Math.abs(best[0] - time) ? seen : best), null);
+    return nearest && Math.abs(nearest[0] - time) <= RING_AFTER ? nearest : null;
+  }
+
+  // ---- Answers
+  async function answer(body, undo) {
+    if (isSaving) return;
+    isSaving = true;
+    try {
+      const response = await fetch("/api/doubts", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).catch(() => null);
+      const saved = Boolean(response && response.ok);
+      document.getElementById("problem").textContent = saved ? "" : "Not saved: is the editor still running?";
+      if (!saved) return;
+      const from = undo ? current : 0;
+      const wasUndone = lastAnswer;
+      lastAnswer = undo;
+      if (await load()) show(undo ? nextOpen(from) : wasUndone.place);
+      if (window.refreshGuide) window.refreshGuide();
+    } finally {
+      isSaving = false;
+    }
+  }
+
+  function toggleRight() {
+    const doubt = doubts[current];
+    if (doubt) answer({ key: doubt.key, is_right: !doubt.is_right }, { body: { key: doubt.key, is_right: doubt.is_right }, place: current });
+  }
+
+  function changeEnding(ending) {
+    const { start, how } = rallies[doubts[current].rally];
+    answer({ start, how: ending }, { body: { start, how }, place: current });
+  }
+
+  function undoLast() {
+    if (lastAnswer) answer(lastAnswer.body, null);
+  }
+
+  function openRally(part) {
+    if (part) window.location.href = `/rallies?step=rallies&from=check&rally=${part.rally + 1}&touch=${(part.touches[0] ?? 0) + 1}`;
+  }
+
+  function togglePlay() {
+    if (video.paused) play(); else video.pause();
+  }
+
+  function toggleSlow() {
+    isSlow = !isSlow;
+    document.getElementById("slow").ariaPressed = String(isSlow);
+    video.playbackRate = isSlow ? SLOW_RATE : 1;
+  }
+
+  function toggleCloser() {
+    isCloser = !isCloser;
+    document.getElementById("closer").ariaPressed = String(isCloser);
+  }
+
+  const KEYS = {
+    r: toggleRight,
+    z: undoLast,
+    f: () => openRally(doubts[current] && doubts[current].clips.at(-1)),
+    p: () => doubts[current] && doubts[current].clips.length > 1 && openRally(doubts[current].clips[0]),
+    " ": togglePlay,
+    s: toggleSlow,
+    q: toggleCloser,
+    arrowdown: () => current < doubts.length - 1 && show(current + 1),
+    arrowup: () => current > 0 && show(current - 1),
+  };
+  for (const [id, key] of Object.entries({ right: "r", undo: "z", fix: "f", fixBefore: "p", play: " ", slow: "s", closer: "q" })) {
+    document.getElementById(id).addEventListener("click", (event) => { event.currentTarget.blur(); KEYS[key](); });
+  }
+  document.addEventListener("keydown", (event) => {
+    if (event.metaKey || event.ctrlKey || event.altKey || event.repeat) return;
+    const key = event.key.toLowerCase();
+    const ending = doubts[current] && /^[1-9]$/.test(key) ? doubts[current].endings[Number(key) - 1] : null;
+    if (ending) changeEnding(ending);
+    else if (KEYS[key]) KEYS[key]();
+    else return;
+    event.preventDefault();
+  });
+  video.addEventListener("play", () => { document.getElementById("play").firstChild.textContent = "Pause "; });
+  video.addEventListener("pause", () => { document.getElementById("play").firstChild.textContent = "Play "; });
+
+  load().then((loaded) => { if (loaded) show(nextOpen(0)); });
+  drawRing();
+</script>
+<script src="/guide.js"></script>
+</body>
+</html>

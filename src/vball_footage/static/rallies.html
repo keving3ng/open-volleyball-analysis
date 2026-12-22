@@ -101,6 +101,7 @@
   <h1>Label rallies</h1>
   <span id="progress" class="note"></span>
   <a href="/">All videos</a>
+  <a href="/check?step=check" id="backToCheck" hidden>Back to Final check</a>
 </header>
 <main>
   <div class="side">
@@ -226,8 +227,16 @@
     drawHowButtons();
     if (!rallies.length) { document.getElementById("touchTitle").textContent = "No rallies: check the clips first"; return; }
     const firstOpen = rallies.findIndex((rally) => !isDone(rally));
-    const asked = Number(new URLSearchParams(window.location.search).get("rally"));  // from the stats page, counted from 1
+    const address = new URLSearchParams(window.location.search);
+    const asked = Number(address.get("rally"));  // from the stats page or Final check, counted from 1
     showRally(asked >= 1 ? asked - 1 : Math.max(firstOpen, 0));
+    const touch = Number(address.get("touch"));  // the one in doubt, also from 1
+    if (touch >= 1) focusOn(touch - 1);
+    document.getElementById("backToCheck").hidden = !cameFromCheck();
+  }
+
+  function cameFromCheck() {
+    return new URLSearchParams(window.location.search).get("from") === "check";
   }
 
   function isDone(rally) {
@@ -369,6 +378,7 @@
     markHow(how);  // at once, before it's saved
     try {
       const saved = await saveResults() && await save(true);
+      if (saved && cameFromCheck()) { window.location.href = document.getElementById("backToCheck").href; return; }
       if (saved) { await moveOnToNextRally(); return; }
       Object.assign(rally, before);
       markHow(null);

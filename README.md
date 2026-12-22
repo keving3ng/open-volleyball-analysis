@@ -63,7 +63,7 @@ uv run open-volleyball path/to/match.mp4
 ### Step by step
 
 The bar at the top of the editor walks through a video in the order that gives the best results: fit the court,
-check clips, find players, name everyone, check guesses, who won each rally, touches, then stats and export. It says
+check clips, find players, name everyone, check guesses, label rallies, a final check, then stats and export. It says
 what to do in the current step and how much is left, and its button goes to the next one. You can call a step done
 early, or go to any step by clicking it. For just the cut video, check the clips and export. The video list shows how
 far along each video is. **Find players** runs in the background; on the command line it is
@@ -199,6 +199,13 @@ touches still unnamed are dropped. Rallies left to do are listed first, and the 
 
 Winners are saved to `review/rally_outcomes.json`, matched to clips by their start. Touches go to `review/touches.json`,
 with the rallies gone through to the end, so the proposals can be scored (found, missed, wrong) and tuned on them.
+
+### Final check
+
+Once every rally is labelled, **Final check** lists what the rules of volleyball don't allow, or rarely do: too many
+touches in a row, someone touching it twice, the wrong side or player serving, or an ending that doesn't fit the last
+touch. Each one says what is odd and plays that moment slowly, zoomed in on the ball. Change the ending there, open the
+rally to fix its touches, or say it is right as it is.
 
 ### Player stats
 

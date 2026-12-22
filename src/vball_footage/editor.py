@@ -49,12 +49,14 @@ from vball_footage.people import Clip, card_json, cards_left, clips_from, person
 from vball_footage.player_pages import LibraryVideo, players_across
 from vball_footage.player_stats import player_stats
 from vball_footage.player_suggest import Suggester, on_court_tracks, split_touched
+from vball_footage.rally_checks import answer_doubt, doubts_state
 from vball_footage.rally_outcomes import (
     OUTCOMES_FILE_NAME,
     SIDES,
     outcomes_from,
     outcomes_state,
     read_outcomes,
+    set_ending,
     write_outcomes,
 )
 from vball_footage.reid import (
@@ -289,7 +291,7 @@ def make_handler(session: EditorSession, port: int) -> type[BaseHTTPRequestHandl
                 self.send_response(302)
                 self.send_header("Location", "/rallies?step=rallies")
                 self.end_headers()
-            elif route.path in ("/rallies", "/stats", "/people"):
+            elif route.path in ("/rallies", "/check", "/stats", "/people"):
                 page = STATIC_DIR / f"{route.path.removeprefix('/')}.html"
                 self._send_bytes(page.read_bytes(), "text/html; charset=utf-8")
             elif route.path == "/guide.js":
@@ -352,6 +354,8 @@ def make_handler(session: EditorSession, port: int) -> type[BaseHTTPRequestHandl
                 self._send_bytes(json.dumps(body).encode(), "application/json")
             elif self.path == "/api/stats":
                 self._send_bytes(json.dumps(_stats_page(files)).encode(), "application/json")
+            elif self.path == "/api/doubts":
+                self._send_bytes(json.dumps(doubts_state(files.spans_json.parent, _saved_spans(files))).encode(), "application/json")
             elif self.path == "/api/touches":
                 self._send_bytes(json.dumps(_touches_page(files)).encode(), "application/json")
             elif self.path.startswith("/api/touches/choices"):
@@ -400,6 +404,9 @@ def make_handler(session: EditorSession, port: int) -> type[BaseHTTPRequestHandl
                 return
             if self.path == "/api/touches" and files is not None:
                 self._put_touches(files)
+                return
+            if self.path == "/api/doubts" and files is not None:
+                self._put_doubt_answer(files)
                 return
             if self.path == "/api/outcomes" and files is not None:
                 self._put_outcomes(files)
@@ -587,6 +594,18 @@ def make_handler(session: EditorSession, port: int) -> type[BaseHTTPRequestHandl
                 self.send_error(400, "Bad touches")
                 return
             write_touches(touches, files.spans_json.parent / TOUCHES_FILE_NAME)
+            self._send_bytes(b'{"saved": true}', "application/json")
+
+        def _put_doubt_answer(self, files: EditorFiles) -> None:
+            """{"key", "is_right"} says a doubt is right as it is, or not after all; {"start", "how"} changes how a rally ended."""
+            body = self._read_json() if self._is_json() else None
+            answer = body if isinstance(body, dict) else {}
+            review = files.spans_json.parent
+            if isinstance(answer.get("key"), str) and isinstance(answer.get("is_right"), bool):
+                answer_doubt(review, answer["key"], answer["is_right"])
+            elif not _is_number(answer.get("start")) or not set_ending(review / OUTCOMES_FILE_NAME, float(answer["start"]), answer.get("how")):
+                self.send_error(400, "Bad answer")
+                return
             self._send_bytes(b'{"saved": true}', "application/json")
 
         def _put_outcomes(self, files: EditorFiles) -> None:
@@ -982,10 +1001,14 @@ def _touch_inputs(files: EditorFiles) -> tuple[list[BallSample], list[dict], Ros
     return ball, tracks, read_roster(review / ROSTER_FILE_NAME)
 
 
+def _saved_spans(files: EditorFiles) -> list[tuple[float, float]]:
+    saved = json.loads(files.spans_json.read_text()) if files.spans_json.exists() else {}
+    return [(float(span["start"]), float(span["end"])) for span in saved.get("spans", [])]
+
+
 def _stats_page(files: EditorFiles) -> dict[str, object]:
     """The team's numbers, each player's, and where on the court each one plays."""
-    saved = json.loads(files.spans_json.read_text()) if files.spans_json.exists() else {}
-    spans = [(float(span["start"]), float(span["end"])) for span in saved.get("spans", [])]
+    spans = _saved_spans(files)
     _, tracks, roster = _touch_inputs(files)
     labels = read_touches(files.spans_json.parent / TOUCHES_FILE_NAME)
     rallies = played_rallies(spans, labels, read_outcomes(files.spans_json.parent / OUTCOMES_FILE_NAME))
@@ -996,8 +1019,7 @@ def _stats_page(files: EditorFiles) -> dict[str, object]:
 
 
 def _touches_page(files: EditorFiles) -> dict[str, object]:
-    saved = json.loads(files.spans_json.read_text()) if files.spans_json.exists() else {}
-    spans = [(float(span["start"]), float(span["end"])) for span in saved.get("spans", [])]
+    spans = _saved_spans(files)
     ball, tracks, roster = _touch_inputs(files)
     return touches_state(spans, ball, tracks, roster, read_touches(files.spans_json.parent / TOUCHES_FILE_NAME),
                          read_outcomes(files.spans_json.parent / OUTCOMES_FILE_NAME))

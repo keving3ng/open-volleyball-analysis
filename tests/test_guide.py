@@ -12,7 +12,7 @@ from vball_footage.guide import (
     steps_for,
 )
 
-FRESH = Progress(court_saved=False, trimmed=False, clips=20, clips_to_check=4, players_found=False, share_named=0.0, rallies=0)
+FRESH = Progress(court_saved=False, trimmed=False, clips=20, clips_to_check=4, players_found=False, share_named=0.0, rallies=0, doubts=0)
 
 
 def _first_left(progress: Progress, finished: set[str] | None = None) -> str:
@@ -39,6 +39,7 @@ def test_checking_guesses_is_done_only_once_its_page_says_no_pictures_are_left()
     named = replace(FRESH, court_saved=True, trimmed=True, clips_to_check=0, players_found=True, share_named=0.97)
     assert _first_left(named) == "guesses"
     assert _first_left(named, {"guesses"}) == "rallies"
+    assert _first_left(replace(named, rallies=20, doubts=2), {"guesses"}) == "check"
     assert _first_left(replace(named, rallies=20), {"guesses"}) == "stats"
 
 

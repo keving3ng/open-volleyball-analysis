@@ -16,7 +16,7 @@ label is the one to trust).
 
 import json
 import math
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from functools import lru_cache
 from pathlib import Path
 
@@ -82,6 +82,16 @@ def read_outcomes(path: Path) -> list[RallyOutcome]:
 
 def write_outcomes(outcomes: list[RallyOutcome], path: Path) -> None:
     path.write_text(json.dumps({"rallies": [asdict(outcome) for outcome in outcomes]}, indent=2) + "\n")
+
+
+def set_ending(path: Path, start: float, how: object) -> bool:
+    """Change how the rally starting here ended, keeping its winner. False if there is no such rally or ending."""
+    outcomes = read_outcomes(path)
+    ours = label_for((start, start), outcomes)
+    if ours is None or ours.winner not in SIDES or how not in HOW:
+        return False
+    write_outcomes([replace(outcome, how=str(how)) if outcome is ours else outcome for outcome in outcomes], path)
+    return True
 
 
 def label_for(span: tuple[float, float], outcomes: list[RallyOutcome]) -> RallyOutcome | None:

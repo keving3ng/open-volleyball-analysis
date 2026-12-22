@@ -14,7 +14,7 @@ The likeliest toucher is the named person whose upper body is nearest the ball a
 
 import json
 import math
-from bisect import bisect_left
+from bisect import bisect_left, bisect_right
 from collections.abc import Sequence
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
@@ -141,15 +141,18 @@ def propose_touches(ball: list[BallSample], start: float, end: float) -> list[fl
 
 
 def ball_at(ball: list[BallSample], time: float) -> tuple[float, float] | None:
-    """Where the ball was seen nearest this time, if it was seen close enough to it."""
-    seen = [sample for sample in ball if sample.detected and abs(sample.time - time) <= TOUCHER_SECONDS]
+    """Where the ball was seen nearest this time, if it was seen close enough to it. `ball` is in time order."""
+    first = bisect_left(ball, time - TOUCHER_SECONDS, key=lambda sample: sample.time)
+    last = bisect_right(ball, time + TOUCHER_SECONDS, key=lambda sample: sample.time)
+    seen = [sample for sample in ball[first:last] if sample.detected]
     if not seen:
         return None
     nearest = min(seen, key=lambda sample: abs(sample.time - time))
     return nearest.x, nearest.y
 
 
-def _boxes_by_tenth(tracks: list[dict]) -> dict[int, list[Box]]:
+def boxes_by_tenth(tracks: list[dict]) -> dict[int, list[Box]]:
+    """Everyone seen, by tenth of a second."""
     boxes: dict[int, list[Box]] = {}
     for track in tracks:
         for sample in track["samples"]:
@@ -170,20 +173,19 @@ def _height_above_feet(box: Box, place: tuple[float, float]) -> float:
     return (box[3] - place[1]) / max(box[3] - box[1], 1.0)
 
 
-def beside_someone(times: list[float], ball: list[BallSample], tracks: list[dict]) -> list[float]:
+def beside_someone(times: list[float], ball: list[BallSample], everyone: dict[int, list[Box]]) -> list[float]:
     """The proposed times when the ball was within anyone's reach, named or not. A bend in the ball's path with
     nobody there is a misread sighting, or the ball going out of the picture and back; one below the knees of whoever
     is nearest is a bounce or a pick-up. The first time is the serve, often by someone out of the picture, so it always
-    stays."""
-    if not tracks:
+    stays. `everyone` is boxes_by_tenth of all tracks."""
+    if not everyone:
         return times
-    boxes = _boxes_by_tenth(tracks)
 
     def is_in_reach(time: float) -> bool:
         place = ball_at(ball, time)
         if place is None:
             return True
-        nearest = min(boxes_near(boxes, time), key=lambda box: _distance_from(box, place), default=None)
+        nearest = min(boxes_near(everyone, time), key=lambda box: _distance_from(box, place), default=None)
         return nearest is not None and _distance_from(nearest, place) <= REACH and _height_above_feet(nearest, place) >= KNEES
 
     return times[:1] + [time for time in times[1:] if is_in_reach(time)]
@@ -236,7 +238,7 @@ def _reach(box: Box, place: tuple[float, float]) -> float:
 
 def unnamed_boxes(tracks: list[dict], roster: Roster) -> dict[int, list[Box]]:
     """Everyone seen but not named, by tenth of a second."""
-    return _boxes_by_tenth([track for track in stretches_of(tracks, roster) if player_for(track, roster) is None])
+    return boxes_by_tenth([track for track in stretches_of(tracks, roster) if player_for(track, roster) is None])
 
 
 def boxes_near(boxes: dict[int, list[Box]], time: float) -> list[Box]:

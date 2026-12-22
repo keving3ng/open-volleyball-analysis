@@ -5,7 +5,7 @@ from vball_footage.court import CourtMap
 from vball_footage.court_heat import MARGIN_CELLS, SIDE_CELLS, court_heat, net_place
 from vball_footage.roster import Player, Roster
 
-COURT = CourtMap(corners=[(0, 1000), (1000, 1000), (1000, 0), (0, 0)], net=[(0, 500), (1000, 500)], valid_from=0)
+COURT = CourtMap(corners=((0, 1000), (1000, 1000), (1000, 0), (0, 0)), net=((0, 500), (1000, 500)), valid_from=0)
 
 
 def _stood_at(x: float, y: float) -> dict[str, object]:

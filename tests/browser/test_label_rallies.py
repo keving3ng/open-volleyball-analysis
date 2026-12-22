@@ -269,6 +269,23 @@ def test_d_is_done_with_the_touches(rally: Page) -> None:
     assert rally.evaluate("choosingResult")
 
 
+def test_the_panel_waits_faded_back_until_the_next_rally_is_ready(rally: Page) -> None:
+    waiting = []
+    rally.route("**/api/touches", lambda route: waiting.append(route) if route.request.method == "GET" else route.continue_())
+    rally.keyboard.press("d")
+    rally.keyboard.press("n")
+    rally.keyboard.press("1")
+    expect(rally.locator("main")).to_contain_class("movingOn")
+    expect(rally.locator("#howChoices button.picked")).to_contain_text("Kill")
+    rally.keyboard.press("f")  # a key pressed meanwhile must not change the rally just finished
+    assert rally.evaluate("[current, pickedWinner]") == [0, "near"]
+    rally.wait_for_timeout(300)
+    waiting[0].continue_()
+    expect(rally.locator("main")).not_to_contain_class("movingOn")
+    assert rally.evaluate("[current, choosingResult, rallies[0].winner]") == [1, False, "near"]
+    assert rally.evaluate("document.querySelector('.side').scrollTop") == 0
+
+
 def test_a_failed_save_loses_nothing(rally: Page) -> None:
     _press_and_save(rally, "x")
     kept = _times(rally)

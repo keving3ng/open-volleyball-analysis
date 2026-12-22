@@ -17,6 +17,7 @@ label is the one to trust).
 import json
 import math
 from dataclasses import asdict, dataclass
+from functools import lru_cache
 from pathlib import Path
 
 import numpy as np
@@ -106,16 +107,17 @@ def serve_groups(places: list[tuple[float, float] | None], cameras: list[int]) -
     groups: list[int | None] = [None] * len(places)
     for camera in sorted(set(cameras)):
         members = [index for index, value in enumerate(cameras) if value == camera]
-        for index, end in zip(members, _two_groups([places[index] for index in members]), strict=True):
+        for index, end in zip(members, _two_groups(tuple(places[index] for index in members)), strict=True):
             groups[index] = None if end is None else camera * len(SIDES) + end
     return groups
 
 
-def _two_groups(places: list[tuple[float, float] | None]) -> list[int | None]:
+@lru_cache(maxsize=16)  # tries every pair of places, and they only change when the clips do
+def _two_groups(places: tuple[tuple[float, float] | None, ...]) -> tuple[int | None, ...]:
     """Two-means of the known places: of the runs started from each pair of places, the tightest split."""
     known = [index for index, place in enumerate(places) if place is not None]
     if len(known) < len(SIDES):
-        return [None] * len(places)
+        return (None,) * len(places)
     points = np.array([places[index] for index in known], dtype=float)
     best: tuple[float, np.ndarray] | None = None
     for first in range(len(points)):
@@ -129,7 +131,7 @@ def _two_groups(places: list[tuple[float, float] | None]) -> list[int | None]:
     split = best[1] if best is not None else np.zeros(len(known), dtype=int)
     for index, value in zip(known, split, strict=True):
         groups[index] = int(value)
-    return groups
+    return tuple(groups)
 
 
 def _two_means(points: np.ndarray, centres: np.ndarray) -> np.ndarray:

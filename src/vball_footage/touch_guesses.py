@@ -13,6 +13,7 @@ from vball_footage.touches import (
     TouchLabels,
     ball_at,
     beside_someone,
+    boxes_by_tenth,
     boxes_near,
     likely_touchers,
     propose_touches,
@@ -58,6 +59,7 @@ def touches_state(spans: list[tuple[float, float]], ball: list[BallSample], trac
     sightings = sightings_of(tracks, roster)
     past = past_rallies(spans, labels, outcomes)
     unnamed = unnamed_boxes(tracks, roster)
+    everyone = boxes_by_tenth(tracks)
 
     def choices(time: float) -> list[str]:
         place = ball_at(ball, time)
@@ -66,7 +68,7 @@ def touches_state(spans: list[tuple[float, float]], ball: list[BallSample], trac
     rallies = []
     for index, span in enumerate(spans):
         labelled = [{"t": touch.t, "player": touch.player, "choices": choices(touch.t)} for touch in _touches_in(span, labels)]
-        proposed = [{"t": time, "choices": choices(time)} for time in beside_someone(propose_touches(ball, *span), ball, tracks)]
+        proposed = [{"t": time, "choices": choices(time)} for time in beside_someone(propose_touches(ball, *span), ball, everyone)]
         left_times = _left_in(span, labels)
         left = None if left_times is None else [{"t": time, "choices": choices(time)} for time in left_times]
         serve_is_left = bool(left) and (not labelled or left[0]["t"] < labelled[0]["t"])

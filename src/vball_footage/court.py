@@ -16,6 +16,7 @@ review/court.json holds one map per camera position, so a moved camera gets its 
 import json
 import math
 from dataclasses import asdict, dataclass
+from functools import lru_cache
 from pathlib import Path
 
 import cv2
@@ -51,6 +52,7 @@ class CourtMap:
     posts: tuple[Point, Point] | None = None
 
 
+@lru_cache(maxsize=64)  # asked for every sighting of every person, for the same few courts
 def homography(court: CourtMap) -> np.ndarray:
     """3x3 matrix taking image points to court fractions."""
     return cv2.getPerspectiveTransform(np.float32(court.corners), UNIT_SQUARE)

@@ -4,6 +4,7 @@ from vball_footage.ball import BallSample
 from vball_footage.touches import (
     TouchLabels,
     beside_someone,
+    boxes_by_tenth,
     likely_touchers,
     propose_touches,
     touches_from,
@@ -65,8 +66,8 @@ def test_a_bend_with_nobody_near_the_ball_is_not_a_touch() -> None:
     ball = [BallSample(time, 1000.0, 400.0, True) for time in (1.0, 5.0, 9.0)]
     beside, far = [1010.0, 300.0, 1110.0, 700.0], [1700.0, 300.0, 1800.0, 700.0]
     tracks = [{"id": 1, "samples": [{"t": 1.0, "box": far}, {"t": 5.1, "box": beside}, {"t": 9.0, "box": far}]}]
-    assert beside_someone([1.0, 5.0, 9.0], ball, tracks) == [1.0, 5.0]  # the serve always stays
-    assert beside_someone([1.0, 5.0, 9.0], ball, []) == [1.0, 5.0, 9.0]  # people not looked for yet
+    assert beside_someone([1.0, 5.0, 9.0], ball, boxes_by_tenth(tracks)) == [1.0, 5.0]  # the serve always stays
+    assert beside_someone([1.0, 5.0, 9.0], ball, {}) == [1.0, 5.0, 9.0]  # people not looked for yet
 
 
 @pytest.mark.parametrize(("someone_unnamed_at_the_ball", "expected"), [
@@ -87,4 +88,4 @@ def test_someone_unnamed_at_the_ball_may_be_the_player_seen_nowhere_else(
 def test_a_bounce_by_someones_feet_is_not_proposed(ball_height: float, kept: bool) -> None:
     tracks = [{"samples": [{"t": 5.0, "box": [100.0, 100.0, 150.0, 200.0]}]}]
     ball = _path([(1.0, 900.0, 100.0), (5.0, 160.0, ball_height)])
-    assert (5.0 in beside_someone([1.0, 5.0], ball, tracks)) == kept
+    assert (5.0 in beside_someone([1.0, 5.0], ball, boxes_by_tenth(tracks))) == kept

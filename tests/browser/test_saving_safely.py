@@ -1,0 +1,149 @@
+"""Saves that fail, arrive late, or belong to another video."""
+
+import json
+import shutil
+from pathlib import Path
+
+from conftest import VIDEO_ID, Match
+from playwright.sync_api import Page, expect
+
+from vball_footage.court import CourtMap, write_court_maps
+
+OTHER_ID = "other-match"
+
+
+def _delay_first(page: Page, method: str, path: str, milliseconds: int) -> None:
+    """The page's first request of this kind sets off late."""
+    page.add_init_script(f"""{{
+      const send = window.fetch;
+      let isFirst = true;
+      window.fetch = async (path, options = {{}}) => {{
+        if (isFirst && path === "{path}" && (options.method || "GET") === "{method}") {{
+          isFirst = false;
+          await new Promise((resolve) => setTimeout(resolve, {milliseconds}));
+        }}
+        return send(path, options);
+      }};
+    }}""")
+
+
+def _add_other_video(match: Match) -> Path:
+    other = match.review.parent.parent / "other" / "review"
+    shutil.copytree(match.review, other)
+    (other / "video_id.txt").write_text(OTHER_ID)
+    return other
+
+
+def _drag_first_corner(page: Page) -> None:
+    place = page.locator("#courtLayer circle").first.bounding_box()
+    page.mouse.move(place["x"] + place["width"] / 2, place["y"] + place["height"] / 2)
+    page.mouse.down()
+    page.mouse.move(place["x"] + 40, place["y"] + 30, steps=4)
+    page.mouse.up()
+
+
+def test_a_court_is_never_saved_into_a_video_opened_in_another_tab(page: Page, match: Match) -> None:
+    # Bug: every save went to whichever video was opened last, over that video's own work.
+    other = _add_other_video(match)
+    page.goto(f"{match.rallies_page}&step=court")
+    expect(page.locator("#courtNote")).to_contain_text("Court saved")
+    second = page.context.new_page()
+    second.goto(f"{match.address}/edit?video={OTHER_ID}&step=court")
+    expect(second.locator("#courtNote")).to_contain_text("Court saved")
+    before = (other / "court.json").read_text()
+    with page.expect_response("**/api/court"):
+        _drag_first_corner(page)
+    expect(page.locator("#courtNote")).to_contain_text("Not saved")
+    assert (other / "court.json").read_text() == before
+
+
+def test_a_court_that_could_not_be_saved_keeps_saying_so(page: Page, match: Match) -> None:
+    # Bug: once the clearest moment was found, the note went back to "Court saved".
+    _delay_first(page, "GET", "/api/court/frame", 2500)
+    page.route("**/api/court", lambda route: route.abort() if route.request.method == "PUT" else route.continue_())
+    page.goto(f"{match.rallies_page}&step=court")
+    expect(page.locator("#courtNote")).to_contain_text("Finding a moment")
+    page.wait_for_timeout(500)
+    _drag_first_corner(page)
+    expect(page.locator("#courtNote")).to_contain_text("Not saved")
+    page.wait_for_timeout(3000)
+    expect(page.locator("#courtNote")).to_contain_text("Not saved")
+
+
+def test_a_court_can_be_saved_after_it_failed_to_load_once(page: Page, match: Match) -> None:
+    # Bug: one failed load, and no save went through again until the page was reloaded.
+    failures = iter([True])
+    page.route("**/api/court", lambda route: route.abort() if route.request.method == "GET" and next(failures, False) else route.continue_())
+    page.goto(f"{match.rallies_page}&step=court")
+    page.wait_for_timeout(500)
+    page.click("#courtSave")
+    expect(page.locator("#courtNote")).to_contain_text("Court saved")
+    with page.expect_response(lambda response: response.request.method == "PUT"):
+        page.click("#courtSave")
+
+
+def test_reloading_the_court_step_stays_on_the_same_moment(page: Page, match: Match) -> None:
+    # Bug: it jumped to the clearest moment again, away from the fit being made after the camera moved.
+    first = CourtMap(((200, 1000), (1700, 1000), (1300, 550), (600, 550)), ((400, 300), (1500, 300)), valid_to=50.0)
+    after = CourtMap(((250, 1000), (1750, 1000), (1350, 550), (650, 550)), ((450, 300), (1550, 300)), valid_from=50.0)
+    write_court_maps([first, after], match.review / "court.json")
+    page.route("**/api/court/frame", lambda route: route.fulfill(json={"time": 10.0, "people": 0}))
+    page.goto(f"{match.rallies_page}&step=court&t=60.00")
+    expect(page.locator("#courtNote")).to_contain_text("This fit is for 0:50.0")
+    page.wait_for_timeout(1000)
+    expect(page.locator("#courtNote")).to_contain_text("This fit is for 0:50.0")
+    assert page.evaluate("video.currentTime") == 60
+
+
+def test_clip_changes_made_quickly_are_saved_in_order(page: Page, match: Match) -> None:
+    # Bug: a slow first save landed after a later one and put the older clips back.
+    _delay_first(page, "PUT", "/api/spans", 1200)
+    page.goto(f"{match.address}/edit?video={VIDEO_ID}&step=clips&t=20")
+    expect(page.locator("#rejectClip")).to_be_visible()
+    page.keyboard.press("e")
+    page.keyboard.press("e")
+    page.wait_for_timeout(2500)
+    shown = page.evaluate("autoSpans[0].end")
+    assert json.loads((match.review / "spans.json").read_text())["spans"][0]["end"] == shown
+
+
+def test_a_clip_change_that_cannot_be_saved_says_so(page: Page, match: Match) -> None:
+    # Bug: with the server not answering, nothing was said and the change was lost on reload.
+    page.route("**/api/spans", lambda route: route.abort() if route.request.method == "PUT" else route.continue_())
+    page.goto(f"{match.address}/edit?video={VIDEO_ID}&step=clips&t=20")
+    expect(page.locator("#rejectClip")).to_be_visible()
+    page.keyboard.press("e")
+    expect(page.locator("#snackbar")).to_contain_text("not saved")
+
+
+def test_undo_takes_back_looks_right(page: Page, match: Match) -> None:
+    # Bug: Looks right pressed by mistake could not be undone; Undo took back the change before it instead.
+    spans = json.loads((match.review / "spans.json").read_text())
+    spans["spans"].append({"start": 65.0, "end": 69.0})
+    (match.review / "spans.json").write_text(json.dumps(spans))
+    page.goto(f"{match.address}/edit?video={VIDEO_ID}&step=clips&t=66")
+    page.keyboard.press("l")
+    page.wait_for_timeout(500)
+    assert json.loads((match.review / "spans.json").read_text())["reviewed"]
+    page.keyboard.press("z")
+    page.wait_for_timeout(500)
+    assert json.loads((match.review / "spans.json").read_text())["reviewed"] == []
+
+
+def test_names_changed_quickly_are_saved_in_order(page: Page, match: Match) -> None:
+    # Bug: a slow first save landed after a later one and put the older names back.
+    _delay_first(page, "PUT", "/api/roster", 1200)
+    page.goto(f"{match.address}/edit?video={VIDEO_ID}&mode=players&step=guesses&t=20")
+    page.wait_for_function("roster.players.length === 3 && playerTracks")
+    page.evaluate("roster.players[0].name = 'Older'; saveRoster(); roster.players[0].name = 'Newer'; saveRoster()")
+    page.wait_for_timeout(2500)
+    assert json.loads((match.review / "roster.json").read_text())["players"][0]["name"] == "Newer"
+
+
+def test_the_trim_step_stays_open_when_the_trim_cannot_be_saved(page: Page, match: Match) -> None:
+    # Bug: Next went on to the clips, and the trim was lost without a word.
+    page.route("**/api/spans", lambda route: route.abort() if route.request.method == "PUT" else route.continue_())
+    page.goto(f"{match.address}/edit?video={VIDEO_ID}&panel=trim-start&step=trim&t=2")
+    page.get_by_role("button", name="Next: Check clips").click()
+    expect(page.locator("#snackbar")).to_contain_text("not saved")
+    assert "step=trim" in page.url

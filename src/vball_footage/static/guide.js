@@ -48,6 +48,15 @@
     .guide .now button { border-color: #5a5f67; color: #e8e8e8; padding: 7px 12px; }
     .guide .now button.main { background: #8ab4f8; border-color: #8ab4f8; color: #10131a; font-weight: 600; }`;
 
+  // The video this page was opened for. Opening another in a second tab switches the server to that one, so every
+  // save says which video it is for, and the server refuses one meant for another.
+  const pageVideo = document.documentElement.dataset.video;
+  const sendRequest = window.fetch.bind(window);
+  if (pageVideo) {
+    window.fetch = (path, options = {}) => sendRequest(path, (options.method || "GET") === "GET" ? options
+      : { ...options, headers: { ...options.headers, "X-Video": encodeURIComponent(pageVideo) } });
+  }
+
   let state = null;
   let problem = "";
   const bar = document.createElement("nav");
@@ -179,6 +188,17 @@
     fitPage();
   }
 
+  function showOtherVideoIsOpen() {
+    state = null;  // so everything is drawn again once this video is back
+    const now = document.createElement("div");
+    now.className = "now";
+    now.append(Object.assign(document.createElement("span"), { className: "left",
+      textContent: "Another video was opened in another tab. Nothing you change here is saved until you come back to this one." }),
+    button("Come back to this video", () => { window.location.href = `/edit?video=${encodeURIComponent(pageVideo)}`; }, "main"));
+    bar.replaceChildren(now);
+    fitPage();
+  }
+
   function buttonsFor(step) {
     const buttons = [];
     const action = ACTIONS[step.name];
@@ -210,6 +230,7 @@
     const response = await fetch("/api/guide").catch(() => null);
     if (!response || !response.ok) return;
     const latest = await response.json();
+    if (pageVideo && latest.video !== pageVideo) { showOtherVideoIsOpen(); return; }
     if (JSON.stringify(latest) === JSON.stringify(state) && !problem) return;
     const first = state === null;
     state = latest;

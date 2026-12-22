@@ -6,10 +6,11 @@ import threading
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass
 from functools import lru_cache
+from html import escape
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Protocol
-from urllib.parse import parse_qs, quote, urlsplit
+from urllib.parse import parse_qs, quote, unquote, urlsplit
 
 import numpy as np
 
@@ -112,6 +113,7 @@ from vball_footage.touches import (
 from vball_footage.tracking import DETECTIONS_FILE_NAME
 
 STATIC_DIR = Path(__file__).parent / "static"
+VIDEO_HEADER = "X-Video"  # the id of the video a page is saving for
 CHUNK_BYTES = 1024 * 1024
 RANGE_PATTERN = re.compile(r"bytes=(\d*)-(\d*)")
 FLOOR_TOP = 0.3  # of frame height: the floor is below this in every gym seen so far
@@ -294,8 +296,7 @@ def make_handler(session: EditorSession, port: int) -> type[BaseHTTPRequestHandl
                 self.send_header("Location", "/rallies?step=rallies")
                 self.end_headers()
             elif route.path in ("/rallies", "/check", "/stats", "/people"):
-                page = STATIC_DIR / f"{route.path.removeprefix('/')}.html"
-                self._send_bytes(page.read_bytes(), "text/html; charset=utf-8")
+                self._send_video_page(f"{route.path.removeprefix('/')}.html")
             elif route.path == "/guide.js":
                 self._send_bytes((STATIC_DIR / "guide.js").read_bytes(), "text/javascript; charset=utf-8")
             elif route.path in ("/", "/edit"):  # the editor keeps its view in the query string
@@ -394,6 +395,9 @@ def make_handler(session: EditorSession, port: int) -> type[BaseHTTPRequestHandl
                 self.send_error(403)
                 return
             files = session.files
+            if self._is_for_another_video():
+                self.send_error(409, "Another video is open")
+                return
             if self.path == "/api/court" and files is not None:
                 self._put_court(files)
                 return
@@ -443,6 +447,9 @@ def make_handler(session: EditorSession, port: int) -> type[BaseHTTPRequestHandl
                 self._archive_video()
                 return
             files = session.files
+            if self._is_for_another_video():
+                self.send_error(409, "Another video is open")
+                return
             if self.path == "/api/find_players" and files is not None:
                 self._find_players(files)
                 return
@@ -756,7 +763,20 @@ def make_handler(session: EditorSession, port: int) -> type[BaseHTTPRequestHandl
             if not session.open_by_id(video_id):
                 self._redirect("/?cannot_open=1")
                 return
-            self._send_bytes((STATIC_DIR / "editor.html").read_bytes(), "text/html; charset=utf-8")
+            self._send_video_page("editor.html", video_id)
+
+        def _send_video_page(self, name: str, video_id: str | None = None) -> None:
+            """A page of one video, told which, so its saves can say which video they are for (see guide.js)."""
+            shown = video_id or session.current_video_id()
+            page = (STATIC_DIR / name).read_text()
+            if shown:
+                page = page.replace("<html ", f'<html data-video="{escape(shown)}" ', 1)
+            self._send_bytes(page.encode(), "text/html; charset=utf-8")
+
+        def _is_for_another_video(self) -> bool:
+            """Whether the page sending this is of a video that is no longer the open one: another tab opened another."""
+            video_id = self.headers.get(VIDEO_HEADER)
+            return video_id is not None and unquote(video_id) != session.current_video_id()
 
         def _redirect(self, location: str) -> None:
             self.send_response(303)

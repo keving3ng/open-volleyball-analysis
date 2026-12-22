@@ -75,9 +75,11 @@ def use_found_camera(review: Path, wanted: bool) -> bool:
         if _read(found) is None:
             return False
         shutil.copyfile(found, used)
+    elif found.exists():
+        used.unlink(missing_ok=True)  # the last one found stays, to be turned on again
     elif used.exists():
         found.parent.mkdir(exist_ok=True)
-        used.replace(found)  # kept, so it can be turned on again
+        used.replace(found)
     return True
 
 

@@ -91,3 +91,13 @@ def test_the_far_end_line_is_drawn_level_and_whole() -> None:
     far_end = court_lines_of(camera)[4]
     assert far_end[0] == pytest.approx([960 - 1440 * 4.5 / 24, 540 + 1440 * 2 / 24], abs=0.2)
     assert far_end[-1] == pytest.approx([960 + 1440 * 4.5 / 24, 540 + 1440 * 2 / 24], abs=0.2)
+
+
+def test_turning_an_old_camera_off_keeps_the_newer_one_found_since(tmp_path: Path) -> None:
+    # Bug: after a refit, the older camera in use replaced the one found from the new court.
+    review = _review(tmp_path)
+    (review / "camera.json").write_text(json.dumps({"p": NUMBERS, "trust": "good"}))
+    (review / "camera_found").mkdir()
+    (review / "camera_found" / "camera.json").write_text(json.dumps({"p": NUMBERS, "trust": "check"}))
+    assert use_found_camera(review, wanted=False)
+    assert CameraJob().state(review)["trust"] == "check"

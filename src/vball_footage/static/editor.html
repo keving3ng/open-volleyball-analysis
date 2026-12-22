@@ -1099,6 +1099,7 @@
       trim: { ...trim },
       spans: autoSpans.map((span) => ({ ...span })),
       rejected: rejectedSpans.map((span) => ({ ...span })),
+      reviewed: [...reviewedKeys],
       selected: selected,
     };
   }
@@ -1122,18 +1123,24 @@
     lastSaved = snapshot("");
     renderUndo();
     const reviewed = autoSpans.filter((span) => reviewedKeys.has(spanKey(span)));
-    const response = await fetch("/api/spans", {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        duration: duration, trim_start: trim.start, trim_end: trim.end, spans: autoSpans, rejected: rejectedSpans,
-        reviewed: reviewed,
-      }),
+    const body = JSON.stringify({
+      duration: duration, trim_start: trim.start, trim_end: trim.end, spans: autoSpans, rejected: rejectedSpans,
+      reviewed: reviewed,
     });
-    const message = response.ok ? successMessage : "Save failed. Your change is not saved.";
+    clipsSaving = clipsSaving.then(() => sendClips(body));
+    const isSaved = await clipsSaving;
+    const message = isSaved ? successMessage : "Save failed. Your change is not saved.";
     setStatus(message);
     showSnackbar(message);
     if (window.refreshGuide) window.refreshGuide();
+    return isSaved;
+  }
+
+  let clipsSaving = Promise.resolve();  // saves go one after another, so an older one can never land last
+
+  async function sendClips(body) {
+    const response = await fetch("/api/spans", { method: "PUT", headers: { "Content-Type": "application/json" }, body }).catch(() => null);
+    return Boolean(response?.ok);
   }
 
   function dropClipsOutsideTrim() {
@@ -1149,13 +1156,10 @@
 
   async function saveTrim() {
     const dropped = dropClipsOutsideTrim();
-    await saveAll(dropped ? `Saved trim. ${dropped} clip${dropped === 1 ? "" : "s"} outside it dropped.` : "Saved trim.");
+    return saveAll(dropped ? `Saved trim. ${dropped} clip${dropped === 1 ? "" : "s"} outside it dropped.` : "Saved trim.");
   }
 
-  window.saveTrimForGuide = async () => {
-    await saveTrim();
-    return true;
-  };
+  window.saveTrimForGuide = saveTrim;
 
   document.getElementById("save").addEventListener("click", saveTrim);
 
@@ -1233,7 +1237,7 @@
     if (selected < 0 || selected >= autoSpans.length) return;
     reviewedKeys.add(spanKey(autoSpans[selected]));
     const number = selected + 1;
-    saveAll(`Clip ${number} marked reviewed.`, false);
+    saveAll(`Clip ${number} marked reviewed.`);
     if (autoSpans.some(needsCheck)) selectNextCheck();
     else render();
   }
@@ -1528,6 +1532,7 @@
     trim = { ...previous.trim };
     autoSpans = previous.spans;
     rejectedSpans = previous.rejected;
+    reviewedKeys = new Set(previous.reviewed);
     selected = Math.min(previous.selected, autoSpans.length - 1);
     if (selected >= 0) requestSeek(autoSpans[selected].start);
     showSelectedClip();
@@ -1817,6 +1822,7 @@
   const VIEW_PAD = 0.05;  // room around the video and handles, in frame widths
   const VIEW_EDGE = 0.02;  // a dragged handle this close to the stage edge grows the stage
   let courtFrameShown = false;
+  const reopenedAtMoment = Number(new URLSearchParams(window.location.search).get("t")) > 0;  // stay there, on its own fit
   const courtBar = document.getElementById("courtBar");
   const SVG_NS = "http://www.w3.org/2000/svg";
   const FRAME_W = 1920, FRAME_H = 1080;
@@ -1832,8 +1838,10 @@
   function courtChanged() {
     courtChanges += 1;
     courtSaved = false;
+    courtProblem = "";
   }
   let courtShown = false;
+  const ANOTHER_VIDEO = 409;  // the server's answer to a save for a video that is no longer the open one
 
   function squareToQuad(corners) {
     // Projective map from the unit square to the four corners (near-left, near-right, far-right, far-left).
@@ -2000,7 +2008,10 @@
     courtLayer.appendChild(handle);
   }
 
+  let courtProblem = "";  // why the court as shown isn't saved, until it is or is changed again
+
   function showCourtNote() {
+    if (courtProblem) { document.getElementById("courtNote").textContent = courtProblem; return; }
     const which = courtMaps.length > 1
       ? ` This fit is for ${clock(courtMap.valid_from)} to ${courtMap.valid_to == null ? "the end" : clock(courtMap.valid_to)}.` : "";
     document.getElementById("courtNote").textContent = (courtSaved
@@ -2182,7 +2193,14 @@
   }
 
   async function readCourt() {
-    const state = await (await fetch("/api/court")).json();
+    const response = await fetch("/api/court").catch(() => null);
+    if (!response?.ok) {
+      courtProblem = "The court could not be loaded: the editor server didn't answer. Press Save court to try again.";
+      showCourtNote();
+      return;
+    }
+    const state = await response.json();
+    courtProblem = "";
     const first = state.maps[0];
     courtMaps = state.maps.map(editableCourt);
     courtMap = courtMapAt(video.currentTime);
@@ -2257,7 +2275,15 @@
     return courtSaving;
   }
 
+  function whyNotSaved(response) {
+    if (!response) return "Not saved: the editor server didn't answer. Press Save court to try again.";
+    if (response.status === ANOTHER_VIDEO) return "Not saved: another video was opened in another tab.";
+    return "Not saved: the corners must go round the court without crossing.";
+  }
+
   async function sendCourt() {
+    if (!courtMap) await loadCourt();  // it could not be loaded before
+    if (!courtMap) return;
     // Every fit is saved together; the sizes are the court's, so the same in each.
     const sizes = { length_m: readSizeInput("courtLength"), width_m: readSizeInput("courtWidth"),
                     net_height_m: readSizeInput("netHeight") };
@@ -2271,12 +2297,12 @@
                                                  body: JSON.stringify({ maps }), keepalive: true }).catch(() => null);
     if (sent !== courtChanges) return;  // changed again since: that change has its own save
     if (!response || !response.ok) {
-      document.getElementById("courtNote").textContent = response
-        ? "Not saved: the corners must go round the court without crossing."
-        : "Not saved: the editor server didn't answer. Press Save court to try again.";
+      courtProblem = whyNotSaved(response);
+      showCourtNote();
       return;
     }
     courtSaved = true;
+    courtProblem = "";
     showCourtNote();
     window.refreshGuide();
     clearTimeout(cameraTimer);
@@ -2316,20 +2342,22 @@
       loadCamera();
     }
     fitCourtView();
-    if (!courtFrameShown) {
-      await showClearFrame();
-      video.addEventListener("seeked", loadFloorLines, { once: true });
+    if (courtFrameShown) return;
+    if (reopenedAtMoment) {
+      courtFrameShown = true;
+      loadFloorLines();
+      return;
     }
+    await showClearFrame();
+    video.addEventListener("seeked", loadFloorLines, { once: true });
   }
 
   async function showClearFrame() {
     // Jump to a moment with few people in view, so the lines are easy to see. Found once per video.
     courtFrameShown = true;
-    const note = document.getElementById("courtNote");
-    const before = note.textContent;
-    note.textContent = "Finding a moment with nobody in the way…";
+    document.getElementById("courtNote").textContent = "Finding a moment with nobody in the way…";
     const response = await fetch("/api/court/frame");
-    note.textContent = before;
+    showCourtNote();
     if (!response.ok) return;
     const found = await response.json();
     video.pause();
@@ -3159,7 +3187,9 @@
     rebuildOwners();
     drawRoster();
     drawPlayers();
-    latestSave = fetch("/api/roster", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(roster) })
+    // One after another, so an older save can never land last.
+    latestSave = latestSave
+      .then(() => fetch("/api/roster", { method: "PUT", headers: { "Content-Type": "application/json" }, body: current }))
       .then((response) => { if (!response.ok) showSnackbar("Names not saved: the server refused them"); else loadSuggestions(); })
       .catch(() => showSnackbar("Names not saved: the editor server is not running"));
     return latestSave;

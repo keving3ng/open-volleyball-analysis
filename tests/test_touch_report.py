@@ -1,4 +1,4 @@
-from vball_footage.touch_report import score_touches
+from vball_footage.touch_report import match_proposals, score_touches
 
 
 def test_serves_and_rally_touches_are_scored_apart_and_unfinished_rallies_left_out() -> None:
@@ -10,3 +10,16 @@ def test_serves_and_rally_touches_are_scored_apart_and_unfinished_rallies_left_o
     assert (report.our_serves.first, report.our_serves.offered, report.our_serves.touches) == (0, 1, 1)
     assert (report.rally_touches.first, report.rally_touches.touches) == (1, 1)
     assert (report.found, report.labelled, report.proposed) == (1, 3, 2)
+
+
+def test_with_no_help_a_touch_is_right_only_if_its_own_proposal_guesses_it() -> None:
+    touches = [{"t": 1.0, "player": "ann", "choices": ["ann"]}, {"t": 2.0, "player": "bea", "choices": ["bea"]},
+               {"t": 3.0, "player": "other_team", "choices": []}]
+    proposed = [{"t": 1.1, "choices": ["bea", "ann"]}, {"t": 3.1, "choices": ["bea"]}]  # nothing near bea's touch
+    report = score_touches({"rallies": [{"checked": True, "touches": touches, "proposed": proposed}]})
+    assert (report.unaided.first, report.unaided.offered, report.unaided.touches) == (0, 1, 2)
+    assert (report.theirs_as_ours, report.theirs_found) == (1, 1)
+
+
+def test_one_proposal_finds_only_the_closer_of_two_quick_touches() -> None:
+    assert match_proposals([1.0, 1.2], [1.15]) == {1: 0}

@@ -5,6 +5,7 @@ import re
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass
+from functools import lru_cache
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Protocol
@@ -97,15 +98,13 @@ from vball_footage.stretch_vectors import (
     read_stretch_vectors,
     write_stretch_vectors,
 )
-from vball_footage.touch_guesses import guess_at, touches_state
+from vball_footage.touch_guesses import TouchGuesser, touches_state
 from vball_footage.touches import (
     SAME_TOUCH_SECONDS,
     TOUCHES_FILE_NAME,
     ball_at,
     read_touches,
-    sightings_of,
     touches_from,
-    unnamed_boxes,
     write_touches,
 )
 from vball_footage.tracking import DETECTIONS_FILE_NAME
@@ -1018,11 +1017,23 @@ def _stats_page(files: EditorFiles) -> dict[str, object]:
             "court": court_heat(tracks, roster, spans, read_court_maps(_court_path(files)))}
 
 
-def _touches_page(files: EditorFiles) -> dict[str, object]:
-    spans = _saved_spans(files)
+def _guesser(files: EditorFiles) -> TouchGuesser:
+    """Made once and kept until a file it reads changes: labelling a rally changes none of them."""
+    review = files.spans_json.parent
+    paths = [files.spans_json, review / TRACKS_FILE_NAME, review / ROSTER_FILE_NAME, _court_path(files), files.ball_track]
+    return _guesser_as_of(files, tuple(path.stat().st_mtime_ns if path is not None and path.exists() else None for path in paths))
+
+
+@lru_cache(maxsize=2)
+def _guesser_as_of(files: EditorFiles, changed: tuple[int | None, ...]) -> TouchGuesser:  # noqa: ARG001 - only tells versions apart
     ball, tracks, roster = _touch_inputs(files)
-    return touches_state(spans, ball, tracks, roster, read_touches(files.spans_json.parent / TOUCHES_FILE_NAME),
-                         read_outcomes(files.spans_json.parent / OUTCOMES_FILE_NAME))
+    return TouchGuesser(_saved_spans(files), ball, tracks, roster, read_court_maps(_court_path(files)))
+
+
+def _touches_page(files: EditorFiles) -> dict[str, object]:
+    review = files.spans_json.parent
+    return touches_state(_saved_spans(files), _guesser(files), read_roster(review / ROSTER_FILE_NAME),
+                         read_touches(review / TOUCHES_FILE_NAME), read_outcomes(review / OUTCOMES_FILE_NAME))
 
 
 def _outcomes_page(files: EditorFiles) -> dict[str, object]:
@@ -1037,8 +1048,7 @@ def _outcomes_page(files: EditorFiles) -> dict[str, object]:
 
 
 def _touchers_at(files: EditorFiles, time: float) -> dict[str, object]:
-    ball, tracks, roster = _touch_inputs(files)
-    return guess_at(ball, sightings_of(tracks, roster), unnamed_boxes(tracks, roster), time)
+    return _guesser(files).at(time)
 
 
 def _ball_place(files: EditorFiles, time: float) -> dict[str, object]:

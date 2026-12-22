@@ -1,0 +1,72 @@
+import numpy as np
+import pytest
+
+from vball_footage.ball import BallSample
+from vball_footage.ball_depth import BallDepth, camera_for
+from vball_footage.court import CourtMap
+from vball_footage.touches import Box
+
+FPS = 30
+SECONDS_BETWEEN = 1.4
+GRAVITY = np.array([0, 0, -9.81])
+NEAR, FAR = np.array([3.0, 4.0]), np.array([5.0, 13.0])  # where the ball is hit, by turns, in metres
+HANDS = 2.0
+CENTRE = np.array([1.0, -6.0, 2.0])
+
+
+def _camera() -> np.ndarray:
+    ahead = np.array([4.5, 9.0, 1.0]) - CENTRE
+    ahead /= np.linalg.norm(ahead)
+    right = np.cross(ahead, [0, 0, 1.0])
+    right /= np.linalg.norm(right)
+    turned = np.array([right, np.cross(ahead, right), ahead])
+    return np.array([[1400, 0, 960], [0, 1400, 540], [0, 0, 1.0]]) @ np.column_stack([turned, -turned @ CENTRE])
+
+
+def _seen(place: np.ndarray) -> tuple[float, float]:
+    x, y, away = _camera() @ [*place, 1.0]
+    return float(x / away), float(y / away)
+
+
+def _person(floor: np.ndarray) -> Box:
+    (x, bottom), (_, top) = _seen([*floor, 0.0]), _seen([*floor, HANDS])
+    return [x - (bottom - top) / 6, top, x + (bottom - top) / 6, bottom]
+
+
+COURT = CourtMap(tuple(_seen([x, y, 0.0]) for x, y in ((0, 0), (9, 0), (9, 18), (0, 18))),
+                 (_seen([-0.6, 9, 2.35]), _seen([9.6, 9, 2.35])))
+HITS = [SECONDS_BETWEEN * (index + 1) for index in range(24)]
+
+
+def _rally() -> list[BallSample]:
+    """The ball hit back and forth between the two places, falling freely in between."""
+    ball = []
+    for index, start in enumerate(HITS[:-1]):
+        here, there = (np.array([*place, HANDS]) for place in ((NEAR, FAR) if index % 2 == 0 else (FAR, NEAR)))
+        speed = (there - here) / SECONDS_BETWEEN - GRAVITY * SECONDS_BETWEEN / 2
+        for frame in range(round(SECONDS_BETWEEN * FPS)):
+            since = frame / FPS
+            ball.append(BallSample(start + since, *_seen(here + speed * since + GRAVITY * since**2 / 2), True))
+    return ball
+
+
+def _depth(maps: list[CourtMap], people: list[Box]) -> BallDepth:
+    everyone = {tenth: people for tenth in range(round(HITS[-1] * 10) + 10)}
+    return BallDepth(_rally(), maps, HITS[:-1], everyone)
+
+
+def test_the_camera_is_found_from_the_court_and_the_net() -> None:
+    assert camera_for(COURT).centre == pytest.approx(CENTRE, abs=0.3)
+
+
+def test_someone_in_front_of_the_toucher_is_told_from_them() -> None:
+    # In line with the camera and the far hitter, so just as near the ball in the picture.
+    in_front = CENTRE[:2] + (FAR - CENTRE[:2]) * 0.5
+    depth = _depth([COURT], [_person(NEAR), _person(FAR)])
+    far = depth.far_from({"toucher": _person(FAR), "in front": _person(in_front), "unseen": None}, HITS[3])
+    assert far is not None
+    assert far["toucher"] < far["in front"] <= far["unseen"]
+
+
+def test_nothing_is_said_when_nobody_was_ever_where_the_ball_was() -> None:
+    assert _depth([COURT], []).far_from({"p1": _person(FAR)}, HITS[3]) is None

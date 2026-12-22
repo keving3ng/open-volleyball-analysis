@@ -1,7 +1,8 @@
 """What the Label rallies page shows: each clip's proposed and labelled touches, with likely touchers for each."""
 
 from vball_footage.ball import BallSample
-from vball_footage.ball_path import without_misreads
+from vball_footage.ball_depth import BallDepth
+from vball_footage.court import CourtMap
 from vball_footage.rally_outcomes import RallyOutcome, label_for
 from vball_footage.roster import Roster
 from vball_footage.servers import (
@@ -14,12 +15,12 @@ from vball_footage.servers import (
 from vball_footage.touches import (
     SAME_CLIP_SECONDS,
     TOUCHER_CHOICES,
-    Box,
     Sightings,
     Touch,
     TouchLabels,
     ball_at,
     beside_someone,
+    box_near,
     boxes_by_tenth,
     boxes_near,
     chance_of_nearest,
@@ -30,6 +31,7 @@ from vball_footage.touches import (
     unnamed_boxes,
 )
 
+DEPTH_WEIGHT = 0.4  # box heights in the picture that one metre on the floor counts for
 MID_RALLY_SECONDS = 1.0  # a clip starting this near the video's start may have missed the serve
 
 
@@ -58,33 +60,48 @@ def past_rallies(spans: list[tuple[float, float]], labels: TouchLabels, outcomes
     return past
 
 
-def guess_at(ball: list[BallSample], sightings: Sightings, unnamed: dict[int, list[Box]], time: float) -> dict[str, object]:
-    """Our likeliest touchers at this moment, and the chance that the first is right (None when there is no guess)."""
-    place = ball_at(ball, time)
-    distances = toucher_distances(sightings, place, time, boxes_near(unnamed, time)) if place else {}
-    return {"choices": nearest_first(distances),
-            "chance": chance_of_nearest(distances.values())}
+class TouchGuesser:
+    """Who of ours likely touched the ball at any moment of one video."""
+
+    def __init__(self, spans: list[tuple[float, float]], ball: list[BallSample], tracks: list[dict], roster: Roster,
+                 maps: list[CourtMap] | None) -> None:
+        """`ball` has had its misreads taken out."""
+        everyone = boxes_by_tenth(tracks)
+        self._ball = ball
+        self.sightings = sightings_of(tracks, roster)
+        self._unnamed = unnamed_boxes(tracks, roster)
+        self.proposed = [beside_someone(propose_touches(ball, *span), ball, everyone) for span in spans]
+        moments = [time for times in self.proposed for time in times]
+        self._depth = BallDepth(ball, maps, moments, everyone) if maps else None
+
+    def at(self, time: float) -> dict[str, object]:
+        """Our likeliest touchers, the chance that the first is right, and the chance that the second is once the first is
+        ruled out (None when there is no guess)."""
+        place = ball_at(self._ball, time)
+        costs = toucher_distances(self.sightings, place, time, boxes_near(self._unnamed, time)) if place else {}
+        found = {player: box_near(self.sightings[player], time) for player in costs}
+        boxes = {player: None if seen is None else seen[0] for player, seen in found.items()}
+        far = self._depth.far_from(boxes, time) if self._depth is not None and costs else None
+        if far is not None:
+            costs = {player: cost + DEPTH_WEIGHT * far[player] for player, cost in costs.items()}
+        ordered = sorted(costs.values())
+        return {"choices": nearest_first(costs), "chance": chance_of_nearest(ordered, far is not None),
+                "chance_of_second": chance_of_nearest(ordered[1:], far is not None)}
 
 
 def server_choices(past: list[PastRally], sightings: Sightings, time: float) -> list[str]:
     return likely_servers(past, sightings, time)[:TOUCHER_CHOICES]
 
 
-def touches_state(spans: list[tuple[float, float]], ball: list[BallSample], tracks: list[dict], roster: Roster,
-                  labels: TouchLabels, outcomes: list[RallyOutcome]) -> dict[str, object]:
-    ball = without_misreads(ball)
-    sightings = sightings_of(tracks, roster)
+def touches_state(spans: list[tuple[float, float]], guesser: TouchGuesser, roster: Roster, labels: TouchLabels,
+                  outcomes: list[RallyOutcome]) -> dict[str, object]:
+    """`guesser` was made for these same clips."""
+    guess, sightings = guesser.at, guesser.sightings
     past = past_rallies(spans, labels, outcomes)
-    unnamed = unnamed_boxes(tracks, roster)
-    everyone = boxes_by_tenth(tracks)
-
-    def guess(time: float) -> dict[str, object]:
-        return guess_at(ball, sightings, unnamed, time)
-
     rallies = []
     for index, span in enumerate(spans):
         labelled = [{"t": touch.t, "player": touch.player, **guess(touch.t)} for touch in _touches_in(span, labels)]
-        proposed = [{"t": time, **guess(time)} for time in beside_someone(propose_touches(ball, *span), ball, everyone)]
+        proposed = [{"t": time, **guess(time)} for time in guesser.proposed[index]]
         left_times = _left_in(span, labels)
         left = None if left_times is None else [{"t": time, **guess(time)} for time in left_times]
         serve_is_left = bool(left) and (not labelled or left[0]["t"] < labelled[0]["t"])

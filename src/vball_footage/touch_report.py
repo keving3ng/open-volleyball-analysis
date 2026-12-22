@@ -13,10 +13,12 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from vball_footage.ball import read_ball_track
+from vball_footage.ball_path import without_misreads
+from vball_footage.court import COURT_FILE_NAME, read_court_maps
 from vball_footage.rally_outcomes import OUTCOMES_FILE_NAME, read_outcomes
 from vball_footage.review import BALL_TRACK_FILE_NAME
 from vball_footage.roster import ROSTER_FILE_NAME, TRACKS_FILE_NAME, read_roster
-from vball_footage.touch_guesses import touches_state
+from vball_footage.touch_guesses import TouchGuesser, touches_state
 from vball_footage.touches import (
     OTHER_TEAM,
     SAME_TOUCH_SECONDS,
@@ -111,9 +113,11 @@ def report_for(review: Path) -> TouchReport:
     saved = json.loads((review / "spans.json").read_text())
     spans = [(float(span["start"]), float(span["end"])) for span in saved["spans"]]
     tracks = json.loads((review / TRACKS_FILE_NAME).read_text())["tracks"]
+    roster = read_roster(review / ROSTER_FILE_NAME)
+    ball = without_misreads(read_ball_track(review / BALL_TRACK_FILE_NAME))
+    guesser = TouchGuesser(spans, ball, tracks, roster, read_court_maps(review / COURT_FILE_NAME))
     return score_touches(touches_state(
-        spans, read_ball_track(review / BALL_TRACK_FILE_NAME), tracks, read_roster(review / ROSTER_FILE_NAME),
-        read_touches(review / TOUCHES_FILE_NAME), read_outcomes(review / OUTCOMES_FILE_NAME)))
+        spans, guesser, roster, read_touches(review / TOUCHES_FILE_NAME), read_outcomes(review / OUTCOMES_FILE_NAME)))
 
 
 if __name__ == "__main__":

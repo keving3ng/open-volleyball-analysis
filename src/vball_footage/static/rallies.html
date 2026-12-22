@@ -445,10 +445,10 @@
     const rally = rallies[current];
     loadBallPath();
     items = rally.touches.map((touch) => ({ ...touch }));
-    if (rally.left) items.push(...rally.left.map((touch) => ({ t: touch.t, player: undefined, choices: touch.choices, chance: touch.chance })));
+    if (rally.left) items.push(...rally.left.map((touch) => ({ t: touch.t, player: undefined, choices: touch.choices, chance: touch.chance, chance_of_second: touch.chance_of_second })));
     else if (!rally.checked) {
       for (const proposal of rally.proposed) {
-        if (!items.some((item) => Math.abs(item.t - proposal.t) < SAME_TOUCH_SECONDS)) items.push({ t: proposal.t, player: undefined, choices: proposal.choices, chance: proposal.chance });
+        if (!items.some((item) => Math.abs(item.t - proposal.t) < SAME_TOUCH_SECONDS)) items.push({ t: proposal.t, player: undefined, choices: proposal.choices, chance: proposal.chance, chance_of_second: proposal.chance_of_second });
       }
     }
     items.sort((first, second) => first.t - second.t);
@@ -497,14 +497,21 @@
     return isTurnOver ? !isTheirs : isTheirs;
   }
 
+  function firstJustTouchedIt(item) {
+    // Nobody plays it twice in a row, except after a block: then someone else is likelier.
+    const index = items.indexOf(item);
+    return index > 0 && Boolean(items[index - 1].player) && (item.choices || [])[0] === items[index - 1].player;
+  }
+
   function guessesFor(item) {
     // The boxes nearest the ball are only ever our named players, so whose turn it is says when it was the other team.
-    const guesses = item.choices || [];
     const index = items.indexOf(item);
+    const guesses = [...(item.choices || [])];
+    if (firstJustTouchedIt(item)) guesses.push(guesses.shift());
     return index > 0 && isTheirTurn(index) ? [OTHER_TEAM, ...guesses] : guesses;
   }
 
-  // How often the other team did touch it when it was their turn, on the same 80 rallies as CHANCE_BY_LEAD in touches.py.
+  // How often the other team did touch it when it was their turn, on 80 rallies of the three videos CHANCE_BY_LEAD in touches.py was measured on.
   const THEIR_CHANCE = { receiving: 0.85, playingOn: 0.93, ballCameOver: 0.79 };
   const SURE = 0.75;  // from here on the name stands out: press Enter without looking further
 
@@ -514,7 +521,7 @@
     if (index === 0) return item.chance ?? null;
     const isTheirs = isTheirTurn(index);
     if (isTheirs === null) return null;
-    if (!isTheirs) return item.chance ?? null;
+    if (!isTheirs) return (firstJustTouchedIt(item) ? item.chance_of_second : item.chance) ?? null;
     if (items[index - 1].player === OTHER_TEAM) return THEIR_CHANCE.playingOn;
     return index === 1 ? THEIR_CHANCE.receiving : THEIR_CHANCE.ballCameOver;
   }
@@ -928,10 +935,11 @@
     const time = item.t;
     const response = await fetch(`/api/touches/choices?t=${time}`).catch(() => null);
     if (!response || !response.ok) return;
-    const { choices, chance } = await response.json();
+    const { choices, chance, chance_of_second } = await response.json();
     if (item.t !== time) return;  // moved again since
     item.choices = choices;
     item.chance = chance;
+    item.chance_of_second = chance_of_second;
     if (items[focus] === item && !choosingResult) drawTouch();
   }
 
@@ -1113,9 +1121,9 @@
   async function save(rallyFinished) {
     const rally = rallies[current];
     rally.touches = items.filter((item) => item.player !== undefined)
-      .map((item) => ({ t: item.t, player: item.player, choices: item.choices, chance: item.chance }));
+      .map((item) => ({ t: item.t, player: item.player, choices: item.choices, chance: item.chance, chance_of_second: item.chance_of_second }));
     // Once anything here has changed, what is left to name is what shows now, not what was first proposed.
-    rally.left = rallyFinished ? null : items.filter((item) => item.player === undefined).map(({ t, choices, chance }) => ({ t, choices, chance }));
+    rally.left = rallyFinished ? null : items.filter((item) => item.player === undefined).map(({ t, choices, chance, chance_of_second }) => ({ t, choices, chance, chance_of_second }));
     if (rallyFinished) rally.checked = true;
     const touches = rallies.flatMap((each) => each.touches.map(({ t, player }) => ({ t, player })));
     const checked = rallies.filter((each) => each.checked).map(({ start, end }) => ({ start, end }));

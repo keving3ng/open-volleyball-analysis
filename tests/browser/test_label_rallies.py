@@ -277,6 +277,13 @@ def test_the_guess_shows_on_the_ball_with_its_chance(rally: Page) -> None:
     expect(label).to_contain_class("named")
 
 
+def test_whoever_just_touched_it_is_not_suggested_again(rally: Page) -> None:
+    rally.evaluate("""items[0].player = 'other_team'; items[1].player = 'p1';
+        Object.assign(items[2], { choices: ['p1', 'p2'], chance: 0.85, chance_of_second: 0.54 }); focusOn(2);
+        ballPlace = [900, 500]; stopPlaying(); showBallMark(true)""")
+    expect(rally.locator("#ballName")).to_have_text(f"{rally.evaluate('players.p2')} 55%")
+
+
 def test_enter_names_nobody_when_there_is_no_suggestion(rally: Page) -> None:
     rally.evaluate("items[0].choices = []; focusOn(0)")
     rally.keyboard.press("Enter")

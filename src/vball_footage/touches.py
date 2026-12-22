@@ -36,9 +36,10 @@ UNSEEN_COST = 0.3  # box heights added per second away from the nearest sighting
 UNNAMED_COST = 0.1  # box heights added for a guess that someone unnamed at the ball is a player not seen elsewhere,
 GONE_COST = 0.05  # and for each second since they were last seen,
 AWAY_COST = 0.1  # and for each box height from where that was
-# The nearest player's lead over the next, in box heights, and how often they were then the one who touched it. Measured
-# on 80 rallies of three videos, counting a proposal that was no touch as wrong.
+# The likeliest player's lead over the next, in box heights, and how often they were then the one who touched it. Measured
+# on 94 rallies of three videos, counting a proposal that was no touch as wrong.
 CHANCE_BY_LEAD = ((0.3, 0.58), (0.15, 0.41), (-math.inf, 0.29))
+CHANCE_BY_LEAD_WITH_DEPTH = ((1.0, 0.93), (0.6, 0.85), (0.3, 0.54), (-math.inf, 0.34))  # when ball_depth.py had its say
 REACH = 0.5  # box heights: a ball further than this from everyone wasn't touched
 KNEES = 0.3  # of a person's height: a ball turning lower than this hit the floor; 1 of 192 labelled touches was lower
 TENTHS = 10
@@ -230,7 +231,7 @@ def box_near(samples: list[tuple[float, Box]], time: float) -> tuple[Box, float]
     return (nearest[1], away) if away <= LINGER_SECONDS else None
 
 
-def _reach(box: Box, place: tuple[float, float]) -> float:
+def box_reach(box: Box, place: tuple[float, float]) -> float:
     """How far the ball is from a box's upper half, in box heights, so people far away aren't favoured."""
     left, top, right, bottom = box
     height = max(bottom - top, 1.0)
@@ -261,11 +262,11 @@ def toucher_distances(sightings: Sightings, place: tuple[float, float], time: fl
     """How far each named player's upper body is from the ball at this moment. Someone unnamed there could be any
     player not seen anywhere else just then: tracking often loses people as they jump or dive for the ball."""
     distance: dict[str, float] = {}
-    nearest_unnamed = min((_reach(box, place) for box in unnamed), default=math.inf)
+    nearest_unnamed = min((box_reach(box, place) for box in unnamed), default=math.inf)
     for owner, samples in sightings.items():
         found = box_near(samples, time)
         if found is not None:
-            distance[owner] = _reach(found[0], place) + UNSEEN_COST * found[1]
+            distance[owner] = box_reach(found[0], place) + UNSEEN_COST * found[1]
         elif samples and nearest_unnamed < math.inf:
             distance[owner] = nearest_unnamed + _cost_of_being_unnamed(samples, place, time)
     return distance
@@ -276,10 +277,10 @@ def nearest_first(distances: dict[str, float]) -> list[str]:
     return sorted(distances, key=distances.__getitem__)[:TOUCHER_CHOICES]
 
 
-def chance_of_nearest(distances: Iterable[float]) -> float | None:
+def chance_of_nearest(distances: Iterable[float], has_depth: bool = False) -> float | None:
     """How often the nearest player was the toucher in hand-labelled rallies, by how much further the next one was."""
     nearest = sorted(distances)[:2]
     if not nearest:
         return None
     lead = nearest[1] - nearest[0] if len(nearest) > 1 else math.inf
-    return next(chance for least, chance in CHANCE_BY_LEAD if lead > least)
+    return next(chance for least, chance in (CHANCE_BY_LEAD_WITH_DEPTH if has_depth else CHANCE_BY_LEAD) if lead > least)

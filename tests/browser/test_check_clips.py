@@ -1,0 +1,93 @@
+"""Check clips: the timeline looks closely at one part of the match, and a thin bar shows the whole of it."""
+
+import json
+
+import pytest
+from conftest import VIDEO_ID, Match
+from playwright.sync_api import Locator, Page, expect
+
+
+@pytest.fixture
+def clips(page: Page, match: Match) -> Page:
+    page.set_viewport_size({"width": 1500, "height": 800})
+    page.goto(f"{match.address}/edit?video={VIDEO_ID}&step=clips")
+    expect(page.locator("#clipText")).to_contain_text("1 of 3")
+    page.click("#zoomIn")
+    page.click("#zoomIn")
+    return page
+
+
+def _middle(target: Locator) -> tuple[float, float]:
+    box = target.bounding_box()
+    return box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
+
+
+def _drag(page: Page, target: Locator, pixels: float) -> None:
+    x, y = _middle(target)
+    page.mouse.move(x, y)
+    page.mouse.down()
+    page.mouse.move(x + pixels, y, steps=5)
+    page.mouse.up()
+
+
+def _shown_seconds(page: Page) -> tuple[float, float]:
+    start, end = page.evaluate("[view.start, view.end]")
+    return start, end
+
+
+def _spans(match: Match) -> list[dict[str, float]]:
+    return json.loads((match.review / "spans.json").read_text())["spans"]
+
+
+def test_picking_a_clip_brings_it_into_view(clips: Page) -> None:
+    for index in (3, 1):
+        clips.locator("#clipList [data-index]").nth(index - 1).click()
+        bar, clip = clips.locator("#timeline").bounding_box(), clips.locator("#timeline .clip.selected").bounding_box()
+        assert clip["x"] > bar["x"]
+        assert clip["x"] + clip["width"] < bar["x"] + bar["width"]
+
+
+def test_letting_go_of_a_clip_end_saves_it(clips: Page, match: Match) -> None:
+    clips.locator("#clipList [data-index]").nth(2).click()
+    before = _spans(match)
+    with clips.expect_response("**/api/spans"):
+        _drag(clips, clips.locator("#clipHandleStart"), 20)
+    after = _spans(match)
+    assert after[2]["start"] > before[2]["start"]
+    assert after[2]["end"] == before[2]["end"]
+    assert after[:2] == before[:2]
+    with clips.expect_response("**/api/spans"):
+        clips.click("#undo")
+    assert _spans(match) == before
+
+
+def test_dragging_the_whole_match_bar_looks_along_without_moving_the_video(clips: Page) -> None:
+    time = clips.evaluate("video.currentTime")
+    start, end = _shown_seconds(clips)
+    _drag(clips, clips.locator("#wholeMatch"), 300)
+    moved_start, moved_end = _shown_seconds(clips)
+    assert moved_start > start
+    assert moved_end - moved_start == pytest.approx(end - start, abs=0.01)
+    assert clips.evaluate("video.currentTime") == time
+
+
+def test_clicking_the_whole_match_bar_goes_there(clips: Page) -> None:
+    clips.mouse.click(*_middle(clips.locator("#wholeMatch")))
+    clips.wait_for_function("Math.abs(video.currentTime - (trim.start + trim.end) / 2) < 0.5")
+    expect(clips.locator("#playhead")).to_be_visible()
+
+
+def test_whole_match_and_back_again(clips: Page) -> None:
+    clips.click("#zoomFit")
+    assert _shown_seconds(clips) == pytest.approx(tuple(clips.evaluate("[trim.start, trim.end]")))
+    clips.get_by_role("button", name="Back to the clip").click()
+    start, end = _shown_seconds(clips)
+    assert end - start == pytest.approx(60)
+
+
+def test_a_reload_keeps_the_part_being_looked_at(clips: Page) -> None:
+    clips.locator("#clipList [data-index]").nth(2).click()
+    shown = _shown_seconds(clips)
+    clips.wait_for_url(f"**view={shown[0]:.1f}-{shown[1]:.1f}*")
+    clips.reload()
+    clips.wait_for_function(f"Math.abs(view.start - {shown[0]}) < 0.1 && Math.abs(view.end - {shown[1]}) < 0.1")

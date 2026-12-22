@@ -76,6 +76,8 @@ the cutter is least sure of; **Looks right** (`L`) marks one reviewed and moves 
 the cutter missed, put the playhead at its start and press **Add a missed rally here** (`N`), then set the end
 with `O`. Clips you edit, add or mark reviewed keep their reviewed state in `spans.json`. Select any clip
 by clicking it on the timeline, or with Prev and Next.
+In **Check clips** the timeline shows about a minute, and the thin bar under it the whole match: click that
+bar to go somewhere, or drag it to look along. Drag the picked clip's white ends to fix it; letting go saves.
 Under **More clip tools**, the `+1 s` buttons widen it by a second and save straight away. **Fix start or end** (`A`) opens a zoomed view
 of the clip with 5 to 10 s either side, where its edges can be dragged or nudged by a second. Then
 rebuild the video from the edited clips with **Export…** in the editor, or from the command line:

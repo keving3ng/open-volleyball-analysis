@@ -99,6 +99,33 @@
   .rejected { position: absolute; top: 24px; bottom: 24px; background: #e5484d; opacity: 0.6; pointer-events: none; }
   .clip.selected { background: #ffd166; opacity: 1; top: 8px; bottom: 8px; }
   .handle.clipHandle { background: #ffd166; }
+  /* Checking clips: a close look at a minute or so, over a thin bar of the whole match that says where that is. */
+  .clipLook { display: none; }
+  body[data-step="clips"] .wholeMatch.clipLook { display: block; }
+  body[data-step="clips"] .zoomRow.clipLook { display: flex; }
+  body[data-step="clips"] #fullView, body[data-step="clips"] .trimInfo { display: none; }
+  body[data-step="clips"] .timeline { height: 76px; margin: 6px 0 0; border-radius: 4px 4px 0 0; }
+  body[data-step="clips"] .timeline :is(.clip, .rejected) { top: 8px; bottom: 24px; }
+  body[data-step="clips"] .timeline .clip.selected { top: 4px; bottom: 20px; }
+  body[data-step="clips"] .handle.clipHandle { top: 0; bottom: 16px; width: 10px; margin-left: -5px; background: #fff; border: 1px solid #15171a; z-index: 1; }  /* above the clips, which are drawn after them */
+  .clip, .rejected { overflow: hidden; white-space: nowrap; box-sizing: border-box; }
+  .clipName { padding: 4px 9px; color: #10231a; font-size: 12px; line-height: 1.35; font-variant-numeric: tabular-nums; }
+  .clipName b { display: block; font-size: 14px; }
+  .rejected .clipName { color: #fff; }
+  .tick { position: absolute; bottom: 0; height: 16px; padding-left: 4px; border-left: 1px solid #6d737b; color: #b4b9bf;
+    font-size: 11px; line-height: 16px; pointer-events: none; font-variant-numeric: tabular-nums; }
+  .zoomRow { justify-content: flex-end; gap: 6px; margin: 10px 0 0; color: #9aa0a6; font-size: 13px; }
+  .zoomRow span { margin-right: auto; }
+  .zoomRow button { padding: 3px 9px; }
+  .wholeMatch { position: relative; height: 26px; margin: 6px 0 8px; background: #2c3f36; border-radius: 4px; cursor: grab;
+    user-select: none; touch-action: none; overflow: hidden; }
+  .wholeMatch:active { cursor: grabbing; }
+  .wholeMatch i { position: absolute; top: 7px; bottom: 7px; min-width: 2px; background: #56c98e; opacity: 0.75; border-radius: 1px; }
+  .wholeMatch i.check { background: #ffb547; }
+  .wholeMatch i.selected { background: #ffd166; opacity: 1; top: 4px; bottom: 4px; }
+  .wholeMatch i.playheadMark { top: 0; bottom: 0; width: 2px; background: #ffcc00; opacity: 1; }
+  .wholeMatch .lookingAt { position: absolute; top: 0; bottom: 0; min-width: 8px; box-sizing: border-box; border: 2px solid #e8e8e8;
+    border-radius: 4px; background: rgba(255,255,255,0.12); }
   .card { background: #1d2024; border: 1px solid #3a3d42; border-radius: 8px; padding: 10px 14px; margin: 8px 0; }
   .card h3 { margin: 0 0 6px; font-size: 15px; font-weight: 600; }
   kbd { display: inline-block; margin-left: 6px; padding: 0 5px; min-width: 10px; border: 1px solid #666; border-bottom-width: 2px; border-radius: 3px; background: #1a1c1f; color: #c8c8c8; font: 11px/16px ui-monospace, monospace; text-align: center; }
@@ -367,6 +394,12 @@
   <svg id="courtLayer" class="courtLayer" viewBox="0 0 1920 1080" hidden></svg>
   <svg id="playersLayer" class="playersLayer" viewBox="0 0 1920 1080" hidden></svg>
 </div>
+<div class="row zoomRow clipLook">
+  <span>Drag the white ends of the yellow clip to fix it. Scroll to look along, pinch to zoom.</span>
+  <button id="zoomOut" title="Show more of the match (or pinch on the timeline)">Zoom out</button>
+  <button id="zoomIn" title="Look closer (or pinch on the timeline)">Zoom in</button>
+  <button id="zoomFit" title="The whole match at once; press again to go back to the clip">Whole match</button>
+</div>
 <div class="timeline" id="timeline">
   <div class="dimmed" id="dimLeft"></div>
   <div class="kept" id="kept"></div>
@@ -379,6 +412,7 @@
   <div class="hoverLine" id="hoverLine"></div>
   <div class="hoverTip" id="hoverTip"></div>
 </div>
+<div class="wholeMatch clipLook" id="wholeMatch" title="The whole match. Click to go there, or drag to look along"></div>
 <div class="trimInfo"><span id="infoLeft"></span><span id="infoRight"></span></div>
 <div class="transport">
 <div class="row" id="mainPanel">
@@ -672,8 +706,183 @@
   function setView(start, end) {
     view = { start: Math.max(0, start), end: Math.min(duration, end) };
     render();
-    writeAddress();
+    writeAddressSoon();
   }
+
+  // ---- Checking clips: the timeline shows a minute or so, and the thin bar under it the whole match.
+  const USUAL_LOOK_SECONDS = 60;
+  const CLOSEST_LOOK_SECONDS = 5;
+  const ZOOM_STEP = 1.4;
+  const PINCH_SPEED = 0.01;
+  const FOLLOW_AT = 0.15;  // the playhead leaving the view comes back this far from its left
+  const ROOM_AROUND_CLIP = 1.25;  // a clip longer than the view widens it to this many times its length
+  const CLIP_MARGIN = 0.04;  // of the view, kept free on each side of the clip, so its ends can be grabbed
+  const TICK_SECONDS = [1, 2, 5, 10, 15, 30, 60, 120, 300, 600];
+  const TICK_MIN_PIXELS = 64;
+  const NAME_MIN_PIXELS = 26;
+  const LENGTH_MIN_PIXELS = 52;
+  const HANDLES_MIN_PIXELS = 30;
+  const wholeMatch = document.getElementById("wholeMatch");
+  let lookSeconds = USUAL_LOOK_SECONDS;
+  let playheadWasInView = false;
+
+  function looksClose() {
+    return document.body.dataset.step === "clips" && !inTrimMode;
+  }
+
+  function lookAt(start, seconds) {
+    // Never past the trimmed match: near its ends the view stops instead of shrinking.
+    const width = Math.min(seconds, trim.end - trim.start);
+    const from = Math.min(trim.end - width, Math.max(trim.start, start));
+    setView(from, from + width);
+  }
+
+  function lookAround(seconds) {
+    lookAt(seconds - (view.end - view.start) / 2, view.end - view.start);
+  }
+
+  function showSelectedClip() {
+    // Move only when the clip isn't already whole in view, so going from clip to clip doesn't jump about.
+    if (!looksClose() || adjusting) { render(); return; }
+    const span = autoSpans[selected];
+    if (!span) { lookAt(trim.start, lookSeconds); return; }
+    const width = Math.min(trim.end - trim.start, Math.max(lookSeconds, (span.end - span.start) * ROOM_AROUND_CLIP));
+    const margin = width * CLIP_MARGIN;
+    const isWhole = span.start - margin >= view.start && span.end + margin <= view.end;
+    if (isWhole && Math.abs(view.end - view.start - width) < 0.01) { render(); return; }
+    lookAt((span.start + span.end - width) / 2, width);
+  }
+
+  function showUsualView() {
+    if (looksClose()) showSelectedClip(); else setView(trim.start, trim.end);
+  }
+
+  function isInView(seconds) {
+    return seconds >= view.start && seconds <= view.end;
+  }
+
+  function zoomLook(wantedSeconds, anchor = null) {
+    // What is under the pointer stays there; with the buttons, the playhead, or the middle when it's out of view.
+    const now = video.currentTime;
+    const at = anchor ?? (isInView(now) ? now : (view.start + view.end) / 2);
+    const share = (at - view.start) / (view.end - view.start);
+    const width = Math.min(trim.end - trim.start, Math.max(CLOSEST_LOOK_SECONDS, wantedSeconds));
+    lookSeconds = width;
+    lookAt(at - share * width, width);
+  }
+
+  function showsWholeMatch() {
+    return view.end - view.start >= trim.end - trim.start - 0.01;
+  }
+
+  function toggleWholeMatch() {
+    lookSeconds = showsWholeMatch() ? USUAL_LOOK_SECONDS : trim.end - trim.start;
+    showSelectedClip();
+  }
+
+  function followPlayhead() {
+    // Go along when the playhead plays out of view, but not when the person scrolled away from it.
+    const now = video.currentTime;
+    if (looksClose() && !adjusting && !isInView(now) && (video.paused || playheadWasInView)) {
+      const width = view.end - view.start;
+      lookAt(now - width * FOLLOW_AT, width);
+    }
+    playheadWasInView = isInView(now);
+    placePlayhead();
+  }
+
+  function placePlayhead() {
+    playhead.style.left = clampPct(pct(video.currentTime)) + "%";
+    playhead.style.visibility = isInView(video.currentTime) ? "visible" : "hidden";
+    const mark = wholeMatch.querySelector(".playheadMark");
+    if (mark) mark.style.left = `${matchShare(video.currentTime) * 100}%`;
+  }
+
+  function matchShare(seconds) {
+    return Math.min(1, Math.max(0, (seconds - trim.start) / (trim.end - trim.start)));
+  }
+
+  function renderWholeMatch() {
+    const place = (element, start, end) => {
+      element.style.left = `${matchShare(start) * 100}%`;
+      element.style.width = `${(matchShare(end) - matchShare(start)) * 100}%`;
+      return element;
+    };
+    const marks = autoSpans.map((span, index) => {
+      const mark = document.createElement("i");
+      mark.classList.toggle("selected", index === selected);
+      mark.classList.toggle("check", needsCheck(span));
+      return place(mark, span.start, span.end);
+    });
+    const now = Object.assign(document.createElement("i"), { className: "playheadMark" });
+    const lookingAt = Object.assign(document.createElement("div"), { className: "lookingAt" });
+    wholeMatch.replaceChildren(...marks, now, place(lookingAt, view.start, view.end));
+    document.getElementById("zoomFit").textContent = showsWholeMatch() ? "Back to the clip" : "Whole match";
+  }
+
+  function renderTicks() {
+    timeline.querySelectorAll(".tick").forEach((element) => element.remove());
+    if (!looksClose()) return;
+    const pixelsPerSecond = timeline.clientWidth / (view.end - view.start);
+    const every = TICK_SECONDS.find((seconds) => seconds * pixelsPerSecond >= TICK_MIN_PIXELS) ?? TICK_SECONDS.at(-1);
+    for (let at = Math.ceil(view.start / every) * every; at <= view.end; at += every) {
+      const tick = Object.assign(document.createElement("div"), { className: "tick", textContent: lengthText(at) });
+      tick.style.left = `${pct(at)}%`;
+      timeline.insertBefore(tick, playhead);
+    }
+  }
+
+  function nameBand(band, name, length) {
+    // As much as there is room for: nothing, the name, or the name and how long it is.
+    const pixels = parseFloat(band.style.width) / 100 * timeline.clientWidth;
+    if (!looksClose() || pixels < NAME_MIN_PIXELS) return;
+    const label = Object.assign(document.createElement("div"), { className: "clipName" });
+    label.append(Object.assign(document.createElement("b"), { textContent: name }));
+    if (pixels >= LENGTH_MIN_PIXELS) label.append(`${length.toFixed(1)} s`);
+    band.append(label);
+  }
+
+  timeline.addEventListener("wheel", (event) => {
+    if (!looksClose()) return;
+    event.preventDefault();
+    const width = view.end - view.start;
+    if (event.ctrlKey || event.metaKey) {  // a trackpad pinch arrives as ctrl and the wheel
+      zoomLook(width * Math.exp(event.deltaY * PINCH_SPEED), secondsFromClientX(event.clientX));
+      return;
+    }
+    const pixels = Math.abs(event.deltaX) > Math.abs(event.deltaY) ? event.deltaX : event.deltaY;
+    lookAt(view.start + (pixels / timeline.clientWidth) * width, width);
+    playheadWasInView = isInView(video.currentTime);
+  }, { passive: false });
+
+  wholeMatch.addEventListener("pointerdown", (event) => {
+    // Dragging looks along the match; a plain click also takes the video there.
+    const rect = wholeMatch.getBoundingClientRect();
+    const secondsAt = (clientX) => trim.start + Math.min(1, Math.max(0, (clientX - rect.left) / rect.width)) * (trim.end - trim.start);
+    const from = event.clientX;
+    let hasDragged = false;
+    const look = (clientX) => {
+      lookAround(secondsAt(clientX));
+      playheadWasInView = isInView(video.currentTime);
+    };
+    wholeMatch.setPointerCapture(event.pointerId);
+    look(from);
+    wholeMatch.onpointermove = (moveEvent) => {
+      hasDragged = hasDragged || Math.abs(moveEvent.clientX - from) > CLICK_SLOP_PIXELS;
+      if (hasDragged) look(moveEvent.clientX);
+    };
+    wholeMatch.onpointerup = () => {
+      wholeMatch.onpointermove = null;
+      wholeMatch.onpointerup = null;
+      if (!hasDragged) requestSeek(secondsAt(from));
+    };
+  });
+  const CLICK_SLOP_PIXELS = 3;
+
+  document.getElementById("zoomIn").addEventListener("click", () => zoomLook((view.end - view.start) / ZOOM_STEP));
+  document.getElementById("zoomOut").addEventListener("click", () => zoomLook((view.end - view.start) * ZOOM_STEP));
+  document.getElementById("zoomFit").addEventListener("click", toggleWholeMatch);
+  new ResizeObserver(() => { if (looksClose() && duration > 0) render(); }).observe(timeline);
 
   function showStartZoom() { setView(0, duration * ZOOM_FRACTION); }
   function showEndZoom() { setView(duration * (1 - ZOOM_FRACTION), duration); }
@@ -705,6 +914,7 @@
       const mark = document.createElement("div");
       mark.className = "rejected";
       placeBand(mark, span.start, span.end);
+      nameBand(mark, "Not a clip", span.end - span.start);
       timeline.insertBefore(mark, playhead);
     });
     document.getElementById("dimLeft").style.display = "none";
@@ -727,10 +937,16 @@
       band.addEventListener("click", (event) => {
         event.stopPropagation();
         if (adjusting) return;
-        selectClip(index, true);
+        // A first click picks the clip; once it's picked, a click goes to that moment in it.
+        if (index === selected && looksClose()) requestSeek(secondsFromClientX(event.clientX));
+        else selectClip(index, true);
       });
+      nameBand(band, String(index + 1), span.end - span.start);
       timeline.insertBefore(band, playhead);
     });
+    renderTicks();
+    renderWholeMatch();
+    placePlayhead();
     renderClipHandles();
     renderClipText();
     document.getElementById("trimText").textContent = `${trim.start.toFixed(1)}s to ${trim.end.toFixed(1)}s`;
@@ -787,7 +1003,7 @@
     writeAddress();
     document.getElementById("trimPanel").style.display = trimMode ? "flex" : "none";
     document.getElementById("clipBar").style.display = trimMode ? "none" : "block";
-    if (!trimMode) setView(trim.start, trim.end);
+    if (!trimMode) showUsualView();
   }
 
   function stepBy(seconds) {
@@ -945,7 +1161,7 @@
     if (!video.paused && !adjusting && playRange === null) followPlayback();
     applyFastForward();
     document.getElementById("now").textContent = video.currentTime.toFixed(1);
-    if (duration > 0) playhead.style.left = clampPct(pct(video.currentTime)) + "%";
+    if (duration > 0) followPlayhead();
   });
 
   function clock(seconds) {
@@ -1036,7 +1252,7 @@
     autoSpans.push({ start: start, end: end });
     autoSpans.sort((first, second) => first.start - second.start);
     selected = autoSpans.findIndex((span) => span.start === start);
-    render();
+    showSelectedClip();
     saveAll(`New clip ${selected + 1} at ${clock(start)}. Set its end with O. Saved.`);
   }
 
@@ -1060,7 +1276,7 @@
     if (autoSpans.length === 0) return;
     selected = Math.min(autoSpans.length - 1, Math.max(0, index));
     if (seek) requestSeek(autoSpans[selected].start);
-    render();
+    showSelectedClip();
   }
 
   // While playing normally, keep the selection on the clip under the playhead.
@@ -1151,11 +1367,18 @@
     document.getElementById("adjustText").textContent = summary;
   }
 
+  function hasRoomForHandles() {
+    // Zoomed far out, the two handles would cover the clip and each other.
+    const span = autoSpans[selected];
+    return (span.end - span.start) / (view.end - view.start) * timeline.clientWidth >= HANDLES_MIN_PIXELS;
+  }
+
   function renderClipHandles() {
     for (const which of ["start", "end"]) {
-      const show = adjusting && selected >= 0;
+      const edge = autoSpans[selected]?.[which];
+      const show = edge !== undefined && isInView(edge) && (adjusting || (looksClose() && hasRoomForHandles()));
       clipHandles[which].style.display = show ? "block" : "none";
-      if (show) clipHandles[which].style.left = clampPct(pct(autoSpans[selected][which])) + "%";
+      if (show) clipHandles[which].style.left = pct(edge) + "%";
     }
   }
 
@@ -1288,7 +1511,7 @@
     rejectedSpans.push(span);
     selected = Math.min(selected, autoSpans.length - 1);
     if (selected >= 0) requestSeek(autoSpans[selected].start);
-    render();
+    showSelectedClip();
     saveAll(`Clip ${number} marked not a clip. Undo brings it back.`);
   }
 
@@ -1304,7 +1527,7 @@
     rejectedSpans = previous.rejected;
     selected = Math.min(previous.selected, autoSpans.length - 1);
     if (selected >= 0) requestSeek(autoSpans[selected].start);
-    render();
+    showSelectedClip();
     saveAll(`Undone: ${previous.label}.`, false);
   }
 
@@ -1337,7 +1560,7 @@
     video.pause();
     document.getElementById("adjustPanel").style.display = "none";
     document.getElementById("clipBar").style.display = "block";
-    setView(trim.start, trim.end);
+    showUsualView();
   }
 
   function closeAdjust(save) {
@@ -1349,7 +1572,7 @@
     video.pause();
     document.getElementById("adjustPanel").style.display = "none";
     document.getElementById("clipBar").style.display = "block";
-    setView(trim.start, trim.end);
+    showUsualView();
     if (save) saveAll(`Clip ${selected + 1} adjusted. Saved.`);
     else showSnackbar("Changes cancelled.");
   }
@@ -1366,13 +1589,21 @@
     handle.addEventListener("pointerdown", (event) => {
       event.stopPropagation();
       handle.setPointerCapture(event.pointerId);
+      video.pause();  // playing on would move the selection to another clip mid-drag
+      const before = autoSpans[selected][which];
       handle.onpointermove = (moveEvent) => {
         const target = secondsFromClientX(moveEvent.clientX);
         moveEdge(which, target - autoSpans[selected][which]);
         requestSeek(autoSpans[selected][which]);
         render();
       };
-      handle.onpointerup = () => { handle.onpointermove = null; };
+      handle.onpointerup = () => {
+        handle.onpointermove = null;
+        handle.onpointerup = null;
+        const now = autoSpans[selected][which];
+        // With the adjust panel open, its Save and Cancel decide; otherwise letting go saves.
+        if (!adjusting && now !== before) saveAll(`Clip ${selected + 1}: ${which} set to ${clock(now)}. Saved.`);
+      };
     });
   }
   dragClipHandle("start");
@@ -1483,6 +1714,8 @@
     { id: "shrinkStart", keys: ["W"], badge: "W", label: "Start 1 s later" },
     { id: "extendEnd", keys: ["E"], badge: "E", label: "End 1 s later" },
     { id: "shrinkEnd", keys: ["R"], badge: "R", label: "End 1 s earlier" },
+    { id: "zoomOut", keys: ["-"], badge: "-", label: "Timeline: show more of the match" },
+    { id: "zoomIn", keys: ["=", "+"], badge: "=", label: "Timeline: look closer" },
     { id: "openAdjust", keys: ["A"], badge: "A", label: "Open the zoomed adjust panel" },
     { id: "splitClip", keys: ["S"], badge: "S", label: "Split the clip at the playhead" },
     { id: "startHere", keys: ["I"], badge: "I", label: "Start the clip here" },
@@ -4006,6 +4239,7 @@
   // The address keeps where you are (mode, time, selected person), so a reload after an update lands back there.
   // Every view that matters belongs in the address: add a parameter here rather than keeping it only in memory.
   const ADDRESS_WRITE_SECONDS = 1;
+  const ADDRESS_SETTLE_MS = 250;
   const VIEW_SAME_SECONDS = 0.5;
   // Dialogs and sheets the address can reopen, by the name it uses for them.
   const DIALOGS = { export: "exportDialog", guesses: "guessDialog", keys: "keysOverlay", unknown: "unknownDialog" };
@@ -4032,8 +4266,17 @@
   let restoringAddress = true;  // until the address has been read, nothing may overwrite it
   let lastAddressWrite = 0;
 
+  let addressTimer = null;
+
+  function writeAddressSoon() {
+    // Scrolling and dragging change the view many times a second; browsers refuse that many address changes.
+    clearTimeout(addressTimer);
+    addressTimer = setTimeout(writeAddress, ADDRESS_SETTLE_MS);
+  }
+
   function writeAddress() {
     if (restoringAddress) return;
+    clearTimeout(addressTimer);
     const params = new URLSearchParams(window.location.search);
     const set = (name, value) => { if (value === null || value === "") params.delete(name); else params.set(name, value); };
     set("t", video.currentTime ? video.currentTime.toFixed(2) : null);
@@ -4043,8 +4286,8 @@
     set("mode", mode);
     set("person", playersShown && selectedTrackId !== null ? String(selectedTrackId) : null);
     set("panel", inTrimMode ? `trim-${activeTrim}` : null);
-    const wholeMatch = Math.abs(view.start - trim.start) < VIEW_SAME_SECONDS && Math.abs(view.end - trim.end) < VIEW_SAME_SECONDS;
-    set("view", inTrimMode || wholeMatch || view.end <= view.start ? null : `${view.start.toFixed(1)}-${view.end.toFixed(1)}`);
+    const isUsualView = !looksClose() && Math.abs(view.start - trim.start) < VIEW_SAME_SECONDS && Math.abs(view.end - trim.end) < VIEW_SAME_SECONDS;
+    set("view", inTrimMode || isUsualView || view.end <= view.start ? null : `${view.start.toFixed(1)}-${view.end.toFixed(1)}`);
     set("dialog", openDialogName());
     set("review", document.getElementById("guessDialog").open ? reviewPlayerId : null);
     history.replaceState(null, "", `${window.location.pathname}?${params}`);
@@ -4055,7 +4298,7 @@
   const STEP_TOOLS = {
     court: ["Court", "Fit the court in the big view. Save and go on from the bar at the top."],
     trim: ["Trim", "Play to where the match starts, press Start then Set; the same for End. Then Save."],
-    clips: ["Clip", "Go through the clips marked check: Looks right, Not a clip, or fix the start and end."],
+    clips: ["Clip", "Go through the clips marked check: Looks right, Not a clip, or drag its ends on the timeline."],
     find: ["Find players", "Start it from the bar at the top. It runs in the background; you can leave this page."],
     guesses: ["Check guesses", "Take out the pictures that aren't them, then press Enter to name the rest. Edit player list, under More tools, renames or joins people."],
     stats: ["Export", "Export the saved clips from More tools below."],
@@ -4091,7 +4334,10 @@
       if (step === "guesses") await openGuessPage(params.get("review"));
       if (step === "court") await toggleCourt();
       const [viewStart, viewEnd] = (params.get("view") || "").split("-").map(Number);
-      if (!inTrimMode && viewEnd > viewStart) setView(viewStart, viewEnd);
+      if (!inTrimMode && viewEnd > viewStart) {
+        if (looksClose()) lookSeconds = viewEnd - viewStart;
+        setView(viewStart, viewEnd);
+      }
       if (params.get("dialog")) reopenDialog(params.get("dialog"));
     } finally {
       restoringAddress = false;

@@ -25,7 +25,7 @@ Early, but usable for reviewing recreational indoor matches filmed from one fixe
 - **Six other gyms** (8 minutes each, different cameras, nets, balls and lighting), spot-checked by hand
   in 14 places: 40 of 41 s of marked play kept, with no check missing most of its play.
 - Clips with little fast ball are marked **check** in the editor. On the labelled recording that mark
-  covers all 4 false clips while marking 8 of 49 clips; elsewhere it marks about 1 in 4, including real
+  covers all 4 false clips while marking 13 of 49 clips; elsewhere it marks about 1 in 3, including real
   failed serves, so it never removes a clip.
 - Known gaps: the "ball is high" line is a fixed pixel height, so cameras mounted much higher or lower
   than the tested ones may need `--max-y`; a rally the tracker barely sees can be missed; two rallies a

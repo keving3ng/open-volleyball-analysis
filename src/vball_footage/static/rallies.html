@@ -2,25 +2,37 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Touches</title>
+<title>Label rallies</title>
 <style>
   body { margin: 0; background: #15171a; color: #e8e8e8; font: 14px system-ui, sans-serif; }
   header { display: flex; gap: 16px; align-items: baseline; padding: 10px 16px; }
   header h1 { font-size: 16px; margin: 0; }
   header a { color: #8ab4f8; }
-  main { display: flex; gap: 16px; padding: 0 16px 10px; }
-  /* The video gives up size so the timeline and rally strip below it stay on screen. */
-  :root { --below: 170px; }
-  video { width: min(70vw, 1280px, calc((100vh - var(--guideHeight, 90px) - var(--below)) * 16 / 9)); aspect-ratio: 16 / 9; background: #000; border-radius: 6px; display: block; }
-  .player { position: relative; align-self: flex-start; }
+  /* The same places as the editor: this step's tools left, the video in the middle, the list right; one screen. */
+  body { height: 100vh; display: flex; flex-direction: column; overflow: hidden; }
+  main { flex: 1; min-height: 0; display: grid; grid-template-columns: 300px minmax(0, 1fr) 200px; gap: 16px; padding: 0 16px 12px; }
+  @media (max-width: 1200px) { main { grid-template-columns: 250px minmax(0, 1fr) 160px; } }
+  .centre { min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 10px; }
+  .player { position: relative; flex: 0 1 auto; min-height: 160px; aspect-ratio: 16 / 9; }
+  video { position: absolute; inset: 0; width: 100%; height: 100%; background: #000; border-radius: 6px; }
   .ballMark { position: absolute; width: 46px; height: 46px; margin: -23px 0 0 -23px; border: 3px solid #ffdc3c;
     border-radius: 50%; box-shadow: 0 0 0 2px rgba(0,0,0,0.6); pointer-events: none; box-sizing: border-box; }
   .ballMark.edge { border-style: dashed; }
   .ballMark span { position: absolute; top: 50px; left: 50%; transform: translateX(-50%); white-space: nowrap;
     background: rgba(0,0,0,0.7); color: #ffdc3c; font-size: 12px; padding: 1px 6px; border-radius: 4px; }
   .ballMark span:empty { display: none; }
-  .side { display: flex; flex-direction: column; gap: 12px; min-width: 280px; max-width: 340px; box-sizing: border-box;
-    max-height: calc(100vh - var(--guideHeight, 90px) - var(--below)); overflow-y: auto; }
+  .side { display: flex; flex-direction: column; gap: 14px; min-height: 0; overflow-y: auto; }
+  .waiting { opacity: 0.4; pointer-events: none; }
+  .side details summary { cursor: pointer; color: #aaa; }
+  .rallyList { list-style: none; margin: 0; padding: 0; min-height: 0; overflow-y: auto; border: 1px solid #3a3d42; border-radius: 6px; }
+  .rallyList li { display: flex; justify-content: space-between; gap: 8px; padding: 5px 10px; font-size: 13px; cursor: pointer;
+    border-bottom: 1px solid #23262a; font-variant-numeric: tabular-nums; }
+  .rallyList li[hidden] { display: none; }
+  .rallyList li:hover { background: #23262a; }
+  .rallyList li.current { background: #3d3522; color: #ffd166; }
+  .rallyList li.fold { color: #9aa0a6; background: #1d2024; }
+  .rallyList .result { color: #9aa0a6; }
+  .right { display: flex; flex-direction: column; min-height: 0; }
   h2 { font-size: 14px; margin: 0 0 6px; color: #aaa; font-weight: 500; }
   .choices { display: flex; flex-wrap: wrap; gap: 6px; }
   button, select { background: #2a2d32; color: #e8e8e8; border: 1px solid #44484f; border-radius: 6px;
@@ -30,7 +42,8 @@
   button.nearby { border-color: #8a7a2a; }
   button.picked { background: #4caf50; border-color: #4caf50; color: #000; }
   .note { color: #aaa; margin: 0; }
-  .bar { position: relative; height: 34px; margin: 0 16px; background: #22252a; border-radius: 6px; cursor: pointer; }
+  #howStep, #guessNote:not(:empty) { margin-top: 10px; }
+  .bar { position: relative; flex: none; height: 34px; background: #22252a; border-radius: 6px; cursor: pointer; }
   .marker { position: absolute; top: 7px; min-width: 20px; height: 20px; padding: 0 3px; transform: translateX(-50%); border-radius: 10px;
     border: 2px solid #ffdc3c; box-sizing: border-box; font-size: 9px; display: flex; align-items: center;
     justify-content: center; color: #000; }
@@ -39,54 +52,73 @@
   .marker.serve.labelled { background: #c792ea; }
   .marker.focus { outline: 3px solid #8ab4f8; outline-offset: 1px; }
   .playhead { position: absolute; top: 0; bottom: 0; width: 2px; background: #fff; pointer-events: none; }
-  .strip { display: flex; flex-wrap: wrap; gap: 3px; padding: 10px 16px 16px; }
-  .chip { width: 22px; height: 22px; border-radius: 4px; background: #2a2d32; font-size: 10px; display: flex;
-    align-items: center; justify-content: center; cursor: pointer; }
-  .chip.done { background: #2e5d31; }
-  .chip.current { outline: 2px solid #ffdc3c; }
   kbd { background: #2a2d32; border: 1px solid #44484f; border-radius: 3px; padding: 0 4px; font-size: 12px; }
 </style>
 </head>
 <body>
 <header>
-  <h1>Touches</h1>
+  <h1>Label rallies</h1>
   <span id="progress" class="note"></span>
-  <a href="/" id="back">Back to the editor</a>
+  <a href="/">All videos</a>
 </header>
 <main>
-  <div class="player">
-    <video id="video" src="/proxy" muted preload="auto"></video>
-    <div class="ballMark" id="ballMark" hidden><span id="offScreen"></span></div>
-  </div>
   <div class="side">
-    <div>
+    <div id="touchStep">
       <h2 id="touchTitle">Who touched it?</h2>
+      <div id="toucher">
       <div class="choices" id="choices"></div>
       <div class="choices" style="margin-top: 6px">
-        <button id="otherTeam" title="Key: the letter O">Other team <kbd>o</kbd></button>
+        <button id="otherTeam" title="Key: the letter O">Other team <kbd>O</kbd></button>
         <button id="unknown">Can't tell who <kbd>0</kbd></button>
         <button id="noTouch">No touch here <kbd>X</kbd></button>
       </div>
+      </div>
+      <div class="choices" style="margin-top: 6px">
+        <button id="addTouch" title="Add one that was missed, at the playhead">Add a touch <kbd>T</kbd></button>
+        <button id="touchesDone" title="Go on to who won; touches still unnamed are left out">Touches done <kbd>Enter</kbd></button>
+      </div>
     </div>
-    <div class="choices">
-      <button id="earlier">Earlier <kbd>,</kbd></button>
-      <button id="later">Later <kbd>.</kbd></button>
-      <button id="addTouch">Add a touch at the playhead <kbd>T</kbd></button>
+    <div id="resultStep" class="waiting">
+      <h2>Who won the point?</h2>
+      <div class="choices">
+        <button id="near">Near side <kbd>N</kbd></button>
+        <button id="far">Far side <kbd>F</kbd></button>
+        <button id="replayed" title="Stopped and replayed, e.g. a ball rolled on court">No point, replayed <kbd>R</kbd></button>
+      </div>
+      <p class="note" id="guessNote"></p>
+      <div id="howStep" class="waiting">
+        <h2>How?</h2>
+        <div class="choices" id="howChoices"></div>
+      </div>
     </div>
-    <div class="choices">
-      <button id="rallyDone">Rally done <kbd>Enter</kbd></button>
+    <details>
+      <summary>Help and more keys</summary>
+      <p class="note">
+        Each touch plays slowly on a loop, slowest right around the touch, with the ball circled. Yellow rings are
+        touches found from the ball's path, the purple square is the serve, and green ones are named. The player
+        nearest the ball has a yellow border. Once every touch is named, the rally plays on a loop: pick who won and
+        how, and the next rally starts.
+        <kbd>Space</kbd> pauses and plays on from the playhead, <kbd>W</kbd> plays the whole rally,
+        <kbd>←</kbd> <kbd>→</kbd> move between touches, <kbd>[</kbd> <kbd>]</kbd> between rallies.
+      </p>
+      <div class="choices">
+        <button id="earlier">Touch earlier <kbd>,</kbd></button>
+        <button id="later">Touch later <kbd>.</kbd></button>
+      </div>
+    </details>
+  </div>
+  <div class="centre">
+    <div class="player">
+      <video id="video" src="/proxy" muted preload="auto"></video>
+      <div class="ballMark" id="ballMark" hidden><span id="offScreen"></span></div>
     </div>
-    <p class="note">
-      Each touch plays slowly on a loop, slowest right around the touch, with the ball circled. The yellow rings are touches found from the ball's path, and the purple square is the serve; green
-      ones are named. The player nearest the ball has a yellow border. Name each, take out the wrong ones, and add
-      any that were missed, then Rally done.
-      <kbd>Space</kbd> pauses and plays on from the playhead, <kbd>W</kbd> plays the whole rally, <kbd>←</kbd> <kbd>→</kbd> move between touches,
-      <kbd>[</kbd> <kbd>]</kbd> between rallies.
-    </p>
+    <div class="bar" id="bar"><div class="playhead" id="playhead"></div></div>
+  </div>
+  <div class="right">
+    <h2 id="listTitle">Rallies</h2>
+    <ol class="rallyList" id="rallyList"></ol>
   </div>
 </main>
-<div class="bar" id="bar"><div class="playhead" id="playhead"></div></div>
-<div class="strip" id="strip"></div>
 <script>
   const BEFORE_SECONDS = 1.5;  // a touch plays from this long before it
   const AFTER_SECONDS = 1.0;  // to this long after, over and over
@@ -110,18 +142,145 @@
   let team = [];  // the named players' ids, in button order
   let shortNames = {};  // what each player's touch marker says
   const SHARED_INITIALS_LETTERS = 3;
+  const HOW_LABELS = { kill: "Kill", ace: "Ace", block: "Block", serve_error: "Serve error",
+                       attack_error: "Attack error", other_error: "Other error", unsure: "Not sure" };
+  let howList = [];
+  let noPoint = "";  // the winner and how of a point stopped and replayed, from the server
+  let replayed = "";
+  let choosingResult = false;  // the touches are settled: N, F, R and the numbers now say who won and how
+  let pickedWinner = null;
+  let finishing = false;  // a rally is being saved: a second key press must not finish the next one too
+  let doneOpen = false;
   const OTHER_TEAM = "other_team";  // stored as the toucher when someone on the other team touched it
 
   async function load() {
-    const state = await (await fetch("/api/touches")).json();
-    rallies = state.rallies;
+    const [state, results] = await Promise.all(["/api/touches", "/api/outcomes"].map(async (path) => (await fetch(path)).json()));
+    // Both lists are the saved clips in order.
+    rallies = state.rallies.map((rally, index) => ({ ...rally, winner: results.rallies[index].winner,
+                                                     how: results.rallies[index].how, guess: results.rallies[index].guess }));
+    howList = results.how;
+    noPoint = results.no_point;
+    replayed = results.replayed;
     players = state.players;
     // Always the same order, so each player keeps their number key from touch to touch.
     team = Object.keys(players).sort((first, second) => players[first].localeCompare(players[second]));
     players[OTHER_TEAM] = "Other team";
     shortNames = shortNamesOf(players);
-    const firstOpen = rallies.findIndex((rally) => !rally.checked);
+    drawHowButtons();
+    if (!rallies.length) { document.getElementById("touchTitle").textContent = "No rallies: check the clips first"; return; }
+    const firstOpen = rallies.findIndex((rally) => !isDone(rally));
     showRally(firstOpen >= 0 ? firstOpen : 0);
+  }
+
+  function isDone(rally) {
+    return rally.checked && Boolean(rally.winner);
+  }
+
+  function drawHowButtons() {
+    document.getElementById("howChoices").replaceChildren(...howList.map((how, index) => {
+      const button = document.createElement("button");
+      button.dataset.how = how;
+      button.innerHTML = `${HOW_LABELS[how] || how} <kbd>${index + 1}</kbd>`;
+      button.addEventListener("click", () => pickHow(how));
+      return button;
+    }));
+  }
+
+  function drawResult() {
+    const rally = rallies[current];
+    document.getElementById("resultStep").classList.toggle("waiting", !choosingResult);
+    document.getElementById("toucher").classList.toggle("waiting", choosingResult);
+    document.getElementById("touchesDone").hidden = choosingResult;
+    document.getElementById("howStep").classList.toggle("waiting", !pickedWinner || pickedWinner === noPoint);
+    for (const [id, winner] of [["near", "near"], ["far", "far"], ["replayed", noPoint]]) {
+      const button = document.getElementById(id);
+      button.classList.toggle("picked", pickedWinner === winner);
+      button.classList.toggle("guess", !pickedWinner && rally.guess === winner);
+    }
+    for (const button of document.querySelectorAll("#howChoices button")) {
+      button.classList.toggle("picked", pickedWinner === rally.winner && button.dataset.how === rally.how);
+    }
+    let note = "";
+    if (choosingResult && isSettled()) note = "Enter keeps this and goes on.";
+    else if (!pickedWinner && rally.guess) note = `Our guess: ${rally.guess} side, from who serves next. Enter takes it.`;
+    document.getElementById("guessNote").textContent = note;
+  }
+
+  function isSettled() {
+    // The result shown is the one already saved.
+    const rally = rallies[current];
+    return Boolean(rally.winner) && pickedWinner === rally.winner;
+  }
+
+  function chooseResult() {
+    // From the last touch on, the rally plays to its end and then whole, over and over, until it has a result.
+    const rally = rallies[current];
+    const item = items[focus];
+    const unnamed = items.filter((each) => each.player === undefined).length;
+    choosingResult = true;
+    showBallMark(false);
+    document.getElementById("touchTitle").textContent = unnamed
+      ? `${unnamed} unnamed ${unnamed === 1 ? "touch" : "touches"} will be left out. Click one on the timeline to name it.`
+      : "Touches named. Press T at any that was missed.";
+    drawResult();
+    touchAt = null;
+    loopFrom = rally.start;
+    stopAt = rally.end;
+    video.playbackRate = 1;
+    video.currentTime = item && !rally.checked ? item.t : rally.start;
+    video.play();
+  }
+
+  function pickWinner(side) {
+    if (!choosingResult) return;
+    pickedWinner = side;
+    drawResult();
+  }
+
+  async function pickHow(how) {
+    if (!choosingResult || !pickedWinner || finishing) return;
+    finishing = true;
+    const rally = rallies[current];
+    const before = { winner: rally.winner, how: rally.how, checked: rally.checked };
+    Object.assign(rally, { winner: pickedWinner, how });
+    // Anything still unnamed was not a touch: only the named ones are kept.
+    const saved = await saveResults() && await save(true);
+    finishing = false;
+    if (!saved) { Object.assign(rally, before); return; }
+    if (window.refreshGuide) window.refreshGuide();
+    await refreshGuesses();
+    const next = rallies.findIndex((other, index) => index > current && !isDone(other));
+    const earlier = rallies.findIndex((other) => !isDone(other));
+    showRally(next >= 0 ? next : earlier >= 0 ? earlier : current + 1);
+  }
+
+  async function saveResults() {
+    const labelled = rallies.filter((rally) => rally.winner && rally.how)
+      .map(({ start, end, winner, how }) => ({ start, end, winner, how }));
+    const response = await fetch("/api/outcomes", { method: "PUT", headers: { "Content-Type": "application/json" },
+                                                     body: JSON.stringify({ rallies: labelled }) }).catch(() => null);
+    if (response && response.ok) return true;
+    document.getElementById("guessNote").textContent = "Not saved: is the editor still running?";
+    return false;
+  }
+
+  async function refreshGuesses() {
+    // Each result tells which end of the court means which side, so the guesses improve as you go.
+    const response = await fetch("/api/outcomes").catch(() => null);
+    if (!response || !response.ok) return;
+    (await response.json()).rallies.forEach((fresh, index) => { rallies[index].guess = fresh.guess; });
+  }
+
+  function enter() {
+    if (!choosingResult) { chooseResult(); return; }
+    if (isSettled()) { pickHow(rallies[current].how); return; }
+    if (!pickedWinner && rallies[current].guess) pickWinner(rallies[current].guess);
+  }
+
+  function markReplayed() {
+    if (!choosingResult) return;
+    pickedWinner = noPoint;
+    pickHow(replayed);
   }
 
   function showRally(index) {
@@ -134,13 +293,17 @@
       }
     }
     items.sort((first, second) => first.t - second.t);
+    pickedWinner = rally.winner;
     const firstOpen = items.findIndex((item) => item.player === undefined);
     focusOn(firstOpen >= 0 ? firstOpen : 0);
+    if (rally.checked && firstOpen < 0) chooseResult();
     drawStrip();
   }
 
   function focusOn(index) {
     focus = Math.max(0, Math.min(items.length - 1, index));
+    choosingResult = false;  // back to naming this touch
+    drawResult();
     drawTouch();
     drawBar();
     playTouch();
@@ -150,7 +313,7 @@
     const item = items[focus];
     const title = document.getElementById("touchTitle");
     if (!item) {
-      title.textContent = "No touches found in this rally: add any with T, then Rally done";
+      title.textContent = "No touches found in this rally: add any with T, then press Enter";
       document.getElementById("choices").replaceChildren();
       return;
     }
@@ -188,17 +351,35 @@
     bar.replaceChildren(document.getElementById("playhead"), ...markers);
   }
 
+  function rallyRow(rally, index) {
+    const row = document.createElement("li");
+    row.classList.toggle("current", index === current);
+    const side = rally.winner === noPoint ? "replayed" : rally.winner ? `${rally.winner}, ${(HOW_LABELS[rally.how] || rally.how).toLowerCase()}` : "";
+    row.append(Object.assign(document.createElement("span"), { textContent: `Rally ${index + 1}` }),
+      Object.assign(document.createElement("span"), { className: "result", textContent: side }));
+    row.addEventListener("click", () => showRally(index));
+    return row;
+  }
+
   function drawStrip() {
-    const done = rallies.filter((rally) => rally.checked).length;
-    document.getElementById("progress").textContent = `Rally ${current + 1} of ${rallies.length} · ${done} done`;
-    const chips = rallies.map((rally, index) => {
-      const chip = document.createElement("div");
-      chip.className = "chip" + (rally.checked ? " done" : "") + (index === current ? " current" : "");
-      chip.textContent = index + 1;
-      chip.addEventListener("click", () => showRally(index));
-      return chip;
-    });
-    document.getElementById("strip").replaceChildren(...chips);
+    // Rallies left to do first; the done ones fold under one line, unless the one showing is among them.
+    const rows = rallies.map(rallyRow);
+    const left = rows.filter((_, index) => !isDone(rallies[index]));
+    const done = rows.filter((_, index) => isDone(rallies[index]));
+    document.getElementById("progress").textContent = `Rally ${current + 1} of ${rallies.length} · ${done.length} done`;
+    document.getElementById("listTitle").textContent = left.length ? `${left.length} rallies left` : `All ${done.length} rallies done`;
+    const list = document.getElementById("rallyList");
+    if (!left.length || !done.length) {
+      list.replaceChildren(...rows);
+    } else {
+      const open = doneOpen || isDone(rallies[current]);
+      const fold = Object.assign(document.createElement("li"), { className: "fold", textContent: `${open ? "▾" : "▸"} Done (${done.length})` });
+      fold.addEventListener("click", () => { doneOpen = !open; drawStrip(); });
+      for (const row of done) row.hidden = !open;
+      list.replaceChildren(...left, fold, ...done);
+    }
+    const shown = list.querySelector(".current");
+    if (shown) shown.scrollIntoView({ block: "nearest" });
   }
 
   const FRAME_W = 1920, FRAME_H = 1080;  // ball positions are in the full frame's pixels
@@ -226,13 +407,16 @@
     const mark = document.getElementById("ballMark");
     mark.hidden = !shown || !ballPlace;
     if (mark.hidden) return;
-    const scale = video.clientWidth / FRAME_W;  // the video keeps the frame's shape, so one scale fits both
+    // The picture sits centred in the video box, which can be wider than it.
+    const scale = Math.min(video.clientWidth / FRAME_W, video.clientHeight / FRAME_H);
+    const width = FRAME_W * scale, height = FRAME_H * scale;
+    const left = (video.clientWidth - width) / 2, top = (video.clientHeight - height) / 2;
     const radius = mark.offsetWidth / 2;
     const edge = edgeOf(ballPlace);
     mark.classList.toggle("edge", edge !== null);
     document.getElementById("offScreen").textContent = edge ? `${EDGE_ARROWS[edge]} off screen` : "";
-    mark.style.left = `${Math.min(Math.max(ballPlace[0] * scale, radius), video.clientWidth - radius)}px`;
-    mark.style.top = `${Math.min(Math.max(ballPlace[1] * scale, radius), video.clientHeight - radius)}px`;
+    mark.style.left = `${left + Math.min(Math.max(ballPlace[0] * scale, radius), width - radius)}px`;
+    mark.style.top = `${top + Math.min(Math.max(ballPlace[1] * scale, radius), height - radius)}px`;
   }
 
   function playPart(start, end, rate, touch = null) {
@@ -303,6 +487,11 @@
     playTouch();
   }
 
+  function playWhole() {
+    if (choosingResult) { video.currentTime = rallies[current].start; video.play(); return; }  // looping it already
+    playPart(rallies[current].start, rallies[current].end, 1);
+  }
+
   function playOnTo(from, index) {
     // Play on at normal speed from the touch just named, then loop the next unnamed one as usual.
     focus = index;
@@ -311,18 +500,6 @@
     playTouch();
     video.playbackRate = 1;
     video.currentTime = Math.min(from, loopFrom);
-  }
-
-  function playToRallyEnd() {
-    // Every touch is named: play on from this one to the end of the rally, so a missed touch can still be added (T).
-    const rally = rallies[current];
-    const item = items[focus];
-    stopPlaying();
-    document.getElementById("touchTitle").textContent = "All named: watch to the end, and press T at any touch that was missed";
-    stopAt = rally.end;
-    video.playbackRate = 1;
-    video.currentTime = item ? item.t : rally.start;
-    video.play();
   }
 
   function stopPlaying() {
@@ -348,7 +525,7 @@
     if (next >= 0) { focusOn(next); return; }
     drawTouch();
     drawBar();
-    playToRallyEnd();
+    chooseResult();
   }
 
   async function name(playerId) {
@@ -381,22 +558,17 @@
     const time = Math.round(video.currentTime * 1000) / 1000;
     const rally = rallies[current];
     if (time < rally.start || time > rally.end) return;  // the playhead is outside this rally
+    const there = items.findIndex((item) => Math.abs(item.t - time) < NUDGE_SECONDS);
+    if (there >= 0) { focusOn(there); return; }  // the playhead is on a touch already: that one is meant
     const response = await fetch(`/api/touches/choices?t=${time}`).catch(() => null);
     const choices = response && response.ok ? (await response.json()).choices : [];
     items.push({ t: time, player: undefined, choices });
     items.sort((first, second) => first.t - second.t);
     focus = items.findIndex((item) => item.t === time);
+    choosingResult = false;
+    drawResult();
     drawTouch();
     drawBar();
-  }
-
-  async function rallyDone() {
-    // Anything still unnamed was not a touch: only the named ones are kept.
-    items = items.filter((item) => item.player !== undefined);
-    rallies[current].checked = true;
-    await save(true);
-    const next = rallies.findIndex((rally, index) => index > current && !rally.checked);
-    showRally(next >= 0 ? next : current + 1);
   }
 
   async function save(rallyFinished) {
@@ -408,8 +580,10 @@
     const checked = rallies.filter((each) => each.checked).map(({ start, end }) => ({ start, end }));
     const response = await fetch("/api/touches", { method: "PUT", headers: { "Content-Type": "application/json" },
                                                     body: JSON.stringify({ touches, checked }) }).catch(() => null);
-    if (!response || !response.ok) document.getElementById("touchTitle").textContent = "Not saved: is the editor still running?";
+    const saved = Boolean(response && response.ok);
+    if (!saved) document.getElementById("touchTitle").textContent = "Not saved: is the editor still running?";
     drawStrip();
+    return saved;
   }
 
   document.getElementById("unknown").addEventListener("click", () => name(null));
@@ -417,26 +591,33 @@
   document.getElementById("earlier").addEventListener("click", () => nudge(-NUDGE_SECONDS));
   document.getElementById("later").addEventListener("click", () => nudge(NUDGE_SECONDS));
   document.getElementById("addTouch").addEventListener("click", addTouch);
-  document.getElementById("rallyDone").addEventListener("click", rallyDone);
+  document.getElementById("touchesDone").addEventListener("click", chooseResult);
+  document.getElementById("near").addEventListener("click", () => pickWinner("near"));
+  document.getElementById("far").addEventListener("click", () => pickWinner("far"));
+  document.getElementById("replayed").addEventListener("click", markReplayed);
   document.getElementById("otherTeam").addEventListener("click", () => name(OTHER_TEAM));
-  document.getElementById("back").addEventListener("click", (event) => {
-    if (history.length > 1) { event.preventDefault(); history.back(); }
-  });
 
   document.addEventListener("keydown", (event) => {
     if (event.metaKey || event.ctrlKey || event.altKey) return;
     const key = event.key.toLowerCase();
     const item = items[focus];
-    if (/^[1-9]$/.test(key) && item && team[Number(key) - 1]) name(team[Number(key) - 1]);
+    if (!rallies.length) return;
+    if (event.target.closest("button, summary") && [" ", "enter"].includes(key)) event.target.blur();
+    if (choosingResult && /^[1-9]$/.test(key)) { if (howList[Number(key) - 1]) pickHow(howList[Number(key) - 1]); }
+    else if (choosingResult && ["o", "0", "x", "backspace", "delete", ",", "."].includes(key)) return;  // these change a touch: pick one first
+    else if (key === "n") pickWinner("near");
+    else if (key === "f") pickWinner("far");
+    else if (key === "r") markReplayed();
+    else if (/^[1-9]$/.test(key) && item && team[Number(key) - 1]) name(team[Number(key) - 1]);
     else if (key === "o" && item) name(OTHER_TEAM);
     else if (key === "0") name(null);
     else if (key === "x" || key === "backspace" || key === "delete") removeTouch();
     else if (key === ",") nudge(-NUDGE_SECONDS);
     else if (key === ".") nudge(NUDGE_SECONDS);
     else if (key === "t") addTouch();
-    else if (key === "enter") rallyDone();
+    else if (key === "enter") { if (!event.repeat) enter(); }
     else if (key === " ") playOrPause();
-    else if (key === "w") playPart(rallies[current].start, rallies[current].end, 1);
+    else if (key === "w") playWhole();
     else if (key === "arrowleft") focusOn(focus - 1);
     else if (key === "arrowright") focusOn(focus + 1);
     else if (key === "[") showRally(current - 1);

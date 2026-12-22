@@ -3,7 +3,7 @@
 (() => {
   const REFRESH_MS = 5000;
   const NAMED_ENOUGH = "80%";  // MOST_NAMED in guide.py
-  const PAGES = { "/people": "names", "/outcomes": "outcomes", "/touches": "touches", "/stats": "stats" };
+  const PAGES = { "/people": "names", "/rallies": "rallies", "/stats": "stats" };
   const PLACES = {
     court: (editor) => `${editor}mode=court&step=court`,
     trim: (editor) => `${editor}panel=trim-start&step=trim`,
@@ -11,25 +11,22 @@
     find: (editor) => `${editor}step=find`,
     names: () => "/people?step=names",
     guesses: (editor) => `${editor}mode=players&step=guesses`,
-    outcomes: () => "/outcomes?step=outcomes",
-    touches: () => "/touches?step=touches",
+    rallies: () => "/rallies?step=rallies",
     stats: () => "/stats?step=stats",
   };
   const WHAT_TO_DO = {
     court: "Drag the yellow corners onto the court lines, and the net points onto the posts. This is how players are told from spectators. If the camera was moved partway, go there and press Camera moved here.",
     trim: "Cut off the warm-up before the first serve and anything after the last point. Play to the moment, press Start or End, then Set. Clips outside the trim are dropped when it's saved.",
-    clips: "Look at each clip marked “check”. Press Looks right (L) or Not a clip (X), or fix its start and end. Add any rally that was missed with New clip here (N).",
+    clips: "Look at each clip marked “check”. Press Looks right (L) or Not a clip (X), or Fix start or end (A). Add any rally that was missed with Add a missed rally here (N).",
     find: "Nothing to do here but wait: the computer looks through the video and follows each player. It takes about as long as the whole video, sometimes twice that. You can leave this page; the next step unlocks when players are found.",
     names: "Name each person once: type a name and press Enter. Press Other team for opponents, and leave repeats and anyone you don’t care about. If a card shows two people, click the pictures of the second one, then Split. Then press Fill in the rest to name everyone’s other cards and clips.",
     guesses: "Clips it wasn’t sure about, one player at a time. Take out the wrong pictures and confirm the rest. Stop when what’s left isn’t worth it.",
-    outcomes: "For each rally, press N or F for the side that won the point, then how it ended.",
-    touches: "For each rally, say who touched the ball at each marked moment.",
+    rallies: "For each rally, say who touched the ball at each marked moment, then who won the point and how.",
     stats: "See each player’s time and place on court, or export the video.",
   };
   const ACTIONS = {
     clips: { label: "Go to the next one to check", run: () => document.getElementById("nextCheck").click() },
     find: { label: "Find players", run: findPlayers },
-    guesses: { label: "Check guesses", run: checkGuesses },
     stats: { label: "Export the video", run: () => { window.location.href = `${editorAddress()}step=stats&dialog=export`; } },
   };
   const STYLE = `
@@ -116,13 +113,6 @@
     const response = await send("/api/find_players", {});
     problem = response && response.ok ? "" : "Couldn't start. Another video may still be running.";
     await refresh();
-  }
-
-  function checkGuesses() {
-    const guesses = document.getElementById("acceptRally");
-    problem = guesses.disabled ? "No guesses yet: name someone first, or wait while the pictures are compared." : "";
-    draw();
-    guesses.click();
   }
 
   async function leaveFor(step, next) {

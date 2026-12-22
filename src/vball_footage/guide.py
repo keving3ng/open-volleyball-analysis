@@ -1,7 +1,7 @@
 """The order to work through a video in, and how far along it is, worked out from its saved files.
 
 Court first, so people off it never need a name; clips next, since everything after works rally by rally; then
-finding, naming and checking players; then what happened in each rally, which needs the names. A person can call a
+finding, naming and checking players; then what happened in each rally (touches and who won), which needs the names. A person can call a
 step finished early ("that's enough"), which is kept in guide.json.
 """
 
@@ -33,7 +33,8 @@ TRIMMED_SECONDS = 1.0  # cutting less than this off either end isn't a trim
 MOST_NAMED = 0.8  # of the time on court: enough to go from naming people to checking the leftovers
 NEARLY_ALL_NAMED = 0.95
 STEP_TITLES = {"court": "Fit the court", "trim": "Trim start and end", "clips": "Check clips", "find": "Find players", "names": "Name everyone",
-               "guesses": "Check guesses", "outcomes": "Who won", "touches": "Touches", "stats": "Stats and export"}
+               "guesses": "Check guesses", "rallies": "Label rallies", "stats": "Stats and export"}
+OLD_RALLY_STEPS = {"outcomes", "touches"}  # one step now; both called finished before means it is
 COLOURS_ENTRY = "colours.npy"  # in person_detections.npz only when it was made by the current player finder
 
 
@@ -47,8 +48,7 @@ class Progress:
     clips_to_check: int
     players_found: bool
     share_named: float  # of the time on court, named or set aside
-    outcomes: int
-    touches: int
+    rallies: int  # clips with their touches gone through and a winner
 
 
 @dataclass(frozen=True)
@@ -120,8 +120,8 @@ def read_progress(review: Path, ball_track: Path | None) -> Progress:
         clips_to_check=len(clips_to_check(ball_track, spans, saved.get("reviewed", []))),
         players_found=found,
         share_named=share,
-        outcomes=sum(label_for((float(span["start"]), float(span["end"])), outcomes) is not None for span in spans),
-        touches=sum(any(abs(float(span["start"]) - start) <= SAME_CLIP_SECONDS for start, _ in checked) for span in spans),
+        rallies=sum(label_for((float(span["start"]), float(span["end"])), outcomes) is not None
+                    and any(abs(float(span["start"]) - start) <= SAME_CLIP_SECONDS for start, _ in checked) for span in spans),
     )
 
 
@@ -137,8 +137,8 @@ def steps_for(progress: Progress, finished: set[str]) -> list[Step]:
         "find": (progress.players_found, "found" if progress.players_found else "not found yet"),
         "names": (progress.players_found and progress.share_named >= MOST_NAMED, named),
         "guesses": (progress.players_found and progress.share_named >= NEARLY_ALL_NAMED, named),
-        "outcomes": (0 < progress.clips <= progress.outcomes, f"{progress.outcomes} of {progress.clips} rallies"),
-        "touches": (0 < progress.clips <= progress.touches, f"{progress.touches} of {progress.clips} rallies"),
+        "rallies": (0 < progress.clips <= progress.rallies or finished >= OLD_RALLY_STEPS,
+                    f"{progress.rallies} of {progress.clips} rallies"),
         "stats": (False, ""),
     }
     return [Step(name, title, measured[name][0] or name in finished, measured[name][1]) for name, title in STEP_TITLES.items()]

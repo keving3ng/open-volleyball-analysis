@@ -45,6 +45,9 @@ class _FakeLibrary:
     def collections(self) -> dict[str, object]:
         return {"collections": []}
 
+    def set_archived(self, video_id: str, archived: bool) -> bool:
+        return False
+
     def remembered_video(self) -> str | None:
         return self.remembered
 
@@ -135,3 +138,15 @@ def test_folder_library_remembers_the_open_video(tmp_path: Path) -> None:
     assert library.remembered_video() is None
     library.remember_video("abc")
     assert FolderLibrary(tmp_path).remembered_video() == "abc"
+
+
+def test_archiving_marks_a_video_and_restoring_brings_it_back(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("vball_footage.library.video_duration", lambda path: 60.0)
+    _processed(tmp_path / "game-a" / "review", [(1.0, 5.0)])
+    library = FolderLibrary(tmp_path)
+    video = str(library.listing()[0]["id"])
+    assert library.set_archived(video, True)
+    assert [entry["archived"] for entry in library.listing()] == [True]
+    assert library.set_archived(video, False)
+    assert [entry["archived"] for entry in library.listing()] == [False]
+    assert not library.set_archived("missing", True)

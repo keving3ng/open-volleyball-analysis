@@ -137,6 +137,8 @@ class VideoLibrary(Protocol):
 
     def collections(self) -> dict[str, object]: ...
 
+    def set_archived(self, video_id: str, archived: bool) -> bool: ...
+
     def remembered_video(self) -> str | None: ...
 
     def remember_video(self, video_id: str) -> None: ...
@@ -216,6 +218,9 @@ class EditorSession:
         """Start cutting a new video. None without a library; ValueError for a bad source."""
         return self._library.add(source) if self._library else None
 
+    def set_archived(self, video_id: str, archived: bool) -> bool:
+        return self._library is not None and self._library.set_archived(video_id, archived)
+
     def current_video_id(self) -> str | None:
         if self._library is None or self._current_index is None:
             return None
@@ -273,7 +278,11 @@ def make_handler(session: EditorSession, port: int) -> type[BaseHTTPRequestHandl
                 self._send_bytes((STATIC_DIR / "library.html").read_bytes(), "text/html; charset=utf-8")
             elif route.path == "/edit" and session.has_library:
                 self._edit_library_video(parse_qs(route.query).get("video", [""])[0])
-            elif route.path in ("/outcomes", "/touches", "/stats", "/people"):
+            elif route.path in ("/outcomes", "/touches"):  # two pages before they became one
+                self.send_response(302)
+                self.send_header("Location", "/rallies?step=rallies")
+                self.end_headers()
+            elif route.path in ("/rallies", "/stats", "/people"):
                 page = STATIC_DIR / f"{route.path.removeprefix('/')}.html"
                 self._send_bytes(page.read_bytes(), "text/html; charset=utf-8")
             elif route.path == "/guide.js":
@@ -407,6 +416,9 @@ def make_handler(session: EditorSession, port: int) -> type[BaseHTTPRequestHandl
             if self.path == "/api/add":
                 self._add_video()
                 return
+            if self.path == "/api/archive":
+                self._archive_video()
+                return
             files = session.files
             if self.path == "/api/find_players" and files is not None:
                 self._find_players(files)
@@ -435,6 +447,14 @@ def make_handler(session: EditorSession, port: int) -> type[BaseHTTPRequestHandl
                 self.send_error(409, "Already finding players")
                 return
             self._send_bytes(b'{"started": true}', "application/json")
+
+        def _archive_video(self) -> None:
+            body = self._read_json() if self._is_json() else None
+            wanted = (body.get("id"), body.get("archived")) if isinstance(body, dict) else (None, None)
+            if not isinstance(wanted[0], str) or not isinstance(wanted[1], bool) or not session.set_archived(*wanted):
+                self.send_error(400, "No such video")
+                return
+            self._send_bytes(b'{"saved": true}', "application/json")
 
         def _finish_step(self, files: EditorFiles) -> None:
             body = self._read_json() if self._is_json() else None

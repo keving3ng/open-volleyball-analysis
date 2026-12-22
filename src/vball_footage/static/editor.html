@@ -227,6 +227,19 @@
   @media (max-width: 900px) {
     .layout { grid-template-columns: minmax(0, 1fr); grid-template-areas: "main" "tools" "info" "side" "more"; }
   }
+  .mainButtons { display: grid; grid-template-columns: 1fr 1fr; }
+  .mainButtons button { white-space: normal; }
+  button.main { background: #8ab4f8; border-color: #8ab4f8; color: #10131a; font-weight: 600; }
+  button.main:hover { background: #a6c6fa; }
+  /* Checking guesses is a page of its own: the pictures take the video's place, the players the clip list's. */
+  body[data-step="guesses"] .layout > main > :not(#guessDialog), body[data-step="guesses"] .layout > aside > :not(.guessSide),
+  body[data-step="guesses"] #guessCancel, body[data-step="guesses"] #acceptRally, body[data-step="guesses"] .videoInfo { display: none !important; }
+  body:not([data-step="guesses"]) .guessSide { display: none !important; }
+  body[data-step="guesses"] #guessDialog { position: relative; inset: auto; margin: 0; width: auto; max-width: none; max-height: none;
+    box-sizing: border-box; flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; padding: 14px 18px; }
+  body[data-step="guesses"] #guessDialog .reviewTiles { flex: 1 1 0; min-height: 0; max-height: none; align-content: flex-start; }
+  body[data-step="guesses"] #guessDialog.nobodyLeft :is(.reviewTiles, .guessButtons, #reviewPhoto, .reviewHead .rosterHint) { display: none; }
+  body[data-step="guesses"] .rosterBar { margin: 0; }
   /* Everything fits one screen: the video gives up height for the controls, and the lists scroll on their own. */
   @media (min-width: 901px) {
     body { height: calc(100vh - 32px); box-sizing: border-box; display: flex; flex-direction: column; overflow: hidden; }
@@ -237,7 +250,7 @@
     .layout > main > .player { flex: 0 1 auto; aspect-ratio: 16 / 9; min-height: 160px; background: #000; }
     .player:not(.courtMode) video { position: absolute; inset: 0; height: 100%; max-height: none; }
     .layout > aside { position: static; max-height: none; min-height: 0; }
-    #clipList { flex: 0 1 auto; min-height: 0; }
+    #clipList, #guessPlayers { flex: 0 1 auto; min-height: 0; }
   }
   header { display: flex; align-items: baseline; gap: 16px; margin-bottom: 10px; }
   header h1 { font-size: 17px; margin: 0; font-weight: 600; }
@@ -248,10 +261,12 @@
   .statusLine { color: #9aa0a6; font-size: 13px; display: flex; gap: 16px; flex-wrap: wrap; }
   aside { position: sticky; top: 16px; max-height: calc(100vh - 32px); display: flex; flex-direction: column; }
   aside h2 { font-size: 14px; margin: 0 0 6px; font-weight: 600; }
-  #clipList { list-style: none; margin: 0; padding: 0; overflow-y: auto; border: 1px solid #3a3d42; border-radius: 6px; }
-  #clipList li { display: flex; justify-content: space-between; gap: 8px; padding: 5px 10px; cursor: pointer; font-variant-numeric: tabular-nums; font-size: 13px; border-bottom: 1px solid #23262a; }
-  #clipList li:hover { background: #23262a; }
-  #clipList li.selected { background: #3d3522; color: #ffd166; }
+  #clipList, #guessPlayers { list-style: none; margin: 0; padding: 0; overflow-y: auto; border: 1px solid #3a3d42; border-radius: 6px; }
+  #clipList li, #guessPlayers li { display: flex; justify-content: space-between; gap: 8px; padding: 5px 10px; cursor: pointer; font-variant-numeric: tabular-nums; font-size: 13px; border-bottom: 1px solid #23262a; }
+  #clipList li:hover, #guessPlayers li:hover { background: #23262a; }
+  #clipList li[hidden] { display: none; }
+  #clipList li.fold { color: #9aa0a6; background: #1d2024; }
+  #clipList li.selected, #guessPlayers li.selected { background: #3d3522; color: #ffd166; }
   #clipList li .length { color: #9aa0a6; }
   #clipList li.check .length::before { content: "check"; margin-right: 8px; padding: 0 5px; border-radius: 3px; background: #4a3b1f; color: #ffb547; font-size: 11px; }
   .clip.check { background: #ffb547; }
@@ -278,35 +293,33 @@
   <span>Active: <strong id="activeText">start</strong></span>
 </div>
 <div class="card" id="clipBar">
+  <div class="row"><span>Clip <strong id="clipText">none</strong></span></div>
+  <div class="row mainButtons">
+    <button id="confirmClip" class="main" title="Mark this clip reviewed and correct, then go to the next clip to check">Looks right</button>
+    <button id="rejectClip" title="Remove it from the cut: not gameplay">Not a clip</button>
+    <button id="openAdjust" title="Zoom the timeline in on this clip, to drag its start and end">Fix start or end</button>
+    <button id="newClip" title="Add a clip starting at the playhead, for a rally the cutter missed">Add a missed rally here</button>
+    <button id="undo" title="Nothing to undo" disabled>Undo</button>
+  </div>
+  <details class="moreTools keysWorkFolded" id="moreClipTools"><summary>More clip tools</summary>
   <div class="row">
-    <span>Clip <strong id="clipText">none</strong></span>
-    <span class="group">
     <button id="prevClip">&#9664; Prev</button>
     <button id="nextClip">Next &#9654;</button>
     <button id="nextCheck" title="Jump to the next clip marked check: little fast ball, so it may be dead time or a failed serve">Next to check</button>
     <button id="playClip">Play clip</button>
-    </span>
-    <button id="undo" title="Nothing to undo" disabled>Undo</button>
+    <button id="splitClip" title="Cut the clip in two at the playhead">Split</button>
   </div>
-  <div class="row">
-    <span class="group"><span class="label">Start</span>
+  <div class="row"><span class="group"><span class="label">Start</span>
     <button id="extendStart" title="Start the clip 1 s earlier">+1 s</button>
     <button id="shrinkStart" title="Start the clip 1 s later">&minus;1 s</button>
     <button id="startHere" title="Set the clip's start to the playhead">Here</button>
-    </span>
-    <span class="group"><span class="label">End</span>
+  </span></div>
+  <div class="row"><span class="group"><span class="label">End</span>
     <button id="extendEnd" title="End the clip 1 s later">+1 s</button>
     <button id="shrinkEnd" title="End the clip 1 s earlier">&minus;1 s</button>
     <button id="endHere" title="Set the clip's end to the playhead">Here</button>
-    </span>
-    <span class="group"><span class="label">Clip</span>
-    <button id="splitClip" title="Cut the clip in two at the playhead">Split</button>
-    <button id="openAdjust" title="Open the clip adjustment panel">Adjust&hellip;</button>
-    <button id="rejectClip" title="Remove it from the cut: not gameplay">Not a clip</button>
-    <button id="confirmClip" title="Mark this clip reviewed and correct, then go to the next clip to check">Looks right</button>
-    <button id="newClip" title="Add a clip starting at the playhead, for a rally the cutter missed">New clip here</button>
-    </span>
-  </div>
+  </span></div>
+  </details>
 </div>
 <div class="card" id="adjustPanel" style="display:none">
   <h3 id="adjustTitle">Adjust clip</h3>
@@ -452,6 +465,8 @@
 <aside>
   <h2 id="clipListTitle">Clips</h2>
   <ol id="clipList"></ol>
+  <h2 class="guessSide" id="guessPlayersTitle">Players to check</h2>
+  <ol class="guessSide" id="guessPlayers"></ol>
 <div class="row legend">
   <span style="background:#2c3f36"></span> inside the trim
   <span style="background:#1f2124"></span> trimmed away
@@ -464,8 +479,6 @@
 <div class="row">
   <button class="retired" id="courtToggle" title="Show the court and fit it to the video">Court</button>
   <button class="retired" id="playersToggle" title="Show player boxes and name players">Players</button>
-  <button class="retired" id="rallyOutcomes" title="Who won each rally and how, one rally at a time">Rally outcomes</button>
-  <button class="retired" id="touchLabels" title="Who touched the ball and when, one rally at a time">Touches</button>
   <button class="retired" id="playerStats" title="Each named player's time on court and where they stood">Player stats</button>
   <button class="retired" id="openTrim">Trim match start/end</button>
   <span class="group">
@@ -1075,23 +1088,44 @@
 
   let listedSpans = null;
   let scrolledTo = -1;
+  let checkedClipsOpen = false;
+
+  function groupedClips(items) {
+    // While clips are left to check, those come first and the rest fold under one line.
+    const left = items.filter((item) => item.classList.contains("check"));
+    if (document.body.dataset.step !== "clips" || !left.length) return items;
+    const fold = document.createElement("li");
+    fold.className = "fold";
+    const done = items.filter((item) => !left.includes(item));
+    const showDone = () => {
+      fold.textContent = `${checkedClipsOpen ? "▾" : "▸"} Nothing to do (${done.length})`;
+      for (const item of done) item.hidden = !checkedClipsOpen;
+    };
+    fold.addEventListener("click", () => { checkedClipsOpen = !checkedClipsOpen; showDone(); });
+    showDone();
+    const heading = Object.assign(document.createElement("li"), { className: "fold", textContent: `To check (${left.length})` });
+    return [heading, ...left, fold, ...done];
+  }
+
   function renderClipList() {
     const list = document.getElementById("clipList");
     const signature = JSON.stringify(autoSpans) + autoSpans.filter(needsCheck).map(spanKey).join();
     if (signature !== listedSpans) {
       listedSpans = signature;
-      list.replaceChildren(...autoSpans.map((span, index) => {
+      const items = autoSpans.map((span, index) => {
         const item = document.createElement("li");
+        item.dataset.index = index;
         if (needsCheck(span)) item.className = "check";
         item.innerHTML = `<span>${index + 1}. ${clock(span.start)}</span><span class="length">${(span.end - span.start).toFixed(1)} s</span>`;
         item.addEventListener("click", () => {
           if (!adjusting) selectClip(index, true);
         });
         return item;
-      }));
+      });
+      list.replaceChildren(...groupedClips(items));
     }
-    [...list.children].forEach((item, index) => item.classList.toggle("selected", index === selected));
-    const current = list.children[selected];
+    for (const item of list.querySelectorAll("[data-index]")) item.classList.toggle("selected", Number(item.dataset.index) === selected);
+    const current = list.querySelector(`[data-index="${selected}"]`);
     if (current && selected !== scrolledTo) current.scrollIntoView({ block: "nearest" });
     scrolledTo = selected;
     document.getElementById("clipListTitle").textContent = `Clips (${autoSpans.length})`;
@@ -1477,7 +1511,9 @@
   }
 
   function isVisible(element) {
-    return element.offsetParent !== null && !element.disabled;
+    // A folded-away tool keeps its key for as long as its panel is on screen.
+    const folded = element.closest("details.keysWorkFolded");
+    return (folded || element).offsetParent !== null && !element.disabled;
   }
 
   function addBadges() {
@@ -1516,6 +1552,7 @@
     const name = keyName(event);
     const shortcut = SHORTCUTS.find((entry) => entry.keys.includes(name) && isVisible(document.getElementById(entry.id)));
     if (shortcut) document.getElementById(shortcut.id).click();
+    else if (player.offsetParent === null) return;  // no video on this step
     else if (name === " " || name === "K") togglePlay();
     else if (name === "F") toggleFullscreen();
     else if (name === "M") video.muted = !video.muted;
@@ -2401,14 +2438,56 @@
   let reviewTiles = [];  // the tracks shown for reviewPlayerId
   let reviewPlayerId = null;
 
+  function onGuessPage() {
+    return document.body.dataset.step === "guesses";
+  }
+
+  async function openGuessPage(preferredPlayerId) {
+    // The guesses step is this check itself, not a video with a button to it.
+    document.querySelector(".layout > main").prepend(document.getElementById("guessDialog"));
+    document.getElementById("stepTools").append(rosterBar);
+    await togglePlayers();
+    await acceptRally(preferredPlayerId);
+  }
+
+  function drawGuessPlayers(ordered) {
+    // Everyone with guesses left, most first, as shown one by one; click to go to one.
+    const left = ordered.reduce((sum, [, tracks]) => sum + tracks.length, 0);
+    document.getElementById("guessPlayersTitle").textContent = `${ordered.length} players, ${left} pictures left`;
+    document.getElementById("guessPlayers").replaceChildren(...ordered.map(([playerId, tracks]) => {
+      const item = document.createElement("li");
+      item.classList.toggle("selected", playerId === reviewPlayerId);
+      item.append(Object.assign(document.createElement("span"), { textContent: displayName(playerById(playerId)) }),
+        Object.assign(document.createElement("span"), { className: "length", textContent: tracks.length }));
+      item.addEventListener("click", () => { reviewSkipped.delete(playerId); acceptRally(playerId); });
+      return item;
+    }));
+  }
+
+  function showNobodyLeft(left) {
+    reviewPlayerId = null;
+    reviewSkipped.clear();
+    document.getElementById("reviewTiles").replaceChildren();
+    document.getElementById("guessDialog").classList.add("nobodyLeft");
+    document.getElementById("reviewTitle").textContent = left
+      ? "You've been through everyone. Pick a player on the right to go back to them, or go on with the button at the top."
+      : "Nothing left to check. Go on with the button at the top.";
+    window.refreshGuide();
+  }
+
   async function acceptRally(preferredPlayerId = null) {
     findingNewFaces = false;
     const dialog = document.getElementById("guessDialog");
     document.getElementById("reviewTitle").textContent = "Loading the guesses for the whole video…";
     document.getElementById("reviewTiles").replaceChildren();
-    if (!dialog.open) dialog.showModal();
+    if (!dialog.open) { if (onGuessPage()) dialog.show(); else dialog.showModal(); }
     const response = await fetch(`/api/suggestions?start=0&end=${video.duration || Number.MAX_SAFE_INTEGER}`).catch(() => null);
-    if (!response || !response.ok) { dialog.close(); showSnackbar("Guesses not loaded: try again in a moment"); return; }
+    if (!response || !response.ok) {
+      if (onGuessPage()) document.getElementById("reviewTitle").textContent = "Guesses not loaded: reload the page to try again.";
+      else dialog.close();
+      showSnackbar("Guesses not loaded: try again in a moment");
+      return;
+    }
     const choices = (await response.json()).choices;
     showReviewPlayer(reviewCandidates(choices), preferredPlayerId);
   }
@@ -2462,6 +2541,13 @@
       .sort((first, second) => second[1].length - first[1].length);
     const preferred = ordered.find(([playerId]) => playerId === preferredPlayerId);
     const next = preferred || ordered.find(([playerId]) => !reviewSkipped.has(playerId));
+    document.getElementById("guessDialog").classList.remove("nobodyLeft");
+    if (!next && onGuessPage()) {
+      showNobodyLeft(ordered.length);
+      drawGuessPlayers(ordered);
+      writeAddress();
+      return;
+    }
     if (!next) {
       document.getElementById("guessDialog").close();
       reviewSkipped.clear();
@@ -2473,6 +2559,7 @@
     const player = playerById(playerId);
     reviewPlayerId = playerId;
     reviewTiles = tracks;
+    drawGuessPlayers(ordered);
     document.getElementById("reviewTitle").textContent = `Is this ${displayName(player)}? (${tracks.length}, least sure first)`;
     document.getElementById("reviewPhoto").src = photoUrl(player) || "";
     lastReviewX = null;
@@ -2701,7 +2788,8 @@
     const { roster: earlier, time, trackId } = rosterHistory.pop();
     roster = JSON.parse(earlier);
     if (playerTracks) rebuildTracks();  // splits may have changed
-    saveRoster(false);
+    const saved = saveRoster(false);
+    if (onGuessPage()) saved.then(() => acceptRally(reviewPlayerId));
     if (trackId !== null && trackById(trackId)) {
       video.currentTime = time;
       selectTrack(trackId);
@@ -3087,6 +3175,11 @@
     });
     picture.addEventListener("click", () => {
       document.getElementById("unknownDialog").close();
+      if (onGuessPage()) {
+        document.getElementById("reviewZoomImage").src = stripUrl(track);
+        document.getElementById("reviewZoom").hidden = false;
+        return;
+      }
       video.currentTime = track.samples[Math.floor(track.samples.length / 2)].t;
       selectTrack(track.id);
     });
@@ -3662,6 +3755,17 @@
     event.stopPropagation();
     closeReviewZoom();
   }, { capture: true });
+  document.getElementById("unknownDialog").addEventListener("close", () => {
+    // Names may have been joined or taken off in the list: ask for the guesses again.
+    if (onGuessPage()) latestSave.then(() => acceptRally(reviewPlayerId));
+  });
+  document.addEventListener("keydown", (event) => {
+    // Clicking a picture takes the focus off the button, so Enter is caught here too.
+    if (event.key !== "Enter" || event.repeat || !onGuessPage() || document.querySelector("dialog:modal")) return;
+    if (event.target.closest("input, textarea, select, button, summary, a")) return;
+    event.preventDefault();
+    if (document.getElementById("reviewTiles").childElementCount) commitGuesses();
+  });
   document.getElementById("guessCancel").addEventListener("click", () => document.getElementById("guessDialog").close());
   document.getElementById("splitTrack").addEventListener("click", splitSelected);
   document.getElementById("unnameBox").addEventListener("click", () => {
@@ -3681,8 +3785,6 @@
     document.getElementById("drawnDialog").close();
     drawPlayers();
   });
-  document.getElementById("rallyOutcomes").addEventListener("click", () => { window.location.href = "/outcomes"; });
-  document.getElementById("touchLabels").addEventListener("click", () => { window.location.href = "/touches"; });
   document.getElementById("playerStats").addEventListener("click", () => { window.location.href = "/stats"; });
   video.addEventListener("play", scheduleDraw);
   video.addEventListener("seeked", scheduleDraw);
@@ -3881,6 +3983,7 @@
   function openDialogName() {
     for (const [name, id] of Object.entries(DIALOGS)) {
       const element = document.getElementById(id);
+      if (name === "guesses" && onGuessPage()) continue;  // the page itself, not something open over it
       if (element.open || (element.tagName !== "DIALOG" && !element.hidden)) return name;
     }
     return null;
@@ -3924,7 +4027,7 @@
     trim: ["Trim", "Play to where the match starts, press Start then Set; the same for End. Then Save."],
     clips: ["Clip", "Go through the clips marked check: Looks right, Not a clip, or fix the start and end."],
     find: ["Find players", "Start it from the bar at the top. It runs in the background; you can leave this page."],
-    guesses: ["Check guesses", "Check guesses by player opens one player at a time. Edit player list renames or merges people. The boxes on the video only show who is who."],
+    guesses: ["Check guesses", "Take out the pictures that aren't them, then press Enter to name the rest. Edit player list, under More tools, renames or joins people."],
     stats: ["Export", "Export the saved clips from More tools below."],
   };
   const JUST_WATCHING = ["Watching", "Pick a step at the top to change something."];
@@ -3941,7 +4044,6 @@
   async function restoreFromAddress() {
     const params = new URLSearchParams(window.location.search);
     const time = Number(params.get("t"));
-    const mode = params.get("mode");
     const step = params.get("step");
     restoringAddress = true;
     try {
@@ -3952,8 +4054,11 @@
         const index = autoSpans.findIndex((span) => span.start <= time && time <= span.end);
         if (index >= 0) selectClip(index, false);
         await seekAndWait(time);
+      } else if (step === "clips" && autoSpans.some(needsCheck)) {
+        selected = -1;  // so the first one to check is found, wherever it is
+        selectNextCheck();
       }
-      if (step === "guesses" && mode === "players") await togglePlayers();
+      if (step === "guesses") await openGuessPage(params.get("review"));
       if (step === "court") await toggleCourt();
       const [viewStart, viewEnd] = (params.get("view") || "").split("-").map(Number);
       if (!inTrimMode && viewEnd > viewStart) setView(viewStart, viewEnd);

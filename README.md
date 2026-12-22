@@ -73,10 +73,10 @@ far along each video is. **Find players** runs in the background; on the command
 
 Open the editor again (`--edit-only`). Start with **Next to check** (`U`), which steps through the clips
 the cutter is least sure of; **Looks right** (`L`) marks one reviewed and moves to the next. For a rally
-the cutter missed, put the playhead at its start and press **New clip here** (`N`), then set the end
+the cutter missed, put the playhead at its start and press **Add a missed rally here** (`N`), then set the end
 with `O`. Clips you edit, add or mark reviewed keep their reviewed state in `spans.json`. Select any clip
 by clicking it on the timeline, or with Prev and Next.
-`+1 s start` and `+1 s end` widen it by a second and save straight away. `Adjust` opens a zoomed view
+Under **More clip tools**, the `+1 s` buttons widen it by a second and save straight away. **Fix start or end** (`A`) opens a zoomed view
 of the clip with 5 to 10 s either side, where its edges can be dragged or nudged by a second. Then
 rebuild the video from the edited clips with **Export…** in the editor, or from the command line:
 
@@ -175,26 +175,22 @@ person's page links every touch moment back to the editor.
 Outputs go in `work/review/`: `spans.csv` and `spans.json` (rallies), `kept_spans.mp4` (rallies only),
 `ball_track.csv` (per-frame ball position), `court_guess.json` (first court guess), `timings.json`, and with `--track`, `tracks.json` and `person_detections.npz`. Footage and outputs in `work/` are git-ignored.
 
-### Who won each rally
+### Labelling rallies
 
-**Rally outcomes** opens a page that goes one rally at a time. It plays the end of the rally and then the next
-serve, since the team that wins a point serves the next one. Press `N` or `F` for the side of the net (as the
-camera sees it) that won, then a number for how: kill, ace, block, serve error, attack error, other error or
-not sure. After the first label it guesses the winner from where the next serve was tossed (the ball's first
-sightings fall into two groups, one per end of the court, per camera position), and Enter takes the guess.
-`Space` replays, `W` plays the whole rally, and the arrow keys move between rallies. Labels are saved to
-`review/rally_outcomes.json`, matched to clips by their start.
+**Label rallies** goes one rally at a time: first who touched the ball, then who won the point. Yellow rings on the
+timeline are touches found from the ball's path: the serve (its first sighting, a purple square) and every sharp bend
+in its flight, which gravity alone can't make (the top of an arc bends slowly and is left out). Each plays slowly
+around its moment. Press a player's number to name it, `O` for the other team, `0` when you can't tell who, or `X`
+when it wasn't a touch. `T` adds a missed touch at the playhead, and `,` and `.` move one by a twentieth of a second.
 
-### Touches
+Once every touch is named (or you press Enter), the rally plays on a loop. Press `N` or `F` for the side of the net,
+as the camera sees it, that won, then a number for how: kill, ace, block, serve error, attack error, other error or not
+sure. `R` is a point stopped and replayed. After the first label it guesses the winner from where the next serve was
+tossed, since the team that wins a point serves the next one, and Enter takes the guess. The next rally then starts;
+touches still unnamed are dropped. Rallies left to do are listed first, and the done ones fold away.
 
-**Touches** opens a page that goes one rally at a time through the moments the ball was played. Yellow rings
-on the bar under the video are touches found from the ball's path: the serve (its first sighting) and every
-sharp bend in its flight, which gravity alone can't make (the top of an arc bends slowly and is left out). Each
-plays slowly around its moment; press `1` to `3` for the likeliest touchers (the named people whose upper body
-is nearest the ball then), `4` for anyone else, `0` when you can't tell who, or `X` when it wasn't a touch.
-`,` and `.` move the moment by a twentieth of a second, `T` adds a missed touch at the playhead, and Enter
-finishes the rally: anything still unnamed is dropped. Labels go to `review/touches.json`, with the rallies
-gone through to the end, so the proposals can be scored (found, missed, wrong) and tuned on them.
+Winners are saved to `review/rally_outcomes.json`, matched to clips by their start. Touches go to `review/touches.json`,
+with the rallies gone through to the end, so the proposals can be scored (found, missed, wrong) and tuned on them.
 
 ### Player stats
 

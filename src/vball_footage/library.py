@@ -21,6 +21,7 @@ REVIEW_DIR_NAME = "review"
 SPANS_FILE_NAME = "spans.json"
 TITLE_FILE_NAME = "title.txt"
 VIDEO_ID_FILE_NAME = "video_id.txt"
+ARCHIVED_FILE_NAME = "archived"  # there when the video is put away on the home page
 THUMBNAIL_NAME = "thumbnail.jpg"
 THUMBNAIL_WIDTH = 480
 THUMBNAIL_FALLBACK_SECONDS = 30.0
@@ -154,9 +155,21 @@ class FolderLibrary:
         self._entries = find_videos(self._root)
         return [
             {"id": entry.video_id, "name": entry.name, "clips": entry.clips, "kept_seconds": round(entry.kept_seconds, 1),
-             "duration_seconds": round(self._duration(entry), 1)}
+             "duration_seconds": round(self._duration(entry), 1), "archived": (entry.review_dir / ARCHIVED_FILE_NAME).exists()}
             for entry in self._entries
         ]
+
+    def set_archived(self, video_id: str, archived: bool) -> bool:
+        """Put a video away on the home page, or bring it back. Its files stay. False for an unknown id."""
+        entry = next((entry for entry in find_videos(self._root) if entry.video_id == video_id), None)
+        if entry is None:
+            return False
+        marker = entry.review_dir / ARCHIVED_FILE_NAME
+        if archived:
+            marker.touch()
+        else:
+            marker.unlink(missing_ok=True)
+        return True
 
     def _duration(self, entry: LibraryEntry) -> float:
         if entry.review_dir not in self._durations:

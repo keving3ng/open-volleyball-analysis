@@ -31,6 +31,7 @@ from vball_footage.touches import (
     TouchLabels,
     read_touches,
 )
+from vball_footage.whole_file import write_whole
 
 CHECKS_FILE_NAME = "final_check.json"
 KEY_LENGTH = 16
@@ -263,7 +264,7 @@ def read_right_as_is(review: Path) -> set[str]:
 def answer_doubt(review: Path, key: str, is_right: bool) -> None:
     """Remember that a person looked at this and it is right, or take that back."""
     kept = read_right_as_is(review) - {key} | ({key} if is_right else set())
-    (review / CHECKS_FILE_NAME).write_text(json.dumps({"right_as_is": sorted(kept)}) + "\n")
+    write_whole(review / CHECKS_FILE_NAME, json.dumps({"right_as_is": sorted(kept)}) + "\n")
 
 
 def _read_rallies(review: Path, spans: list[tuple[float, float]]) -> list[LabelledRally]:

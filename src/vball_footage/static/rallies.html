@@ -54,7 +54,8 @@
   .bar { position: relative; flex: none; height: 34px; background: #22252a; border-radius: 6px; cursor: pointer; }
   .marker { position: absolute; top: 7px; min-width: 20px; height: 20px; padding: 0 3px; transform: translateX(-50%); border-radius: 10px;
     border: 2px solid #ffdc3c; box-sizing: border-box; font-size: 9px; display: flex; align-items: center;
-    justify-content: center; color: #000; }
+    justify-content: center; color: #000; cursor: grab; touch-action: none; user-select: none; }
+  .marker.dragged { cursor: grabbing; z-index: 1; }
   .marker.labelled { background: #4caf50; border-color: #4caf50; }
   .marker.serve { border-radius: 3px; border-color: #c792ea; }
   .marker.serve.labelled { background: #c792ea; }
@@ -110,6 +111,7 @@
         picture whose turn it likely is. Once every touch is named, the rally plays on a loop: pick who won and
         how, and the next rally starts.
         <kbd>Space</kbd> pauses and plays on from the playhead, <kbd>W</kbd> plays the whole rally,
+        Drag a touch along the timeline to move it; the picture follows.
         <kbd>←</kbd> <kbd>→</kbd> move between touches, <kbd>[</kbd> <kbd>]</kbd> between rallies.
       </p>
       <div class="choices">
@@ -370,7 +372,8 @@
       if (index === 0) marker.title = "The serve";
       marker.style.left = `${((item.t - rally.start) / span) * 100}%`;
       marker.textContent = item.player ? (shortNames[item.player] || "?") : "";
-      marker.addEventListener("click", (event) => { event.stopPropagation(); focusOn(index); });
+      marker.addEventListener("click", (event) => { event.stopPropagation(); if (!justDragged) focusOn(index); });
+      marker.addEventListener("pointerdown", (event) => pickUp(event, marker, index));
       return marker;
     });
     const bar = document.getElementById("bar");
@@ -537,7 +540,89 @@
     video.pause();
   }
 
+  // ---- Dragging a touch along the timeline: the picture follows, and letting go loops the touch where it now is.
+  const DRAG_PX = 4;  // less movement than this is a click
+  let dragging = false;
+  let justDragged = false;  // the click that ends a drag must not also pick or seek
+  let wantedSeek = null;  // where the drag has got to while the last seek is still loading
+
+  function showMoment(time) {
+    if (video.seeking) { wantedSeek = time; return; }
+    video.currentTime = time;
+  }
+
+  video.addEventListener("seeked", () => {
+    if (wantedSeek === null) return;
+    const time = wantedSeek;
+    wantedSeek = null;
+    if (dragging) video.currentTime = time;
+  });
+
+  function roomFor(index) {
+    // A touch stays between its neighbours, so the order (and which one is the serve) never changes.
+    const rally = rallies[current];
+    const before = index > 0 ? items[index - 1].t + NUDGE_SECONDS : rally.start;
+    const after = index < items.length - 1 ? items[index + 1].t - NUDGE_SECONDS : rally.end;
+    return [Math.min(before, items[index].t), Math.max(after, items[index].t)];
+  }
+
+  function pickUp(event, marker, index) {
+    justDragged = false;
+    if (event.button !== 0) return;
+    const rally = rallies[current];
+    const item = items[index];
+    const from = item.t;
+    const [earliest, latest] = roomFor(index);
+    const secondsPerPixel = (rally.end - rally.start) / document.getElementById("bar").getBoundingClientRect().width;
+    marker.setPointerCapture(event.pointerId);
+    marker.onpointermove = (move) => {
+      const moved = move.clientX - event.clientX;
+      if (!dragging && Math.abs(moved) < DRAG_PX) return;
+      if (!dragging) startDrag(marker, index);
+      item.t = Math.round(Math.min(latest, Math.max(earliest, from + moved * secondsPerPixel)) * 1000) / 1000;
+      marker.style.left = `${((item.t - rally.start) / (rally.end - rally.start)) * 100}%`;
+      showMoment(item.t);
+    };
+    const letGo = (kept) => {
+      marker.onpointermove = marker.onpointerup = marker.onpointercancel = null;
+      if (!dragging) return;
+      dragging = false;
+      justDragged = true;
+      if (!kept) item.t = from;
+      putDown(item, index);
+    };
+    marker.onpointerup = () => letGo(true);
+    marker.onpointercancel = () => letGo(false);
+  }
+
+  function startDrag(marker, index) {
+    dragging = true;
+    focus = index;
+    choosingResult = false;
+    stopPlaying();
+    drawResult();
+    drawTouch();
+    document.querySelector(".marker.focus")?.classList.remove("focus");
+    marker.classList.add("focus", "dragged");
+  }
+
+  async function putDown(item, index) {
+    focusOn(index);
+    if (item.player !== undefined) { await save(false); return; }
+    if (index === 0) return;  // who serves is guessed from who is missing, not from the exact moment
+    const time = item.t;
+    const response = await fetch(`/api/touches/choices?t=${time}`).catch(() => null);
+    if (!response || !response.ok) return;
+    const { choices } = await response.json();
+    if (item.t !== time) return;  // moved again since
+    item.choices = choices;
+    if (items[focus] === item && !choosingResult) drawTouch();
+  }
+
+  document.getElementById("bar").addEventListener("pointerdown", (event) => { if (event.target === event.currentTarget) justDragged = false; });
+
   document.getElementById("bar").addEventListener("click", (event) => {
+    if (justDragged) return;
     const rally = rallies[current];
     const box = event.currentTarget.getBoundingClientRect();
     stopPlaying();
@@ -624,7 +709,7 @@
   document.getElementById("otherTeam").addEventListener("click", () => name(OTHER_TEAM));
 
   document.addEventListener("keydown", (event) => {
-    if (event.metaKey || event.ctrlKey || event.altKey) return;
+    if (event.metaKey || event.ctrlKey || event.altKey || dragging) return;
     const key = event.key.toLowerCase();
     const item = items[focus];
     if (!rallies.length) return;

@@ -256,6 +256,21 @@ def test_a_quick_second_enter_skips_no_touch(rally: Page) -> None:
     assert rally.evaluate("focus") == 1
 
 
+def test_a_sure_guess_is_named_on_the_ball_and_an_unsure_one_is_not(rally: Page) -> None:
+    label = rally.locator("#ballName")
+    draw = "ballPlace = [900, 500]; stopPlaying(); showBallMark(true)"
+    rally.evaluate(f"focusOn(0); items[0].choices = ['p1']; {draw}")
+    expect(label).to_have_text("")
+    rally.evaluate(f"items[0].is_sure = true; {draw}")
+    expect(label).to_have_text(f"{rally.evaluate('players.p1')} ↵")
+    _press_and_save(rally, "Enter")  # our serve, so the other team is next
+    rally.wait_for_function("focus === 1")
+    rally.evaluate(draw)
+    expect(label).to_have_text("Other team ↵")
+    rally.evaluate(f"focusOn(0); {draw}")
+    expect(label).to_have_text(rally.evaluate("players.p1"))
+
+
 def test_enter_names_nobody_when_there_is_no_suggestion(rally: Page) -> None:
     rally.evaluate("items[0].choices = []; focusOn(0)")
     rally.keyboard.press("Enter")

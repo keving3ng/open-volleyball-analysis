@@ -4,7 +4,7 @@ from vball_footage.ball import BallSample
 from vball_footage.ball_path import without_misreads
 from vball_footage.rally_outcomes import RallyOutcome, label_for
 from vball_footage.roster import Roster
-from vball_footage.servers import PastRally, likely_servers
+from vball_footage.servers import PastRally, is_sure_server, likely_servers
 from vball_footage.touches import (
     SAME_CLIP_SECONDS,
     TOUCHER_CHOICES,
@@ -74,7 +74,9 @@ def touches_state(spans: list[tuple[float, float]], ball: list[BallSample], trac
         serve_is_left = bool(left) and (not labelled or left[0]["t"] < labelled[0]["t"])
         for touches in (labelled, proposed, left if serve_is_left else None):
             if touches and span[0] >= MID_RALLY_SECONDS:
-                touches[0]["choices"] = server_choices(past[:index], sightings, float(touches[0]["t"]))
+                serve = float(touches[0]["t"])
+                touches[0]["choices"] = server_choices(past[:index], sightings, serve)
+                touches[0]["is_sure"] = is_sure_server(past[:index], sightings, serve)
         rallies.append({"start": span[0], "end": span[1], "touches": labelled, "proposed": proposed, "left": left,
                         "checked": _is_checked(span, labels)})
     return {"rallies": rallies, "players": {player.id: player.name for player in roster.players}}

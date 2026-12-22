@@ -370,6 +370,7 @@
 
   async function pickHow(how) {
     if (!choosingResult || !pickedWinner || finishing) return;
+    if ((pickedWinner === noPoint) !== (how === replayed)) return;  // nobody won a replayed point, so there is no how
     finishing = true;
     const rally = rallies[current];
     const before = { winner: rally.winner, how: rally.how, checked: rally.checked, left: rally.left };

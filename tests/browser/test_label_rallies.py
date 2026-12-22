@@ -320,6 +320,20 @@ def test_holding_a_key_down_changes_one_touch(rally: Page) -> None:
     assert _times(rally) == before[1:]
 
 
+def test_a_number_key_does_nothing_to_a_replayed_rally(rally: Page) -> None:
+    # Bug: it tried to save an ending for a point nobody won, and said the editor wasn't running.
+    rally.keyboard.press("d")
+    rally.keyboard.press("r")
+    rally.wait_for_function("current === 1 && !finishing")
+    _show(rally, 0)
+    puts = []
+    rally.on("request", lambda request: puts.append(request) if request.method == "PUT" else None)
+    rally.keyboard.press("1")
+    rally.wait_for_timeout(300)
+    assert puts == []
+    expect(rally.locator("#guessNote")).to_have_text("Enter keeps this and goes on.")
+
+
 def test_d_is_done_with_the_touches(rally: Page) -> None:
     rally.keyboard.press("d")
     assert rally.evaluate("choosingResult")

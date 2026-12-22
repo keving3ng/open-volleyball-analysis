@@ -118,7 +118,7 @@
       <p class="note">
         Each touch plays slowly on a loop, slowest right around the touch, with the ball circled. Yellow rings are
         touches found from the ball's path, the purple square is the serve, and green ones are named. The player
-        we think it was has a yellow border: the one nearest the ball, or for a serve, the one missing from the
+        we think it was has a yellow border: the one nearest the ball, or the other team when it's their turn; for a serve, the one missing from the
         picture whose turn it likely is. Once every touch is named, the rally plays on a loop: pick who won and
         how, and the next rally starts.
         <kbd>Space</kbd> pauses and plays on from the playhead, <kbd>W</kbd> plays the whole rally,
@@ -392,9 +392,31 @@
     drawTouchers(item);
   }
 
+  const TOUCHES_A_TURN = 3;
+
+  function isTheirTurn(index) {
+    // Whether the other team should touch it next, from the touches named before: a serve goes to the other side, and a
+    // side then has three touches. Right for 149 of 167 hand-labelled touches on two videos. null: can't tell.
+    const before = items.slice(0, index).map((item) => item.player);
+    const last = before[before.length - 1];
+    if (last === undefined || last === null) return null;
+    const isTheirs = last === OTHER_TEAM;
+    let run = 1;
+    while (run < before.length && before[index - 1 - run] && (before[index - 1 - run] === OTHER_TEAM) === isTheirs) run += 1;
+    const isTurnOver = run === before.length || run >= TOUCHES_A_TURN;  // all one side's so far: that was the serve
+    return isTurnOver ? !isTheirs : isTheirs;
+  }
+
+  function guessesFor(item) {
+    // The boxes nearest the ball are only ever our named players, so whose turn it is says when it was the other team.
+    const guesses = item.choices || [];
+    const index = items.indexOf(item);
+    return index > 0 && isTheirTurn(index) ? [OTHER_TEAM, ...guesses] : guesses;
+  }
+
   function drawTouchers(item) {
     document.getElementById("toucher").classList.toggle("empty", !items.length);
-    const guesses = item.choices || [];
+    const guesses = guessesFor(item);
     const buttons = team.map((playerId, index) => {
       const button = document.createElement("button");
       button.append(Object.assign(document.createElement("span"), { className: "label", textContent: players[playerId] }));

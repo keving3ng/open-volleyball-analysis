@@ -201,6 +201,20 @@ def test_a_finished_rally_keeps_only_its_named_touches(rally: Page, match: Match
     assert len(match.saved_touches()["touches"]) == 1
 
 
+def test_the_other_team_is_guessed_when_it_is_their_turn(rally: Page) -> None:
+    other_team = rally.locator("#otherTeam")
+    # We serve, they take three touches, then it's ours until it goes back over.
+    for key, is_theirs_next in [("1", True), ("o", True), ("o", True), ("o", False), ("2", False)]:
+        _press_and_save(rally, key)
+        expect(rally.locator("#touchTitle")).to_contain_text("who touched it?")
+        rally.wait_for_function(f"document.getElementById('otherTeam').classList.contains('guess') === {str(is_theirs_next).lower()}")
+    rally.evaluate("focusOn(1)")
+    expect(other_team).to_contain_class("picked")
+    _press_and_save(rally, "0")  # can't tell who: no turn to go by after it
+    rally.evaluate("focusOn(2)")
+    expect(other_team).not_to_contain_class("guess")
+
+
 def test_how_it_ended_is_suggested_and_enter_takes_it(rally: Page) -> None:
     # The second rally's winner serves the third, so once it has one the named team's side is known.
     _show(rally, 1)

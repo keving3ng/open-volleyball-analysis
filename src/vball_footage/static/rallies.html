@@ -88,6 +88,8 @@
       </div>
       </div>
       <div class="choices" style="margin-top: 6px">
+        <button id="earlier" title="Move this touch a twentieth of a second earlier">Earlier <kbd>,</kbd></button>
+        <button id="later" title="Move this touch a twentieth of a second later">Later <kbd>.</kbd></button>
         <button id="addTouch" title="Add one that was missed, at the playhead">Add a touch <kbd>T</kbd></button>
         <button id="touchesDone" title="Enter: go on to who won; touches still unnamed are left out">Done <kbd>↵</kbd></button>
       </div>
@@ -117,10 +119,6 @@
         Drag a touch along the timeline to move it; the picture follows.
         <kbd>←</kbd> <kbd>→</kbd> move between touches, <kbd>[</kbd> <kbd>]</kbd> between rallies.
       </p>
-      <div class="choices">
-        <button id="earlier">Touch earlier <kbd>,</kbd></button>
-        <button id="later">Touch later <kbd>.</kbd></button>
-      </div>
     </details>
   </div>
   <div class="centre">
@@ -683,7 +681,13 @@
   async function nudge(seconds) {
     const item = items[focus];
     if (!item) return;
-    item.t = Math.round((item.t + seconds) * 1000) / 1000;
+    const [earliest, latest] = roomFor(focus);
+    item.t = Math.round(Math.min(latest, Math.max(earliest, item.t + seconds)) * 1000) / 1000;
+    if (choosingResult) {  // the touch just named: back to it, and Enter goes on again
+      choosingResult = false;
+      drawResult();
+      drawTouch();
+    }
     stopPlaying();
     video.currentTime = item.t;
     drawBar();
@@ -743,7 +747,7 @@
     if (!rallies.length) return;
     if (event.target.closest("button, summary") && [" ", "enter"].includes(key)) event.target.blur();
     if (choosingResult && /^[1-9]$/.test(key)) { if (howList[Number(key) - 1]) pickHow(howList[Number(key) - 1]); }
-    else if (choosingResult && ["o", "0", "x", "backspace", "delete", ",", "."].includes(key)) return;  // these change a touch: pick one first
+    else if (choosingResult && ["o", "0", "x", "backspace", "delete"].includes(key)) return;  // these change a touch: pick one first
     else if (key === "n") pickWinner("near");
     else if (key === "f") pickWinner("far");
     else if (key === "r") markReplayed();

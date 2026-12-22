@@ -2170,7 +2170,14 @@
     return { ...saved, corners: saved.corners.map((p) => [...p]), net: saved.net.map((p) => [...p]), posts: posts.map((p) => [...p]) };
   }
 
-  async function loadCourt() {
+  let courtLoaded = Promise.resolve();  // Save court pressed while the court is still loading waits for it
+
+  function loadCourt() {
+    courtLoaded = readCourt();
+    return courtLoaded;
+  }
+
+  async function readCourt() {
     const state = await (await fetch("/api/court")).json();
     const first = state.maps[0];
     courtMaps = state.maps.map(editableCourt);
@@ -2184,7 +2191,7 @@
   }
 
   function saveCourt() {
-    courtSaving = courtSaving.then(sendCourt);
+    courtSaving = Promise.all([courtSaving, courtLoaded]).then(sendCourt);
     return courtSaving;
   }
 

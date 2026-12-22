@@ -4,7 +4,7 @@ import json
 
 import pytest
 from conftest import VIDEO_ID, Match
-from playwright.sync_api import Page, ViewportSize, expect
+from playwright.sync_api import Page, Route, ViewportSize, expect
 
 from vball_footage.court import CourtMap, write_court_maps
 
@@ -65,6 +65,22 @@ def test_court_step_waits_for_a_saved_court(page: Page, match: Match) -> None:
     expect(onward).to_be_enabled()
     onward.click()
     page.wait_for_url("**step=trim**")
+
+
+def test_a_court_saved_while_it_is_still_loading_is_saved(page: Page, match: Match) -> None:
+    # Bug: pressed that early, it sent no court at all and said the corners cross.
+    match.forget("court.json", "guide.json")
+
+    def slowly(route: Route) -> None:
+        if route.request.method == "GET":
+            page.wait_for_timeout(600)
+        route.continue_()
+
+    page.route("**/api/court", slowly)
+    page.goto(match.rallies_page, wait_until="commit")
+    page.click("#courtSave")
+    expect(page.get_by_role("button", name="Next: Trim start and end")).to_be_enabled()
+    assert (match.review / "court.json").exists()
 
 
 def test_trim_step_waits_for_a_trim_or_nothing_to_trim(page: Page, match: Match) -> None:

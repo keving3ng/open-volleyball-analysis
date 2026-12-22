@@ -310,6 +310,16 @@ def test_enter_names_nobody_when_there_is_no_suggestion(rally: Page) -> None:
     assert not rally.evaluate("choosingResult")
 
 
+def test_holding_a_key_down_changes_one_touch(rally: Page) -> None:
+    # Bug: holding X took out touch after touch, and holding a number named them.
+    before = _times(rally)
+    for _ in range(3):
+        rally.keyboard.down("x")
+        rally.wait_for_timeout(100)
+    rally.keyboard.up("x")
+    assert _times(rally) == before[1:]
+
+
 def test_d_is_done_with_the_touches(rally: Page) -> None:
     rally.keyboard.press("d")
     assert rally.evaluate("choosingResult")

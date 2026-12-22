@@ -913,6 +913,7 @@
     const message = response.ok ? successMessage : "Save failed. Your change is not saved.";
     setStatus(message);
     showSnackbar(message);
+    if (window.refreshGuide) window.refreshGuide();
   }
 
   function dropClipsOutsideTrim() {
@@ -929,7 +930,6 @@
   async function saveTrim() {
     const dropped = dropClipsOutsideTrim();
     await saveAll(dropped ? `Saved trim. ${dropped} clip${dropped === 1 ? "" : "s"} outside it dropped.` : "Saved trim.");
-    window.refreshGuide();
   }
 
   window.saveTrimForGuide = async () => {

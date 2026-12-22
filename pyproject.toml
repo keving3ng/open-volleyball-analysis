@@ -10,6 +10,7 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = ["pytest>=8"]
+browser = ["playwright>=1.50"]
 tracking = [
     "torch>=2.3",
     "torchvision>=0.18",

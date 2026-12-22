@@ -13,6 +13,8 @@ work is done here.
 ## Commands
 
 - Tests: `uv run --extra dev pytest -q tests` (no GPU, weights or footage needed; mock anything that would).
+- Browser tests, for any change to a page: `uv run --extra dev --extra browser pytest -q tests/browser` (needs Chrome and
+  ffmpeg). They label a made-up match, never the videos in `work/`.
 - Lint: `uvx ruff check src tests --ignore RUF100`. CI runs both; both must pass before you push.
 - Process a video: `uv run open-volleyball VIDEO_OR_URL --work-dir work/NAME` (add `--track` for players).
 - Open the editor and library: `uv run open-volleyball --library work` (serves http://127.0.0.1:8765).

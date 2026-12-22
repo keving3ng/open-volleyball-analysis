@@ -1,0 +1,340 @@
+"""Label rallies: adding, moving, dragging and naming touches, the timeline, and what a reload keeps."""
+
+import pytest
+from conftest import BLOCKED, HITS, LONG, SHORT, Match
+from playwright.sync_api import Locator, Page, expect
+
+NUDGE = 0.05
+FRAME = 1 / 30
+PIXELS_PER_SECOND = 80
+
+
+@pytest.fixture
+def rally(page: Page, match: Match) -> Page:
+    """The page, on the first (40 second) rally."""
+    page.goto(match.rallies_page)
+    _wait_for_page(page)
+    return page
+
+
+def _wait_for_page(page: Page) -> None:
+    page.wait_for_url("**/rallies?step=rallies")
+    page.wait_for_function("items.length > 0 && video.readyState >= 2")
+    page.wait_for_selector(".guide .now")  # the page moves down to make room for it
+    page.wait_for_timeout(100)
+
+
+def _reload(page: Page) -> None:
+    page.reload()
+    _wait_for_page(page)
+
+
+def _show(page: Page, index: int) -> None:
+    page.evaluate(f"showRally({index})")
+
+
+def _times(page: Page) -> list[float]:
+    return page.evaluate("items.map((item) => item.t)")
+
+
+def _named(page: Page) -> list[str]:
+    return page.evaluate("items.map((item) => item.player === undefined ? 'unnamed' : item.player)")
+
+
+def _seek(page: Page, time: float) -> None:
+    page.evaluate("async (time) => { stopPlaying(); video.currentTime = time;"
+                  " while (video.seeking) await new Promise((next) => setTimeout(next, 10)); }", time)
+
+
+def _press_and_save(page: Page, key: str) -> None:
+    with page.expect_response(lambda response: response.request.method == "PUT"):
+        page.keyboard.press(key)
+
+
+def _markers(page: Page) -> Locator:
+    return page.locator("#bar .marker")
+
+
+def _settle(page: Page) -> None:
+    """Wait for the timeline to stop scrolling."""
+    page.evaluate("""async () => {
+        let before = -1;
+        while (before !== barView.scrollLeft) { before = barView.scrollLeft; await new Promise((next) => setTimeout(next, 150)); }
+    }""")
+
+
+# ---- Adding, stepping and moving
+
+@pytest.mark.parametrize("away", [0.0, 0.02, 0.2, 1.0])
+def test_add_touch_only_ever_adds(rally: Page, away: float) -> None:
+    before = _times(rally)
+    _seek(rally, before[2] + away)
+    _press_and_save(rally, "t")
+    after = _times(rally)
+    assert len(after) == len(before) + 1
+    assert set(before) <= set(after)
+    assert after == sorted(after)
+
+
+def test_a_touch_can_be_added_at_the_very_start_and_end_of_a_rally(rally: Page) -> None:
+    _show(rally, 1)
+    for time in BLOCKED:
+        count = len(_times(rally))
+        _seek(rally, time)
+        _press_and_save(rally, "t")
+        assert len(_times(rally)) == count + 1
+    kept = _times(rally)
+    _reload(rally)
+    _show(rally, 1)
+    assert _times(rally) == kept
+
+
+def test_earlier_and_later_move_only_the_playhead(rally: Page) -> None:
+    before = _times(rally)
+    _seek(rally, 15.0)
+    rally.keyboard.press(".")
+    rally.wait_for_function("!video.seeking")
+    assert rally.evaluate("video.currentTime") == pytest.approx(15.0 + NUDGE, abs=0.001)
+    rally.click("#earlier")
+    rally.wait_for_function("!video.seeking")
+    assert rally.evaluate("video.currentTime") == pytest.approx(15.0, abs=0.001)
+    assert _times(rally) == before
+
+
+def test_move_here_moves_the_outlined_touch(rally: Page) -> None:
+    before = _times(rally)
+    rally.evaluate("focusOn(3)")
+    _seek(rally, 22.0)
+    _press_and_save(rally, "m")
+    assert _times(rally) == [*before[:3], 22.0, *before[4:]]
+    assert rally.evaluate("focus") == 3
+
+
+def test_dragging_a_touch_moves_it_and_keeps_its_name(rally: Page) -> None:
+    before = _times(rally)
+    rally.evaluate("focusOn(2)")
+    _press_and_save(rally, "1")
+    rally.evaluate("focusOn(2)")
+    _settle(rally)
+    box = _markers(rally).nth(2).bounding_box()
+    x, y = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
+    rally.mouse.move(x, y)
+    rally.mouse.down()
+    rally.mouse.move(x + PIXELS_PER_SECOND, y, steps=5)
+    with rally.expect_response(lambda response: response.request.method == "PUT"):
+        rally.mouse.up()
+    after = _times(rally)
+    assert after[2] == pytest.approx(before[2] + 1, abs=0.05)
+    assert after[:2] + after[3:] == before[:2] + before[3:]
+    _reload(rally)
+    assert _times(rally) == after
+    assert _named(rally)[2] == "p1"
+
+
+def test_a_dragged_touch_stays_between_its_neighbours(rally: Page) -> None:
+    before = _times(rally)
+    rally.evaluate("focusOn(1)")
+    _settle(rally)
+    box = _markers(rally).nth(1).bounding_box()
+    x, y = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
+    rally.mouse.move(x, y)
+    rally.mouse.down()
+    rally.mouse.move(x + 6 * PIXELS_PER_SECOND, y, steps=5)
+    rally.mouse.up()
+    assert _times(rally)[1] == pytest.approx(before[2] - NUDGE, abs=0.002)
+
+
+# ---- What a reload keeps
+
+def test_touches_taken_out_moved_or_added_stay_so_after_a_reload(rally: Page) -> None:
+    before = _times(rally)
+    rally.evaluate("focusOn(1)")
+    _press_and_save(rally, "x")
+    rally.evaluate("focusOn(1)")
+    _seek(rally, 14.0)
+    _press_and_save(rally, "m")
+    _seek(rally, 25.0)
+    _press_and_save(rally, "t")
+    changed = _times(rally)
+    assert changed == [before[0], 14.0, before[3], 25.0, *before[4:]]
+    _reload(rally)
+    assert _times(rally) == changed
+    assert _named(rally) == ["unnamed"] * len(changed)
+
+
+def test_naming_one_touch_does_not_bring_back_one_taken_out(rally: Page) -> None:
+    before = _times(rally)
+    rally.evaluate("focusOn(3)")
+    _press_and_save(rally, "x")
+    rally.evaluate("focusOn(0)")
+    _press_and_save(rally, "o")
+    _reload(rally)
+    assert _times(rally) == before[:3] + before[4:]
+    assert _named(rally)[0] == "other_team"
+
+
+def test_every_touch_taken_out_stays_out(rally: Page) -> None:
+    _show(rally, 2)
+    for _ in HITS[SHORT]:
+        _press_and_save(rally, "x")
+    _reload(rally)
+    _show(rally, 2)
+    assert _times(rally) == []
+
+
+def test_other_rallies_keep_their_proposals(rally: Page) -> None:
+    _press_and_save(rally, "x")
+    _reload(rally)
+    _show(rally, 1)
+    assert len(_times(rally)) == len(HITS[BLOCKED])
+
+
+def test_a_finished_rally_keeps_only_its_named_touches(rally: Page, match: Match) -> None:
+    _press_and_save(rally, "2")
+    rally.click("#touchesDone")
+    rally.keyboard.press("n")
+    rally.keyboard.press("1")
+    expect(rally.locator("#progress")).to_contain_text("1 done")
+    _reload(rally)
+    _show(rally, 0)
+    assert _named(rally) == ["p2"]
+    assert len(match.saved_touches()["touches"]) == 1
+
+
+def test_a_failed_save_loses_nothing(rally: Page) -> None:
+    _press_and_save(rally, "x")
+    kept = _times(rally)
+    rally.click("#touchesDone")
+    rally.keyboard.press("n")
+    rally.route("**/api/touches", lambda route: route.abort() if route.request.method == "PUT" else route.continue_())
+    rally.keyboard.press("1")
+    expect(rally.locator("#touchTitle")).to_contain_text("Not saved")
+    rally.unroute("**/api/touches")
+    _show(rally, 1)
+    _show(rally, 0)
+    assert _times(rally) == kept
+
+
+def test_a_touch_added_while_moving_to_another_rally_stays_in_its_own(rally: Page) -> None:
+    before = _times(rally)
+    _seek(rally, 25.0)
+    with rally.expect_response(lambda response: "choices" in response.url):
+        rally.evaluate("addTouch(); showRally(1)")
+    rally.wait_for_timeout(300)
+    assert len(_times(rally)) == len(HITS[BLOCKED])
+    _show(rally, 0)
+    assert set(before) <= set(_times(rally))
+    assert all(LONG[0] <= time <= LONG[1] for time in _times(rally))
+
+
+# ---- The timeline
+
+def test_a_long_rally_scrolls_and_a_short_one_fills_the_timeline(rally: Page) -> None:
+    wide = rally.evaluate("[bar.offsetWidth, viewWidth()]")
+    assert wide[0] == pytest.approx((LONG[1] - LONG[0]) * PIXELS_PER_SECOND, abs=1)
+    assert wide[0] > 2 * wide[1]
+    _show(rally, 2)
+    short = rally.evaluate("[bar.offsetWidth, viewWidth()]")
+    assert short[0] == pytest.approx(short[1], abs=1)
+
+
+def test_the_timeline_goes_to_the_touch_being_named(rally: Page) -> None:
+    rally.evaluate("focusOn(5)")
+    _settle(rally)
+    expect(_markers(rally).nth(5)).to_be_in_viewport(ratio=1)
+
+
+def test_zooming_by_button_key_and_pinch(rally: Page) -> None:
+    width = "bar.offsetWidth"
+    usual = rally.evaluate(width)
+    rally.click("#zoomIn")
+    assert rally.evaluate(width) > usual
+    rally.keyboard.press("-")
+    assert rally.evaluate(width) == pytest.approx(usual, rel=0.01)
+    rally.hover("#barView")
+    rally.keyboard.down("Control")
+    rally.mouse.wheel(0, -40)
+    rally.keyboard.up("Control")
+    rally.wait_for_function(f"{width} > {usual * 1.2}")
+    rally.click("#zoomFit")
+    assert rally.evaluate(width) == pytest.approx(rally.evaluate("viewWidth()"), abs=1)
+    rally.click("#zoomFit")
+    assert rally.evaluate(width) == pytest.approx(usual, abs=1)
+
+
+def test_scrolling_looks_along_the_timeline(rally: Page) -> None:
+    _settle(rally)
+    rally.evaluate("stopPlaying()")
+    before = rally.evaluate("barView.scrollLeft")
+    rally.hover("#barView")
+    rally.mouse.wheel(0, 500)
+    rally.wait_for_function(f"barView.scrollLeft > {before + 400}")
+
+
+def test_the_timeline_follows_the_video_as_it_plays(rally: Page) -> None:
+    rally.evaluate("focusOn(0)")
+    _settle(rally)
+    edge = rally.evaluate("rallies[0].start + (barView.scrollLeft + viewWidth()) / PIXELS_PER_SECOND")
+    _seek(rally, edge - 0.5)
+    rally.keyboard.press("Space")
+    rally.wait_for_function(f"video.currentTime > {edge + 0.3}")
+    assert rally.evaluate("isInView(barX(video.currentTime))")
+
+
+def test_touches_close_together_stack_and_can_each_be_picked(rally: Page) -> None:
+    time = _times(rally)[3]
+    rally.evaluate("focusOn(3)")
+    _press_and_save(rally, "1")
+    _seek(rally, time)
+    _press_and_save(rally, "t")
+    _press_and_save(rally, "o")
+    rally.evaluate("focusOn(3)")
+    _settle(rally)
+    spike, block = _markers(rally).nth(3).bounding_box(), _markers(rally).nth(4).bounding_box()
+    assert spike["y"] + spike["height"] <= block["y"]
+    _markers(rally).nth(4).click()
+    assert rally.evaluate("focus") == 4
+    _markers(rally).nth(3).click()
+    assert rally.evaluate("focus") == 3
+    alone = _markers(rally).nth(2).evaluate("(node) => node.style.top")
+    assert alone == "50%"
+    _reload(rally)
+    assert _named(rally)[3:5] == ["p1", "other_team"]
+
+
+# ---- Buttons and layout
+
+def test_buttons_line_up_and_other_team_sits_apart(rally: Page) -> None:
+    sizes = rally.evaluate("[...document.querySelectorAll('#touchStep button')].filter((node) => node.offsetWidth)"
+                           ".map((node) => ({ width: node.offsetWidth, height: node.offsetHeight, wide: node.classList.contains('wide') }))")
+    assert len({size["height"] for size in sizes}) == 1
+    assert len({size["width"] for size in sizes if not size["wide"]}) == 1
+    assert len({size["width"] for size in sizes if size["wide"]}) == 1
+    boxes = [button.bounding_box() for button in rally.locator("#choices button").all()]
+    row_gap = boxes[2]["y"] - (boxes[0]["y"] + boxes[0]["height"])
+    team_gap = rally.locator("#otherTeam").bounding_box()["y"] - (boxes[-1]["y"] + boxes[-1]["height"])
+    assert team_gap > 2 * row_gap
+
+
+def test_the_next_buttons_slide_up_and_can_be_scrolled_back(rally: Page) -> None:
+    rally.set_viewport_size({"width": 1440, "height": 640})
+    rally.wait_for_timeout(200)  # the page lays itself out again
+    top = "document.getElementById('{}').getBoundingClientRect().top"
+    first = rally.evaluate(top.format("touchStep"))
+    rally.click("#touchesDone")
+    rally.wait_for_function(f"Math.abs({top.format('resultStep')} - {first}) < 3")
+    rally.wait_for_timeout(450)
+    rally.click("#near")
+    rally.wait_for_function(f"Math.abs({top.format('howStep')} - {first}) < 3")
+    rally.hover(".side")
+    rally.mouse.wheel(0, -2000)
+    rally.wait_for_function(f"Math.abs({top.format('touchStep')} - {first}) < 3")
+
+
+@pytest.mark.parametrize("height", [640, 800, 1000])
+def test_the_page_fits_the_window(rally: Page, height: int) -> None:
+    rally.set_viewport_size({"width": 1440, "height": height})
+    rally.wait_for_timeout(200)
+    assert rally.evaluate("document.documentElement.scrollHeight") <= height
+    for part in ("#video", "#barView", "#zoomFit"):
+        expect(rally.locator(part)).to_be_in_viewport(ratio=1)

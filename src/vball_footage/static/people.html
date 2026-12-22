@@ -224,7 +224,7 @@
 
   document.getElementById("fill").addEventListener("click", fillIn);
   document.getElementById("undoFill").addEventListener("click", undoFill);
-  load().then(() => window.refreshGuide());
+  load().then(() => { if (window.refreshGuide) window.refreshGuide(); });  // the bar can load after the people
 </script>
 <script src="/guide.js"></script>
 </body>

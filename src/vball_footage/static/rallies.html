@@ -289,7 +289,7 @@
     if (!choosingResult || !pickedWinner || finishing) return;
     finishing = true;
     const rally = rallies[current];
-    const before = { winner: rally.winner, how: rally.how, checked: rally.checked };
+    const before = { winner: rally.winner, how: rally.how, checked: rally.checked, left: rally.left };
     Object.assign(rally, { winner: pickedWinner, how });
     // Anything still unnamed was not a touch: only the named ones are kept.
     const saved = await saveResults() && await save(true);
@@ -674,7 +674,11 @@
   async function putDown(item, index) {
     focusOn(index);
     await save(false);
-    if (item.player !== undefined || index === 0) return;  // who serves is guessed from who is missing, not from the exact moment
+    if (index > 0) await guessToucher(item);  // who serves is guessed from who is missing, not from the exact moment
+  }
+
+  async function guessToucher(item) {
+    if (item.player !== undefined) return;
     const time = item.t;
     const response = await fetch(`/api/touches/choices?t=${time}`).catch(() => null);
     if (!response || !response.ok) return;
@@ -824,11 +828,14 @@
   document.getElementById("zoomFit").addEventListener("click", toggleWholeRally);
   new ResizeObserver(layoutBar).observe(barView);
 
+  const ROUNDING_SECONDS = 0.001;
+
   function playheadTime() {
     // Where the playhead is, or null when it's outside this rally.
     const rally = rallies[current];
     const time = Math.round(video.currentTime * 1000) / 1000;
-    return time < rally.start || time > rally.end ? null : time;
+    if (time < rally.start - ROUNDING_SECONDS || time > rally.end + ROUNDING_SECONDS) return null;
+    return Math.min(rally.end, Math.max(rally.start, time));  // rounding must not put its first moment outside it
   }
 
   async function moveTouch() {
@@ -843,9 +850,7 @@
   async function addTouch() {
     const time = playheadTime();
     if (time === null) return;
-    const response = await fetch(`/api/touches/choices?t=${time}`).catch(() => null);
-    const choices = response && response.ok ? (await response.json()).choices : [];
-    const added = { t: time, player: undefined, choices };
+    const added = { t: time, player: undefined, choices: [] };
     items.push(added);
     items.sort((first, second) => first.t - second.t);
     focus = items.indexOf(added);  // not by its time: a block can share its spike's moment
@@ -854,6 +859,7 @@
     drawTouch();
     drawBar();
     await save(false);
+    await guessToucher(added);
   }
 
   async function save(rallyFinished) {

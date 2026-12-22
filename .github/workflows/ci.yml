@@ -20,3 +20,8 @@ jobs:
       - name: Tests
         # No model weights, footage or GPU here; tests that need them are mocked.
         run: uv run --extra dev pytest -q tests
+      - name: Browser tests
+        # Chrome comes with the runner; the match they label is made up.
+        run: |
+          sudo apt-get update -q && sudo apt-get install -y -q ffmpeg
+          uv run --extra dev --extra browser pytest -q tests/browser

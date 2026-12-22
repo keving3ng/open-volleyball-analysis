@@ -1,0 +1,114 @@
+"""The bar of steps at the top: the way on stays shut until the step is done."""
+
+import json
+
+import pytest
+from conftest import VIDEO_ID, Match
+from playwright.sync_api import Page, expect
+
+
+def _finished(match: Match, *steps: str) -> None:
+    (match.review / "guide.json").write_text(json.dumps({"finished": list(steps)}))
+
+
+def test_court_step_waits_for_a_saved_court(page: Page, match: Match) -> None:
+    match.forget("court.json", "guide.json")
+    page.goto(match.rallies_page)  # goes to the first step left to do
+    onward = page.get_by_role("button", name="Next: Trim start and end")
+    expect(onward).to_be_disabled()
+    expect(page.locator(".guide .steps button", has_text="Label rallies")).to_be_disabled()
+    page.click("#courtSave")
+    expect(onward).to_be_enabled()
+    onward.click()
+    page.wait_for_url("**step=trim**")
+
+
+def test_trim_step_waits_for_a_trim_or_nothing_to_trim(page: Page, match: Match) -> None:
+    match.forget("guide.json")
+    page.route("**/api/guide", lambda route: route.fulfill(json=_untrimmed(route.fetch().json())))
+    page.goto(f"{match.address}/edit?video={VIDEO_ID}&panel=trim-start&step=trim")
+    expect(page.get_by_role("button", name="Next: Check clips")).to_be_disabled()
+    page.unroute("**/api/guide")
+    page.get_by_role("button", name="Nothing to trim").click()
+    page.wait_for_url("**step=clips**")
+    assert "trim" in json.loads((match.review / "guide.json").read_text())["finished"]
+
+
+def _untrimmed(state: dict) -> dict:
+    # Clips that are all settled count as trimmed, and every made-up one is.
+    for step in state["steps"]:
+        if step["name"] in ("trim", "clips"):
+            step["done"] = False
+    return state
+
+
+def test_clips_step_waits_until_every_clip_is_checked(page: Page, match: Match) -> None:
+    _finished(match, "trim")
+    spans = json.loads((match.review / "spans.json").read_text())
+    spans["spans"].append({"start": 65.0, "end": 69.0})  # no ball seen: someone has to look
+    (match.review / "spans.json").write_text(json.dumps(spans))
+    page.goto(f"{match.address}/edit?video={VIDEO_ID}&step=clips")
+    onward = page.get_by_role("button", name="Next: Find players")
+    expect(onward).to_be_disabled()
+    page.get_by_role("button", name="Go to the next one to check").click()
+    page.keyboard.press("l")
+    expect(onward).to_be_enabled(timeout=2000)  # at once, not at the bar's next look every 5 seconds
+
+
+def test_find_step_waits_for_players(page: Page, match: Match) -> None:
+    match.forget("guide.json", "person_detections.npz")
+    page.goto(match.rallies_page)
+    page.wait_for_url("**step=find**")
+    expect(page.get_by_role("button", name="Find players", exact=True)).to_be_visible()
+    expect(page.get_by_role("button", name="Next: Name everyone")).to_be_disabled()
+
+
+def test_names_step_waits_until_people_are_named(page: Page, match: Match) -> None:
+    match.forget("guide.json", "roster.json")
+    page.route("**/api/people", lambda route: route.fulfill(json=_one_unnamed_card()))
+    page.goto(match.rallies_page)
+    page.wait_for_url("**/people?step=names")
+    page.wait_for_function("window.nobodyLeftToName && cards.length === 1")
+    expect(page.get_by_role("button", name="Next: Check guesses")).to_be_disabled()
+
+
+def _one_unnamed_card() -> dict:
+    picture = {"track": 1, "t": 6.0, "box": [500, 500, 620, 900], "clips": [1], "seconds": 57}
+    return {"ready": True, "named": 0, "names": [], "cards": [{"shirt": None, "name": None, "pictures": [picture]}]}
+
+
+def test_guesses_step_waits_until_no_pictures_are_left(page: Page, match: Match) -> None:
+    _finished(match, "trim", "clips", "names")
+    page.route("**/api/stretch*", lambda route: route.abort())  # its pictures need a model to cut people out
+    page.goto(match.rallies_page)
+    page.wait_for_url("**step=guesses**")
+    page.wait_for_function("window.guessPicturesLeft() === 1")
+    onward = page.get_by_role("button", name="Next: Label rallies")
+    expect(onward).to_be_disabled()
+    page.keyboard.press("Enter")  # the picture is them: name it
+    page.wait_for_function("window.guessPicturesLeft() === 0")
+    expect(onward).to_be_enabled()
+
+
+def test_rallies_step_waits_for_every_rally(page: Page, match: Match) -> None:
+    page.goto(match.rallies_page)
+    page.wait_for_url("**/rallies?step=rallies")
+    page.wait_for_selector("#bar .marker")
+    onward = page.get_by_role("button", name="Next: Stats and export")
+    for done in range(3):
+        expect(page.locator("#progress")).to_contain_text(f"{done} done")
+        expect(onward).to_be_disabled()
+        page.click("#touchesDone")
+        page.keyboard.press("n")
+        page.keyboard.press("1")
+    expect(onward).to_be_enabled()
+
+
+@pytest.mark.parametrize("address", ["/rallies?step=rallies", "/people?step=names"])
+def test_a_shut_step_cannot_be_opened_by_its_address(page: Page, match: Match, address: str) -> None:
+    page.goto(f"{match.address}/edit?video={VIDEO_ID}&step=stats")  # opens the video
+    page.wait_for_selector(".guide .now")
+    match.forget("court.json", "guide.json", "roster.json")  # a step already done stays open
+    page.goto(match.address + address, wait_until="commit")  # it is sent on while still loading
+    expect(page.locator("#courtSave")).to_be_visible()
+    expect(page.locator(".guide .steps .current")).to_contain_text("Fit the court")

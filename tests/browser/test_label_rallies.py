@@ -421,6 +421,18 @@ def test_a_rally_that_could_not_be_saved_is_not_counted_as_done(rally: Page) -> 
     expect(rally.locator("#progress")).to_have_text("Rally 1 of 3 · 0 done")
 
 
+def test_a_slow_save_does_not_undo_a_newer_one(rally: Page, match: Match) -> None:
+    # Bug: each save holds every label, so an older one landing last took the newer labels out of the file.
+    held = _hold_first(rally, "**/api/touches", "PUT")
+    rally.keyboard.press("1")
+    rally.evaluate("focusOn(1)")
+    rally.keyboard.press("2")
+    rally.wait_for_timeout(300)
+    held[0].continue_()
+    rally.wait_for_timeout(500)
+    assert [touch["player"] for touch in match.saved_touches()["touches"]] == ["p1", "p2"]
+
+
 # ---- The timeline
 
 def test_a_long_rally_scrolls_and_a_short_one_fills_the_timeline(rally: Page) -> None:

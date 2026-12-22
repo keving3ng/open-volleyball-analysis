@@ -393,12 +393,22 @@
     for (const button of document.querySelectorAll("#howChoices button")) button.classList.toggle("picked", button.dataset.how === how);
   }
 
+  let lastSave = Promise.resolve();
+
+  function put(path, labels) {
+    // One save at a time: each holds every rally, so one landing late would undo a newer one. Resolves to whether it was saved.
+    const body = JSON.stringify(labels);
+    lastSave = lastSave.then(async () => {
+      const response = await fetch(path, { method: "PUT", headers: { "Content-Type": "application/json" }, body }).catch(() => null);
+      return Boolean(response && response.ok);
+    });
+    return lastSave;
+  }
+
   async function saveResults() {
     const labelled = rallies.filter((rally) => rally.winner && rally.how)
       .map(({ start, end, winner, how }) => ({ start, end, winner, how }));
-    const response = await fetch("/api/outcomes", { method: "PUT", headers: { "Content-Type": "application/json" },
-                                                     body: JSON.stringify({ rallies: labelled }) }).catch(() => null);
-    if (response && response.ok) return true;
+    if (await put("/api/outcomes", { rallies: labelled })) return true;
     document.getElementById("guessNote").textContent = "Not saved: is the editor still running?";
     slideTo("resultStep");
     return false;
@@ -1141,9 +1151,7 @@
     const checked = rallies.filter((each) => each.checked).map(({ start, end }) => ({ start, end }));
     const unfinished = rallies.filter((each) => each.left)
       .map(({ start, end, left }) => ({ start, end, left: left.map(({ t }) => t) }));
-    const response = await fetch("/api/touches", { method: "PUT", headers: { "Content-Type": "application/json" },
-                                                    body: JSON.stringify({ touches, checked, unfinished }) }).catch(() => null);
-    const saved = Boolean(response && response.ok);
+    const saved = await put("/api/touches", { touches, checked, unfinished });
     if (!saved) {
       document.getElementById("touchTitle").textContent = "Not saved: is the editor still running?";
       slideTo("touchStep");

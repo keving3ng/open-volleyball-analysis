@@ -46,6 +46,8 @@ FEWEST_TO_CORRECT = 20
 MOST_SPREAD = 2.0  # metres: the places can't be trusted when people at the ball are usually further off than this
 FARTHEST = 3.0  # metres: further off than this says no more
 ROUNDS = 8
+NEAREST_BALL = 2.0  # metres in front of the camera: a fitted ball nearer than this is the fit failing, not the ball
+WORST_FIT_PIXELS = 2 * BALL_PIXELS  # a falling ball fitted to a flight passes about this near its sightings, usually
 
 Vector = np.ndarray
 
@@ -126,8 +128,10 @@ def camera_for(court: CourtMap) -> Camera:
     return Camera(matrix, -np.linalg.solve(matrix[:, :3], matrix[:, 3]))
 
 
-def _place_from(flight: Sequence[BallSample], time: float, camera: Camera) -> tuple[Vector, np.ndarray]:
-    """Where a falling ball seen along this flight was at `time`, in metres, and how sure that is (a covariance)."""
+def _place_from(flight: Sequence[BallSample], time: float, camera: Camera) -> tuple[Vector, np.ndarray] | None:
+    """Where a falling ball seen along this flight was at `time`, in metres, and how sure that is (a covariance). None when
+    no falling ball fits what was seen: the flight held another touch or a misread, or the fit fell back on the camera
+    itself, which every sight line passes through."""
     since = np.array([sample.time - time for sample in flight])
     fallen = np.column_stack([np.zeros((len(since), 2)), -GRAVITY * since**2 / 2])
     matrix = camera.matrix
@@ -147,7 +151,19 @@ def _place_from(flight: Sequence[BallSample], time: float, camera: Camera) -> tu
         where = found[:3] + since[:, None] * found[3:] + fallen
         away = np.tile(np.maximum(where @ matrix[2, :3] + matrix[2, 3], 1.0), 2) * BALL_PIXELS
         weights = 1 / away / np.sqrt(1 + ((lines @ found - right) / away)**2)
+    if not _is_falling_ball(found[:3] + since[:, None] * found[3:] + fallen, flight, matrix):
+        return None
     return found[:3], np.linalg.pinv(weighted.T @ weighted)[:3, :3]
+
+
+def _is_falling_ball(where: np.ndarray, flight: Sequence[BallSample], matrix: np.ndarray) -> bool:
+    """True when the fitted path stays well in front of the camera and passes near most of the sightings."""
+    shown = matrix @ np.column_stack([where, np.ones(len(where))]).T
+    if shown[2].min() < NEAREST_BALL:
+        return False
+    seen = np.array([[sample.x, sample.y] for sample in flight])
+    misses = np.linalg.norm(shown[:2].T / shown[2][:, None] - seen, axis=1)
+    return float(np.median(misses)) <= WORST_FIT_PIXELS
 
 
 def _floor(court: CourtMap, box: Box) -> Vector:
@@ -183,7 +199,7 @@ class BallDepth:
         after = min((moment for moment in self._moments if moment > time + SAME_MOMENT), default=time + LONGEST_FLIGHT)
         flights = [self._flight(max(before, time - LONGEST_FLIGHT) + SKIPPED_SECONDS, time - SKIPPED_SECONDS),
                    self._flight(time + SKIPPED_SECONDS, min(after, time + LONGEST_FLIGHT) - SKIPPED_SECONDS)]
-        found = [_place_from(flight, time, camera) for flight in flights if flight]
+        found = [fit for fit in (_place_from(flight, time, camera) for flight in flights if flight) if fit is not None]
         if not found:
             return None
         trust = [np.linalg.inv(doubt + np.eye(3) * DRAG_METRES**2) for _, doubt in found]
@@ -212,6 +228,11 @@ class BallDepth:
         index = bisect_left(self._ball, time, key=lambda sample: sample.time)
         near = min(self._ball[max(index - 1, 0):index + 1], key=lambda sample: abs(sample.time - time), default=None)
         return None if near is None or abs(near.time - time) > SKIPPED_SECONDS else (near.x, near.y)
+
+    def is_trusted(self, time: float) -> bool:
+        """True when this camera position's places could be checked against people, so far_from usually has an answer."""
+        court = map_at(self._maps, time)
+        return court is not None and self._corrections.get(court) is not None
 
     def far_from(self, boxes: dict[str, Box | None], time: float) -> dict[str, float] | None:
         """How far each person stood from under the ball: 0 right there, more the further, up to a limit, and less the

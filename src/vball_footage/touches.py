@@ -20,7 +20,7 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
 from vball_footage.ball import BallSample
-from vball_footage.ball_path import bend_times
+from vball_footage.ball_path import bend_times, gentle_bends, serve_time
 from vball_footage.roster import Roster, player_for, stretches_of
 
 TOUCHES_FILE_NAME = "touches.json"
@@ -39,7 +39,8 @@ AWAY_COST = 0.1  # and for each box height from where that was
 # The likeliest player's lead over the next, in box heights, and how often they were then the one who touched it. Measured
 # on 94 rallies of three videos, counting a proposal that was no touch as wrong.
 CHANCE_BY_LEAD = ((0.3, 0.58), (0.15, 0.41), (-math.inf, 0.29))
-CHANCE_BY_LEAD_WITH_DEPTH = ((1.0, 0.93), (0.6, 0.85), (0.3, 0.54), (-math.inf, 0.34))  # when ball_depth.py had its say
+CHANCE_BY_LEAD_WITH_DEPTH = ((1.0, 0.92), (0.6, 0.76), (0.3, 0.41), (-math.inf, 0.32))  # when ball_depth.py had its say
+CHANCE_WITH_NO_FLIGHT = 0.1  # when it usually has, but no falling ball fits this moment: most often it was no touch
 REACH = 0.5  # box heights: a ball further than this from everyone wasn't touched
 KNEES = 0.3  # of a person's height: a ball turning lower than this hit the floor; 1 of 192 labelled touches was lower
 TENTHS = 10
@@ -135,13 +136,14 @@ def write_touches(labels: TouchLabels, path: Path) -> None:
 
 
 def propose_touches(ball: list[BallSample], start: float, end: float) -> list[float]:
-    """The serve (the ball's first sighting) and the times the ball's path bends sharply, at most one per
-    SAME_TOUCH_SECONDS. `ball` has had its misreads taken out (ball_path.without_misreads)."""
+    """The serve and the times the ball's path bends, sharp bends before gentle ones, at most one per SAME_TOUCH_SECONDS. `ball` has had its misreads taken out (ball_path.without_misreads)."""
     seen = [sample for sample in ball if sample.detected and start <= sample.time <= end]
     if not seen:
         return []
-    serve = seen[0].time
-    return [serve, *(time for time in bend_times(seen, SAME_TOUCH_SECONDS) if time - serve >= SAME_TOUCH_SECONDS)]
+    serve = serve_time(seen)
+    sharp = bend_times(seen, SAME_TOUCH_SECONDS)
+    bends = sorted([*sharp, *gentle_bends(seen, SAME_TOUCH_SECONDS, sharp)])
+    return [serve, *(time for time in bends if time - serve >= SAME_TOUCH_SECONDS)]
 
 
 def ball_at(ball: list[BallSample], time: float) -> tuple[float, float] | None:
@@ -277,10 +279,12 @@ def nearest_first(distances: dict[str, float]) -> list[str]:
     return sorted(distances, key=distances.__getitem__)[:TOUCHER_CHOICES]
 
 
-def chance_of_nearest(distances: Iterable[float], has_depth: bool = False) -> float | None:
+def chance_of_nearest(distances: Iterable[float], has_depth: bool = False, has_flight: bool = True) -> float | None:
     """How often the nearest player was the toucher in hand-labelled rallies, by how much further the next one was."""
     nearest = sorted(distances)[:2]
     if not nearest:
         return None
+    if not has_flight:
+        return CHANCE_WITH_NO_FLIGHT
     lead = nearest[1] - nearest[0] if len(nearest) > 1 else math.inf
     return next(chance for least, chance in (CHANCE_BY_LEAD_WITH_DEPTH if has_depth else CHANCE_BY_LEAD) if lead > least)

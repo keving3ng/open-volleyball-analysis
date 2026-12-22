@@ -92,8 +92,9 @@ class TouchGuesser:
         if far is not None:
             costs = {player: cost + DEPTH_WEIGHT * far[player] for player, cost in costs.items()}
         ordered = sorted(costs.values())
-        return {"choices": nearest_first(costs), "chance": chance_of_nearest(ordered, far is not None),
-                "chance_of_second": chance_of_nearest(ordered[1:], far is not None)}
+        has_flight = far is not None or self._depth is None or not self._depth.is_trusted(time)
+        return {"choices": nearest_first(costs), "chance": chance_of_nearest(ordered, far is not None, has_flight),
+                "chance_of_second": chance_of_nearest(ordered[1:], far is not None, has_flight)}
 
 
 def server_choices(past: list[PastRally], sightings: Sightings, time: float) -> list[str]:

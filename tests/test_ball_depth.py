@@ -68,5 +68,29 @@ def test_someone_in_front_of_the_toucher_is_told_from_them() -> None:
     assert far["toucher"] < far["in front"] <= far["unseen"]
 
 
+def _told_apart(depth: BallDepth) -> bool:
+    in_front = CENTRE[:2] + (FAR - CENTRE[:2]) * 0.5
+    far = depth.far_from({"toucher": _person(FAR), "in front": _person(in_front)}, HITS[3])
+    return far is not None and far["toucher"] < far["in front"]
+
+
+def test_a_flight_running_on_past_a_touch_nobody_proposed_is_left_out() -> None:
+    # Regression: two arcs fitted as one falling ball put it on the camera, as sure as could be, so everyone was as far.
+    people = [_person(NEAR), _person(FAR)]
+    everyone = {tenth: people for tenth in range(round(HITS[-1] * 10) + 10)}
+    unproposed = HITS[4]
+    assert _told_apart(BallDepth(_rally(), [COURT], [hit for hit in HITS[:-1] if hit != unproposed], everyone))
+
+
+def test_a_flight_of_misreads_is_left_out() -> None:
+    # Regression: something bright at the top of the frame taken for the ball after a touch outweighed the true flight before it.
+    misread_from, misread_to = HITS[3] + 0.3, HITS[4]
+    ball = [BallSample(sample.time, sample.x + 300, 10.0, True) if misread_from < sample.time < misread_to else sample
+            for sample in _rally()]
+    people = [_person(NEAR), _person(FAR)]
+    everyone = {tenth: people for tenth in range(round(HITS[-1] * 10) + 10)}
+    assert _told_apart(BallDepth(ball, [COURT], HITS[:-1], everyone))
+
+
 def test_nothing_is_said_when_nobody_was_ever_where_the_ball_was() -> None:
     assert _depth([COURT], []).far_from({"p1": _person(FAR)}, HITS[3]) is None

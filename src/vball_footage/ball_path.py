@@ -24,6 +24,17 @@ GRAVITY = 1500.0  # pixels per second squared; anything from 1000 to 1500 found 
 MIN_KICK = 650.0  # pixels per second of velocity change
 MIN_TURN_DEGREES = 20.0
 MIN_BESIDE = 2  # sightings either side, counting the bend's own
+GENTLE_SECONDS = 0.5  # of path either side of a gentle bend
+GENTLE_BESIDE = 3  # sightings needed either side of one
+CLEAR_KICK = 12.0  # how many times over its own uncertainty a gentle bend's velocity change must be
+WOBBLE = 5.0  # pixels a sighting is usually off by
+WOBBLE_ALLOWED = 3.0  # times that, before a sighting counts for less
+FIT_ROUNDS = 4  # each round trusts the sightings furthest off the path less
+STEADY = np.diag([1e-9, 1e-9, 1e-4, 1e-9])  # keeps a fit to a few sightings from running away
+TOSS_DRIFT = 40.0  # pixels: a ball that stays this near to where it was first seen, sideways,
+TOSS_SECONDS = 0.6  # for this long, is being tossed up for a serve
+TOSS_SIGHTINGS = 2  # seen there at least this often: one odd sighting well before the serve is no toss
+HIT_SECONDS = 0.35  # it was hit within this long before it left there
 SMOOTH_SECONDS = 0.1
 SEEN_SECONDS = 0.02  # a sighting this near a moment is that moment's own frame
 MEET_SECONDS = 0.3  # the ball seen this soon before and after a moment tells where it was then
@@ -116,6 +127,56 @@ def bend_times(seen: Sequence[BallSample], apart: float) -> list[float]:
         if all(abs(seen[index].time - seen[other].time) >= apart for other in chosen):
             chosen.append(index)
     return sorted(seen[index].time for index in chosen)
+
+
+def _clearness(since: np.ndarray, places: np.ndarray) -> float:
+    """How clearly the ball's velocity changed at time 0: the change over its uncertainty. One smooth fall is fitted to
+    the path either side with a sudden change of velocity in the middle, and the size of that change is compared with
+    how well the sightings pin it down."""
+    shape = np.column_stack([np.ones(len(since)), since, since**2, np.maximum(since, 0.0)])
+    trust = np.ones(len(since))
+    for _ in range(FIT_ROUNDS):
+        trusted = shape * trust[:, None]
+        spread = np.linalg.inv(trusted.T @ trusted + STEADY)
+        fit = spread @ (trusted.T @ (places * trust[:, None]))
+        off = np.linalg.norm(places - shape @ fit, axis=1)
+        trust = 1 / np.sqrt(1 + (off / (WOBBLE_ALLOWED * WOBBLE)) ** 2)
+    spare = max(1, len(since) - shape.shape[1])
+    variance = max(WOBBLE**2, float((trust**2 * off**2).sum()) / spare / places.shape[1])
+    return float(np.hypot(*fit[-1])) / math.sqrt(variance * float(spread[-1, -1]))
+
+
+def gentle_bends(seen: Sequence[BallSample], apart: float, taken: Sequence[float]) -> list[float]:
+    """When the path changes too little for bend_times but too clearly to be wobble: a soft pass that hardly turns, or a
+    tip. Clearest first choice, none within `apart` seconds of another or of a time already taken; in time order."""
+    times = np.array([sample.time for sample in seen])
+    places = np.array([[sample.x, sample.y] for sample in seen])
+    bends = []
+    for index, time in enumerate(times):
+        first = int(np.searchsorted(times, time - GENTLE_SECONDS))
+        last = int(np.searchsorted(times, time + GENTLE_SECONDS, side="right"))
+        if index - first < GENTLE_BESIDE or last - index - 1 < GENTLE_BESIDE:
+            continue
+        clearness = _clearness(times[first:last] - time, places[first:last])
+        if clearness > CLEAR_KICK:
+            bends.append((clearness, float(time)))
+    chosen: list[float] = []
+    for _, time in sorted(bends, reverse=True):
+        if all(abs(time - other) >= apart for other in [*taken, *chosen]):
+            chosen.append(time)
+    return sorted(chosen)
+
+
+def serve_time(seen: Sequence[BallSample]) -> float:
+    """When the serve was hit. Usually that is the first sighting, the server being out of the picture or the ball too
+    fast to see before. When it is first seen going up and down in one place, that was the toss, and the hit is where
+    it was lowest just before it flew off."""
+    first = seen[0]
+    away = next((index for index, sample in enumerate(seen) if abs(sample.x - first.x) > TOSS_DRIFT), 0)
+    left = seen[away].time
+    if away < TOSS_SIGHTINGS or left - first.time < TOSS_SECONDS:
+        return first.time
+    return max((sample for sample in seen if left - HIT_SECONDS <= sample.time <= left), key=lambda sample: sample.y).time
 
 
 def smoothed(seen: Sequence[BallSample], bends: list[float]) -> list[BallSample]:

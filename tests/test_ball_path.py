@@ -5,6 +5,8 @@ from vball_footage.ball_path import (
     Contact,
     bend_times,
     contact_at,
+    gentle_bends,
+    serve_time,
     smoothed,
     without_misreads,
 )
@@ -71,3 +73,39 @@ def test_a_touch_in_plain_sight_is_where_it_was_seen_and_one_long_after_is_unkno
     path = _down_and_up(0)
     assert contact_at(path, path[11].time) == Contact(path[11].x, path[11].y, False)
     assert contact_at(path, path[-1].time + 1) is None
+
+
+def _soft_pass(kick: float) -> list[BallSample]:
+    """A ball that keeps going the same way but is slowed at 1 second, with a little wobble."""
+    times = [frame / 30 for frame in range(61)]
+    return [BallSample(t, 1000 * t - kick * max(t - 1, 0) + 3 * (-1) ** round(t * 30), 300 + 750 * (t - 1) ** 2, True) for t in times]
+
+
+def test_a_soft_pass_that_hardly_turns_the_ball_is_a_gentle_bend() -> None:
+    seen = _soft_pass(kick=630)
+    assert bend_times(seen, APART) == []
+    assert gentle_bends(seen, APART, []) == [pytest.approx(1.0, abs=0.1)]
+
+
+def test_wobble_alone_is_no_gentle_bend() -> None:
+    assert gentle_bends(_soft_pass(kick=0), APART, []) == []
+
+
+def test_a_gentle_bend_beside_a_time_already_taken_is_left_out() -> None:
+    assert gentle_bends(_soft_pass(kick=630), APART, [1.1]) == []
+
+
+def _serve(toss_seconds: float) -> list[BallSample]:
+    """A ball tossed straight up from 2.0 seconds, hit as it comes down to where it left, then away to the side."""
+    frames = round(toss_seconds * 30)
+    toss = [BallSample(2 + n / 30, 500, 600 - 400 * (n / frames) * (1 - n / frames), True) for n in range(frames)]
+    hit = 2 + toss_seconds
+    return toss + [BallSample(hit + n / 30, 500 + 900 * n / 30, 600 - 300 * n / 30, True) for n in range(20)]
+
+
+def test_a_serve_seen_from_the_toss_is_timed_at_the_hit() -> None:
+    assert serve_time(_serve(toss_seconds=1.0)) == pytest.approx(3.0, abs=0.05)
+
+
+def test_a_serve_first_seen_in_flight_is_timed_at_its_first_sighting() -> None:
+    assert serve_time(_serve(toss_seconds=1.0)[30:]) == pytest.approx(3.0)

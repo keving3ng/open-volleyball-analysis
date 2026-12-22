@@ -184,7 +184,8 @@
     const [state, results] = await Promise.all(["/api/touches", "/api/outcomes"].map(async (path) => (await fetch(path)).json()));
     // Both lists are the saved clips in order.
     rallies = state.rallies.map((rally, index) => ({ ...rally, winner: results.rallies[index].winner,
-                                                     how: results.rallies[index].how, guess: results.rallies[index].guess }));
+                                                     how: results.rallies[index].how, guess: results.rallies[index].guess,
+                                                     howGuess: results.rallies[index].how_guess }));
     howList = results.how;
     noPoint = results.no_point;
     replayed = results.replayed;
@@ -226,14 +227,22 @@
     }
     for (const button of document.querySelectorAll("#howChoices button")) {
       button.classList.toggle("picked", pickedWinner === rally.winner && button.dataset.how === rally.how);
+      button.classList.toggle("guess", !isSettled() && button.dataset.how === guessedHow());
     }
     const unnamed = items.filter((item) => item.player === undefined).length;
     const leftOut = choosingResult && unnamed ? `${unnamed} unnamed ${unnamed === 1 ? "touch" : "touches"} will be left out. ` : "";
     let note = "";
     if (choosingResult && isSettled()) note = "Enter keeps this and goes on.";
+    else if (guessedHow()) note = `Our guess: ${HOW_LABELS[guessedHow()].toLowerCase()}, from the touches. Enter takes it.`;
     else if (!pickedWinner && rally.guess) note = `Our guess: ${rally.guess} side, from who serves next. Enter takes it.`;
     document.getElementById("guessNote").textContent = leftOut + note;
     if (!choosingResult) slideTo("touchStep");
+  }
+
+  function guessedHow() {
+    // How it likely ended, once the winner is picked; the server works it out from the touches named so far.
+    const guesses = rallies[current].howGuess;
+    return (choosingResult && guesses && guesses[pickedWinner]) || null;
   }
 
   function isSettled() {
@@ -248,6 +257,7 @@
     const item = items[focus];
     const unnamed = items.filter((each) => each.player === undefined).length;
     choosingResult = true;
+    rally.howGuess = null;  // made before the last touches were named
     showBallMark(false);
     document.getElementById("touchTitle").textContent = unnamed
       ? `${unnamed} unnamed ${unnamed === 1 ? "touch" : "touches"} will be left out. Click one on the timeline to name it.`
@@ -260,6 +270,7 @@
     video.playbackRate = 1;
     video.currentTime = item && !rally.checked ? item.t : rally.start;
     video.play();
+    refreshGuesses().then(() => { if (choosingResult && rallies[current] === rally) drawResult(); });
   }
 
   function pickWinner(side) {
@@ -317,7 +328,7 @@
     // Each result tells which end of the court means which side, so the guesses improve as you go.
     const response = await fetch("/api/outcomes").catch(() => null);
     if (!response || !response.ok) return;
-    (await response.json()).rallies.forEach((fresh, index) => { rallies[index].guess = fresh.guess; });
+    (await response.json()).rallies.forEach((fresh, index) => Object.assign(rallies[index], { guess: fresh.guess, howGuess: fresh.how_guess }));
   }
 
   async function refreshTouchers() {
@@ -330,6 +341,7 @@
   function enter() {
     if (!choosingResult) { chooseResult(); return; }
     if (isSettled()) { pickHow(rallies[current].how); return; }
+    if (guessedHow()) { pickHow(guessedHow()); return; }
     if (!pickedWinner && rallies[current].guess) pickWinner(rallies[current].guess);
   }
 

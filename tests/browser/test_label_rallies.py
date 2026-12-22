@@ -201,6 +201,27 @@ def test_a_finished_rally_keeps_only_its_named_touches(rally: Page, match: Match
     assert len(match.saved_touches()["touches"]) == 1
 
 
+def test_how_it_ended_is_suggested_and_enter_takes_it(rally: Page) -> None:
+    # The second rally's winner serves the third, so once it has one the named team's side is known.
+    _show(rally, 1)
+    rally.click("#touchesDone")
+    rally.keyboard.press("n")
+    rally.keyboard.press("1")
+    expect(rally.locator("#progress")).to_contain_text("Rally 3 of 3 · 1 done")
+    for _ in HITS[SHORT][1:]:
+        rally.evaluate("focusOn(1)")
+        _press_and_save(rally, "x")
+    rally.evaluate("focusOn(0)")
+    _press_and_save(rally, "1")
+    rally.wait_for_function("choosingResult")
+    rally.keyboard.press("n")
+    expect(rally.locator("#howChoices button.guess")).to_contain_text("Ace")
+    rally.keyboard.press("f")
+    expect(rally.locator("#howChoices button.guess")).to_contain_text("Serve error")
+    rally.keyboard.press("Enter")
+    rally.wait_for_function("rallies[2].how === 'serve_error' && rallies[2].winner === 'far'")
+
+
 def test_a_failed_save_loses_nothing(rally: Page) -> None:
     _press_and_save(rally, "x")
     kept = _times(rally)

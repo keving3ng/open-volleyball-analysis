@@ -31,6 +31,7 @@ from vball_footage.court import (
 from vball_footage.court_frame import FRAME_FILE_NAME, court_frame
 from vball_footage.court_lines import FloorLine, find_floor_lines
 from vball_footage.dead_time import Span
+from vball_footage.ending_guess import guess_endings
 from vball_footage.export import (
     ExportOptions,
     export_file_name,
@@ -47,6 +48,7 @@ from vball_footage.player_stats import player_stats
 from vball_footage.player_suggest import Suggester, on_court_tracks, split_touched
 from vball_footage.rally_outcomes import (
     OUTCOMES_FILE_NAME,
+    SIDES,
     outcomes_from,
     outcomes_state,
     read_outcomes,
@@ -354,7 +356,7 @@ def make_handler(session: EditorSession, port: int) -> type[BaseHTTPRequestHandl
                 ball = _ball_place(files, time) if time is not None else None
                 self._send_bytes(json.dumps({"choices": choices, "ball": ball}).encode(), "application/json")
             elif self.path == "/api/outcomes":
-                state = outcomes_state(files.spans_json, files.ball_track, _court_path(files))
+                state = _outcomes_page(files)
                 self._send_bytes(json.dumps(state).encode(), "application/json")
             elif self.path == "/api/court/frame":
                 self._send_bytes(json.dumps(_court_frame(files)).encode(), "application/json")
@@ -980,6 +982,17 @@ def _touches_page(files: EditorFiles) -> dict[str, object]:
     ball, tracks, roster = _touch_inputs(files)
     return touches_state(spans, ball, tracks, roster, read_touches(files.spans_json.parent / TOUCHES_FILE_NAME),
                          read_outcomes(files.spans_json.parent / OUTCOMES_FILE_NAME))
+
+
+def _outcomes_page(files: EditorFiles) -> dict[str, object]:
+    """Every clip's result and guessed winner, with how it likely ended for either winner."""
+    state = outcomes_state(files.spans_json, files.ball_track, _court_path(files))
+    touches = read_touches(files.spans_json.parent / TOUCHES_FILE_NAME).touches
+    rallies = state["rallies"]
+    touchers = [[touch.player for touch in touches if rally["start"] <= touch.t <= rally["end"]] for rally in rallies]
+    winners = {index: rally["winner"] for index, rally in enumerate(rallies) if rally["winner"] in SIDES}
+    guesses = guess_endings(touchers, winners)
+    return state | {"rallies": [rally | {"how_guess": guess} for rally, guess in zip(rallies, guesses, strict=True)]}
 
 
 def _touchers_at(files: EditorFiles, time: float) -> list[str]:

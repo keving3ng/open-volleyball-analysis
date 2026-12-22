@@ -67,7 +67,7 @@ check clips, find players, name everyone, check guesses, who won each rally, tou
 what to do in the current step and how much is left, and its button goes to the next one. You can call a step done
 early, or go to any step by clicking it. For just the cut video, check the clips and export. The video list shows how
 far along each video is. **Find players** runs in the background; on the command line it is
-`uv run --extra tracking open-volleyball --track-only --work-dir work/my-game`. Everything else is under **More tools**.
+`uv run --extra tracking open-volleyball --track-only --work-dir work/my-game`. For a later set of the same day, `--names-from work/my-first-set --work-dir work/my-game` then names the same players in it as guesses to check. Everything else is under **More tools**.
 
 ### Fixing clips by hand
 

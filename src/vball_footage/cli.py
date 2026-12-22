@@ -17,10 +17,12 @@ from vball_footage.ball import (
 )
 from vball_footage.carry_names import replace_tracks
 from vball_footage.court import (
+    COURT_FILE_NAME,
     GUESS_FILE_NAME,
     GUESS_SECONDS_INTO_MATCH,
     frame_at,
     guess_court,
+    read_court_maps,
     write_court_maps,
 )
 from vball_footage.dead_time import (
@@ -31,6 +33,7 @@ from vball_footage.dead_time import (
     pad_spans,
     video_duration,
 )
+from vball_footage.earlier_names import names_from_earlier, read_people
 from vball_footage.editor import EditorFiles, EditorSession, serve
 from vball_footage.intake import resolve_source
 from vball_footage.library import FolderLibrary
@@ -42,6 +45,7 @@ from vball_footage.pipeline import (
     run_steps,
     video_minutes,
 )
+from vball_footage.player_suggest import on_court_tracks
 from vball_footage.reid import EMBEDDINGS_FILE_NAME
 from vball_footage.review import (
     BALL_TRACK_FILE_NAME,
@@ -53,6 +57,13 @@ from vball_footage.review import (
     render_scrub_proxy,
     write_spans_csv,
     write_spans_json,
+)
+from vball_footage.roster import (
+    BOXES_FILE_NAME,
+    ROSTER_FILE_NAME,
+    TRACKS_FILE_NAME,
+    write_named_boxes,
+    write_roster,
 )
 from vball_footage.tracking import run_tracking, select_device
 
@@ -79,6 +90,8 @@ def build_parser() -> argparse.ArgumentParser:
                         help="find and follow players in the clips saved in spans.json, without cutting again")
     parser.add_argument("--track", action="store_true",
                         help="after processing, detect and track people on the play spans")
+    parser.add_argument("--names-from", type=Path, metavar="WORK_DIR",
+                        help="name the players found in --work-dir from an earlier set of the same day, already named")
     parser.add_argument("--port", type=int, default=DEFAULT_PORT, help="port for the trim editor")
     parser.add_argument("--cutter", choices=["ball", "motion"], default="ball",
                         help="how to find rallies: ball tracking (default) or whole-frame motion")
@@ -216,6 +229,22 @@ def _render_saved_clips(work_dir: Path) -> None:
     print(f"{len(spans)} clips rendered to {review_dir / 'kept_spans.mp4'}", flush=True)
 
 
+def _name_from_earlier(review_dir: Path, earlier_dir: Path) -> int:
+    if (review_dir / ROSTER_FILE_NAME).exists():
+        print(f"{review_dir} already has names; they are left alone", file=sys.stderr)
+        return 2
+    found, earlier = read_people(review_dir), read_people(earlier_dir)
+    if found is None or earlier is None:
+        print("Both sets need their players found first (--track-only)", file=sys.stderr)
+        return 2
+    maps = read_court_maps(review_dir / COURT_FILE_NAME)
+    roster = names_from_earlier(found, earlier, on_court_tracks(found.tracks, maps) if maps else None)
+    write_roster(roster, review_dir / ROSTER_FILE_NAME)
+    write_named_boxes(review_dir / TRACKS_FILE_NAME, roster, review_dir / BOXES_FILE_NAME)
+    print(f"{len(roster.accepted)} stretches named, {len(roster.other_team)} given to the other team", flush=True)
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
@@ -227,6 +256,8 @@ def main(argv: list[str] | None = None) -> int:
         _run_tracking(video, args.work_dir)
         _embed_players(video, args.work_dir)
         return 0
+    if args.names_from:
+        return _name_from_earlier(_review_dir(args.work_dir), _review_dir(args.names_from))
     if args.source is None:
         parser.error("a source video is required unless --library is given")
     if args.edit_only:

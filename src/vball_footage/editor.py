@@ -20,6 +20,7 @@ from vball_footage.ball import (
 )
 from vball_footage.ball_path import bend_times, contact_at, smoothed, without_misreads
 from vball_footage.body_outline import Outliner
+from vball_footage.camera_file import CAMERA_FILE_NAME, read_camera
 from vball_footage.camera_moves import camera_moves
 from vball_footage.card_answers import answer_from, apply_answer, fill_in
 from vball_footage.court import (
@@ -1020,14 +1021,16 @@ def _stats_page(files: EditorFiles) -> dict[str, object]:
 def _guesser(files: EditorFiles) -> TouchGuesser:
     """Made once and kept until a file it reads changes: labelling a rally changes none of them."""
     review = files.spans_json.parent
-    paths = [files.spans_json, review / TRACKS_FILE_NAME, review / ROSTER_FILE_NAME, _court_path(files), files.ball_track]
+    paths = [files.spans_json, review / TRACKS_FILE_NAME, review / ROSTER_FILE_NAME, _court_path(files), files.ball_track,
+             review / CAMERA_FILE_NAME]
     return _guesser_as_of(files, tuple(path.stat().st_mtime_ns if path is not None and path.exists() else None for path in paths))
 
 
 @lru_cache(maxsize=2)
 def _guesser_as_of(files: EditorFiles, changed: tuple[int | None, ...]) -> TouchGuesser:  # noqa: ARG001 - only tells versions apart
     ball, tracks, roster = _touch_inputs(files)
-    return TouchGuesser(_saved_spans(files), ball, tracks, roster, read_court_maps(_court_path(files)))
+    return TouchGuesser(_saved_spans(files), ball, tracks, roster, read_court_maps(_court_path(files)),
+                        read_camera(files.spans_json.parent / CAMERA_FILE_NAME))
 
 
 def _touches_page(files: EditorFiles) -> dict[str, object]:

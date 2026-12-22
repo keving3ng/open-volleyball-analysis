@@ -2,6 +2,7 @@
 
 from vball_footage.ball import BallSample
 from vball_footage.ball_depth import BallDepth
+from vball_footage.camera_file import SolvedCamera
 from vball_footage.court import CourtMap
 from vball_footage.rally_outcomes import RallyOutcome, label_for
 from vball_footage.roster import Roster
@@ -13,6 +14,10 @@ from vball_footage.servers import (
     likely_servers,
 )
 from vball_footage.touches import (
+    CHANCE_BY_LEAD,
+    CHANCE_BY_LEAD_WITH_CAMERA,
+    CHANCE_BY_LEAD_WITH_DEPTH,
+    CHANCE_WITH_NO_FLIGHT,
     SAME_CLIP_SECONDS,
     TOUCHER_CHOICES,
     Sightings,
@@ -64,7 +69,7 @@ class TouchGuesser:
     """Who of ours likely touched the ball at any moment of one video."""
 
     def __init__(self, spans: list[tuple[float, float]], ball: list[BallSample], tracks: list[dict], roster: Roster,
-                 maps: list[CourtMap] | None) -> None:
+                 maps: list[CourtMap] | None, solved: SolvedCamera | None = None) -> None:
         """`ball` has had its misreads taken out."""
         everyone = boxes_by_tenth(tracks)
         self._ball = ball
@@ -73,7 +78,7 @@ class TouchGuesser:
         self.proposed = [beside_someone(propose_touches(ball, *span), ball, everyone) for span in spans]
         moments = [time for times in self.proposed for time in times]
         self._told: dict[float, dict[str, object]] = {}  # every rally's guesses are asked for again after each one labelled
-        self._depth = BallDepth(ball, maps, moments, everyone) if maps else None
+        self._depth = BallDepth(ball, maps, moments, everyone, solved) if maps else None
 
     def at(self, time: float) -> dict[str, object]:
         """What _guess says of this moment, worked out once."""
@@ -92,9 +97,17 @@ class TouchGuesser:
         if far is not None:
             costs = {player: cost + DEPTH_WEIGHT * far[player] for player, cost in costs.items()}
         ordered = sorted(costs.values())
-        has_flight = far is not None or self._depth is None or not self._depth.is_trusted(time)
-        return {"choices": nearest_first(costs), "chance": chance_of_nearest(ordered, far is not None, has_flight),
-                "chance_of_second": chance_of_nearest(ordered[1:], far is not None, has_flight)}
+        chances = self._chances(time, far is not None)
+        return {"choices": nearest_first(costs), "chance": chance_of_nearest(ordered, chances),
+                "chance_of_second": chance_of_nearest(ordered[1:], chances)}
+
+    def _chances(self, time: float, has_place: bool) -> tuple[tuple[float, float], ...]:
+        """How often guesses were right when as much was known about the ball's place as at this moment."""
+        if self._depth is None or not self._depth.is_trusted(time):
+            return CHANCE_BY_LEAD
+        if not has_place:
+            return CHANCE_WITH_NO_FLIGHT
+        return CHANCE_BY_LEAD_WITH_CAMERA if self._depth.is_solved(time) else CHANCE_BY_LEAD_WITH_DEPTH
 
 
 def server_choices(past: list[PastRally], sightings: Sightings, time: float) -> list[str]:

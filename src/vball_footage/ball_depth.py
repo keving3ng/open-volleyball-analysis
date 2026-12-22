@@ -6,7 +6,8 @@ say where the camera stands. Together they give the spot on the floor the ball w
 player stood.
 
 The court is taken to be 18 by 9 metres. A fit that is a little off, or a smaller court, puts every ball too near or too
-far, so each camera position is corrected by the people seen at the ball, whoever they are.
+far, so each camera position is corrected by the people seen at the ball, whoever they are. A camera worked out from the
+painted lines (camera_file.py) is used instead of the corners when there is one.
 """
 
 import math
@@ -19,6 +20,7 @@ import cv2
 import numpy as np
 
 from vball_footage.ball import BallSample
+from vball_footage.camera_file import SolvedCamera
 from vball_footage.court import (
     FRAME_HEIGHT,
     FRAME_WIDTH,
@@ -56,6 +58,34 @@ Vector = np.ndarray
 class Camera:
     matrix: np.ndarray  # 3 x 4, from metres on the court (across, along, up) to frame pixels
     centre: Vector
+
+
+class _View:
+    """One camera position: turns what is seen into places in metres."""
+
+    def __init__(self, court: CourtMap, solved: SolvedCamera | None) -> None:
+        self._solved = solved
+        if solved is None:
+            self.camera = camera_for(court)
+            self._floor = np.diag([*COURT_METRES, 1.0]) @ homography(court)
+        else:
+            matrix = solved.matrix()
+            self.camera = Camera(matrix, np.array(solved.position))
+            self._floor = np.linalg.inv(matrix[:, [0, 1, 3]])
+
+    @property
+    def is_solved(self) -> bool:
+        return self._solved is not None
+
+    def pixels(self, points: list[tuple[float, float]]) -> np.ndarray:
+        """These pixels as `camera` would show them, without the bend of the lens when it is known."""
+        seen = np.array(points, dtype=float)
+        return seen if self._solved is None else self._solved.unbent(seen)
+
+    def feet(self, box: Box) -> Vector:
+        """Where someone stands."""
+        place = self._floor @ [*self.pixels([((box[0] + box[2]) / 2, box[3])])[0], 1.0]
+        return place[:2] / place[2]
 
 
 def _matrix(values: Vector) -> np.ndarray:
@@ -128,16 +158,15 @@ def camera_for(court: CourtMap) -> Camera:
     return Camera(matrix, -np.linalg.solve(matrix[:, :3], matrix[:, 3]))
 
 
-def _place_from(flight: Sequence[BallSample], time: float, camera: Camera) -> tuple[Vector, np.ndarray] | None:
+def _place_from(flight: Sequence[BallSample], time: float, view: _View) -> tuple[Vector, np.ndarray] | None:
     """Where a falling ball seen along this flight was at `time`, in metres, and how sure that is (a covariance). None when
     no falling ball fits what was seen: the flight held another touch or a misread, or the fit fell back on the camera
     itself, which every sight line passes through."""
     since = np.array([sample.time - time for sample in flight])
     fallen = np.column_stack([np.zeros((len(since), 2)), -GRAVITY * since**2 / 2])
-    matrix = camera.matrix
+    matrix, seen = view.camera.matrix, view.pixels([(sample.x, sample.y) for sample in flight])
     rows, wanted = [], []
-    for axis, seen in ((0, [sample.x for sample in flight]), (1, [sample.y for sample in flight])):
-        place = np.array(seen)
+    for axis, place in enumerate(seen.T):
         sight = matrix[axis, :3] - place[:, None] * matrix[2, :3]
         rows.append(np.hstack([sight, sight * since[:, None]]))
         wanted.append(-(sight * fallen).sum(axis=1) - (matrix[axis, 3] - place * matrix[2, 3]))
@@ -151,25 +180,18 @@ def _place_from(flight: Sequence[BallSample], time: float, camera: Camera) -> tu
         where = found[:3] + since[:, None] * found[3:] + fallen
         away = np.tile(np.maximum(where @ matrix[2, :3] + matrix[2, 3], 1.0), 2) * BALL_PIXELS
         weights = 1 / away / np.sqrt(1 + ((lines @ found - right) / away)**2)
-    if not _is_falling_ball(found[:3] + since[:, None] * found[3:] + fallen, flight, matrix):
+    if not _is_falling_ball(found[:3] + since[:, None] * found[3:] + fallen, seen, matrix):
         return None
     return found[:3], np.linalg.pinv(weighted.T @ weighted)[:3, :3]
 
 
-def _is_falling_ball(where: np.ndarray, flight: Sequence[BallSample], matrix: np.ndarray) -> bool:
+def _is_falling_ball(where: np.ndarray, seen: np.ndarray, matrix: np.ndarray) -> bool:
     """True when the fitted path stays well in front of the camera and passes near most of the sightings."""
     shown = matrix @ np.column_stack([where, np.ones(len(where))]).T
     if shown[2].min() < NEAREST_BALL:
         return False
-    seen = np.array([[sample.x, sample.y] for sample in flight])
     misses = np.linalg.norm(shown[:2].T / shown[2][:, None] - seen, axis=1)
     return float(np.median(misses)) <= WORST_FIT_PIXELS
-
-
-def _floor(court: CourtMap, box: Box) -> Vector:
-    """Where someone stands, in metres."""
-    foot = homography(court) @ [(box[0] + box[2]) / 2, box[3], 1.0]
-    return foot[:2] / foot[2] * COURT_METRES
 
 
 @dataclass(frozen=True)
@@ -179,12 +201,16 @@ class _Correction:
 
 
 class BallDepth:
-    """Where on the floor the ball was at any touch of one video. `moments` are the touches proposed in it."""
+    """Where on the floor the ball was at any touch of one video. `moments` are the touches proposed in it, and `solved`
+    the camera worked out for one of the maps, if any."""
 
-    def __init__(self, ball: list[BallSample], maps: list[CourtMap], moments: list[float], everyone: dict[int, list[Box]]) -> None:
+    def __init__(self, ball: list[BallSample], maps: list[CourtMap], moments: list[float], everyone: dict[int, list[Box]],
+                 solved: SolvedCamera | None = None) -> None:
         self._ball = [sample for sample in ball if sample.detected]
         self._maps = maps
         self._moments = sorted(moments)
+        self._views = {court: _View(court, solved if solved is not None and solved.valid_from == court.valid_from else None)
+                       for court in maps}
         self._corrections = {court: self._correction(court, everyone) for court in maps}
 
     def _flight(self, start: float, end: float) -> list[BallSample]:
@@ -193,13 +219,13 @@ class BallDepth:
         is_enough = len(flight) >= FEWEST_SIGHTINGS and flight[-1].time - flight[0].time >= SHORTEST_FLIGHT
         return flight if is_enough else []
 
-    def _above(self, time: float, camera: Camera) -> Vector | None:
+    def _above(self, time: float, view: _View) -> Vector | None:
         """The spot on the floor under the ball, from its flights into and out of this touch."""
         before = max((moment for moment in self._moments if moment < time - SAME_MOMENT), default=time - LONGEST_FLIGHT)
         after = min((moment for moment in self._moments if moment > time + SAME_MOMENT), default=time + LONGEST_FLIGHT)
         flights = [self._flight(max(before, time - LONGEST_FLIGHT) + SKIPPED_SECONDS, time - SKIPPED_SECONDS),
                    self._flight(time + SKIPPED_SECONDS, min(after, time + LONGEST_FLIGHT) - SKIPPED_SECONDS)]
-        found = [fit for fit in (_place_from(flight, time, camera) for flight in flights if flight) if fit is not None]
+        found = [fit for fit in (_place_from(flight, time, view) for flight in flights if flight) if fit is not None]
         if not found:
             return None
         trust = [np.linalg.inv(doubt + np.eye(3) * DRAG_METRES**2) for _, doubt in found]
@@ -208,16 +234,17 @@ class BallDepth:
 
     def _correction(self, court: CourtMap, everyone: dict[int, list[Box]]) -> _Correction | None:
         """Tried without labels: at each proposed touch, the ball should be above someone it is near in the picture."""
-        camera = camera_for(court)
+        view = self._views[court]
+        centre = view.camera.centre[:2]
         pairs = []
         for time in self._moments:
             seen = self._seen_at(time)
             if map_at(self._maps, time) != court or seen is None:
                 continue
-            feet = [_floor(court, box) for box in boxes_near(everyone, time) if box_reach(box, seen) < AT_THE_BALL]
-            spot = self._above(time, camera) if feet else None
+            feet = [view.feet(box) for box in boxes_near(everyone, time) if box_reach(box, seen) < AT_THE_BALL]
+            spot = self._above(time, view) if feet else None
             if spot is not None:
-                pairs.append((spot - camera.centre[:2], np.array(feet) - camera.centre[:2]))
+                pairs.append((spot - centre, np.array(feet) - centre))
         if len(pairs) < FEWEST_TO_CORRECT:
             return None
         spreads = [float(np.median([np.linalg.norm(feet - scale * spot, axis=1).min() for spot, feet in pairs])) for scale in CORRECTIONS]
@@ -234,15 +261,23 @@ class BallDepth:
         court = map_at(self._maps, time)
         return court is not None and self._corrections.get(court) is not None
 
+    def is_solved(self, time: float) -> bool:
+        """True when this camera position came from the painted lines."""
+        court = map_at(self._maps, time)
+        return court is not None and self._views[court].is_solved
+
     def far_from(self, boxes: dict[str, Box | None], time: float) -> dict[str, float] | None:
         """How far each person stood from under the ball: 0 right there, more the further, up to a limit, and less the
         less this video's places can be trusted. Someone not seen counts as far. None when the ball's place can't be told."""
         court = map_at(self._maps, time)
         correction = self._corrections.get(court) if court is not None else None
-        spot = self._above(time, camera_for(court)) if court is not None and correction is not None else None
+        if court is None or correction is None:
+            return None
+        view = self._views[court]
+        spot = self._above(time, view)
         if spot is None:
             return None
-        centre = camera_for(court).centre[:2]
+        centre = view.camera.centre[:2]
         under = centre + (spot - centre) * correction.scale
-        return {person: (FARTHEST if box is None else min(float(np.linalg.norm(_floor(court, box) - under)), FARTHEST)) / correction.spread**2
+        return {person: (FARTHEST if box is None else min(float(np.linalg.norm(view.feet(box) - under)), FARTHEST)) / correction.spread**2
                 for person, box in boxes.items()}

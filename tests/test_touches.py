@@ -2,6 +2,7 @@ import pytest
 
 from vball_footage.ball import BallSample
 from vball_footage.touches import (
+    CHANCE_WITH_NO_FLIGHT,
     TouchLabels,
     beside_someone,
     boxes_by_tenth,
@@ -97,4 +98,4 @@ def test_a_clearer_lead_gives_the_nearest_player_a_better_chance() -> None:
     level, ahead, far_ahead, alone = (chance_of_nearest(distances) for distances in ([0.2, 0.1], [0.3, 0.1], [0.9, 0.1], [0.1]))
     assert level < ahead < far_ahead == alone
     assert chance_of_nearest([]) is None
-    assert chance_of_nearest([0.9, 0.1], has_flight=False) < level
+    assert chance_of_nearest([0.9, 0.1], CHANCE_WITH_NO_FLIGHT) < level

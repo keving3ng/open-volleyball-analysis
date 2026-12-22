@@ -1,8 +1,10 @@
+import cv2
 import numpy as np
 import pytest
 
 from vball_footage.ball import BallSample
 from vball_footage.ball_depth import BallDepth, camera_for
+from vball_footage.camera_file import SolvedCamera
 from vball_footage.court import CourtMap
 from vball_footage.touches import Box
 
@@ -94,3 +96,16 @@ def test_a_flight_of_misreads_is_left_out() -> None:
 
 def test_nothing_is_said_when_nobody_was_ever_where_the_ball_was() -> None:
     assert _depth([COURT], []).far_from({"p1": _person(FAR)}, HITS[3]) is None
+
+
+def test_a_solved_camera_is_used_instead_of_corners_nobody_could_see() -> None:
+    # Video 2: the near corners were out of the picture and fitted far too close, so everyone near the camera was misplaced.
+    turn = cv2.Rodrigues(np.linalg.solve(np.array([[1400, 0, 960], [0, 1400, 540], [0, 0, 1.0]]), _camera()[:, :3]))[0].ravel()
+    solved = SolvedCamera(1400.0, (0.0, 0.0), tuple(turn), tuple(CENTRE))
+    guessed = CourtMap(((-500.0, 900.0), (2400.0, 900.0), *COURT.corners[2:]), COURT.net)
+    people = [_person(NEAR), _person(FAR)]
+    everyone = {tenth: people for tenth in range(round(HITS[-1] * 10) + 10)}
+    seen = {"toucher": _person(FAR), "two metres off": _person(FAR + [0.0, -2.0])}
+    far = BallDepth(_rally(), [guessed], HITS[:-1], everyone, solved).far_from(seen, HITS[3])
+    assert far is not None
+    assert far["toucher"] < 0.1 * far["two metres off"]

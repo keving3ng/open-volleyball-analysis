@@ -4,11 +4,31 @@ import json
 
 import pytest
 from conftest import VIDEO_ID, Match
-from playwright.sync_api import Page, expect
+from playwright.sync_api import Page, ViewportSize, expect
+
+from vball_footage.court import CourtMap, write_court_maps
 
 
 def _finished(match: Match, *steps: str) -> None:
     (match.review / "guide.json").write_text(json.dumps({"finished": list(steps)}))
+
+
+@pytest.mark.parametrize("window", [{"width": 1500, "height": 770}, {"width": 1100, "height": 700}])
+def test_every_court_corner_is_in_reach_when_the_court_opens(page: Page, match: Match, window: ViewportSize) -> None:
+    # Bug: a near corner far below the picture opened underneath the buttons along the bottom.
+    corners = ((190, 2110), (3440, 1210), (950, 770), (220, 780))
+    write_court_maps([CourtMap(corners, ((290, 500), (1410, 560)))], match.review / "court.json")
+    page.set_viewport_size(window)
+    page.goto(f"{match.rallies_page}&step=court")
+    handles = page.locator("#courtLayer circle")
+    expect(handles).to_have_count(8)
+    controls, steps = page.locator(".courtBar"), page.locator(".guide")
+    for index in range(8):
+        handle = handles.nth(index).bounding_box()
+        assert handle["x"] >= 0
+        assert handle["x"] + handle["width"] <= window["width"]
+        assert handle["y"] >= steps.bounding_box()["y"] + steps.bounding_box()["height"]
+        assert handle["y"] + handle["height"] <= controls.bounding_box()["y"]
 
 
 def test_court_step_waits_for_a_saved_court(page: Page, match: Match) -> None:

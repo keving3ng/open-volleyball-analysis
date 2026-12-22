@@ -12,7 +12,8 @@
   .player.courtMode { background: #0b0c0e; overflow: hidden; cursor: default; }
   /* Court fitting is a full-window space: the picture fills the window, its controls sit along the bottom. */
   body.courtOpen { overflow: hidden; }
-  body.courtOpen .player.courtMode { position: fixed; left: 0; right: 0; top: var(--guideHeight, 0px); bottom: var(--courtBarHeight, 120px); z-index: 50; }
+  body.courtOpen .player.courtMode { position: fixed; left: 0; right: 0; top: calc(var(--guideHeight, 0px) + 16px); bottom: var(--courtBarHeight, 120px);
+    aspect-ratio: auto; z-index: 50; }  /* 16px: the page margin above the steps; auto: it fills the room there is, whatever its shape */
   body.courtOpen .courtBar { position: fixed; left: 0; right: 0; bottom: 0; margin: 0; border-radius: 0; z-index: 51; border-top: 1px solid #3a3e45; }
   .player.courtMode video { position: absolute; max-height: none; }
   .playersLayer { position: absolute; overflow: visible; pointer-events: none; }
@@ -1577,8 +1578,8 @@
   const LOUPE_GAP = 40;
   const COURT_SNAP_KEY = "courtSnap";
   const MIN_CROSSING_SINE = 0.17;  // lines closer than about 10 degrees are treated as parallel
-  const VIEW_PAD = 0.12;  // room around the video and handles, in frame widths
-  const VIEW_EDGE = 0.06;  // a dragged handle this close to the stage edge grows the stage
+  const VIEW_PAD = 0.05;  // room around the video and handles, in frame widths
+  const VIEW_EDGE = 0.02;  // a dragged handle this close to the stage edge grows the stage
   let courtFrameShown = false;
   const courtBar = document.getElementById("courtBar");
   const SVG_NS = "http://www.w3.org/2000/svg";

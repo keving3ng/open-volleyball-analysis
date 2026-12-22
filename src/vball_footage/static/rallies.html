@@ -22,7 +22,7 @@
     background: rgba(0,0,0,0.7); color: #ffdc3c; font-size: 12px; padding: 1px 6px; border-radius: 4px; }
   .ballMark span:empty { display: none; }
   .side { display: flex; flex-direction: column; gap: 14px; min-height: 0; overflow-y: auto; }
-  .waiting { opacity: 0.4; pointer-events: none; }
+  .waiting, #toucher.empty { opacity: 0.4; pointer-events: none; }
   .side details summary { cursor: pointer; color: #aaa; }
   .rallyList { list-style: none; margin: 0; padding: 0; min-height: 0; overflow-y: auto; border: 1px solid #3a3d42; border-radius: 6px; }
   .rallyList li { display: flex; justify-content: space-between; gap: 8px; padding: 5px 10px; font-size: 13px; cursor: pointer;
@@ -34,15 +34,23 @@
   .rallyList .result { color: #9aa0a6; }
   .right { display: flex; flex-direction: column; min-height: 0; }
   h2 { font-size: 14px; margin: 0 0 6px; color: #aaa; font-weight: 500; }
-  .choices { display: flex; flex-wrap: wrap; gap: 6px; }
+  /* Every button the same size, in two columns, its key always at the right; nothing moves from touch to touch. */
+  .choices { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  .choices button { display: flex; justify-content: space-between; align-items: center; gap: 6px; min-width: 0; height: 32px;
+    padding: 0 8px; text-align: left; white-space: nowrap; }
+  .choices button.wide { grid-column: 1 / -1; }
+  .choices .label { overflow: hidden; text-overflow: ellipsis; }
+  .choices.apart { margin-top: 12px; padding-top: 12px; border-top: 1px solid #3a3d42; }
+  #touchTitle { min-height: 2.6em; line-height: 1.3; }
+  #guessNote { min-height: 2.6em; line-height: 1.3; margin-top: 8px; }
   button, select { background: #2a2d32; color: #e8e8e8; border: 1px solid #44484f; border-radius: 6px;
     padding: 7px 11px; font: inherit; cursor: pointer; }
   button:hover { border-color: #8ab4f8; }
-  button.guess { border: 2px solid #ffdc3c; }
+  button.guess { border-color: #ffdc3c; box-shadow: inset 0 0 0 1px #ffdc3c; }
   button.nearby { border-color: #8a7a2a; }
   button.picked { background: #4caf50; border-color: #4caf50; color: #000; }
   .note { color: #aaa; margin: 0; }
-  #howStep, #guessNote:not(:empty) { margin-top: 10px; }
+  #howStep { margin-top: 6px; }
   .bar { position: relative; flex: none; height: 34px; background: #22252a; border-radius: 6px; cursor: pointer; }
   .marker { position: absolute; top: 7px; min-width: 20px; height: 20px; padding: 0 3px; transform: translateX(-50%); border-radius: 10px;
     border: 2px solid #ffdc3c; box-sizing: border-box; font-size: 9px; display: flex; align-items: center;
@@ -67,15 +75,17 @@
       <h2 id="touchTitle">Who touched it?</h2>
       <div id="toucher">
       <div class="choices" id="choices"></div>
-      <div class="choices" style="margin-top: 6px">
-        <button id="otherTeam" title="Key: the letter O">Other team <kbd>O</kbd></button>
-        <button id="unknown">Can't tell who <kbd>0</kbd></button>
-        <button id="noTouch">No touch here <kbd>X</kbd></button>
+      <div class="choices apart">
+        <button id="otherTeam" class="wide" title="Key: the letter O">Other team <kbd>O</kbd></button>
+      </div>
+      <div class="choices apart">
+        <button id="unknown" title="Someone touched it, but you can't tell who">Can't tell <kbd>0</kbd></button>
+        <button id="noTouch" title="Nobody touched it here: take this one out">No touch <kbd>X</kbd></button>
       </div>
       </div>
       <div class="choices" style="margin-top: 6px">
         <button id="addTouch" title="Add one that was missed, at the playhead">Add a touch <kbd>T</kbd></button>
-        <button id="touchesDone" title="Go on to who won; touches still unnamed are left out">Touches done <kbd>Enter</kbd></button>
+        <button id="touchesDone" title="Enter: go on to who won; touches still unnamed are left out">Touches done <kbd>↵</kbd></button>
       </div>
     </div>
     <div id="resultStep" class="waiting">
@@ -83,7 +93,7 @@
       <div class="choices">
         <button id="near">Near side <kbd>N</kbd></button>
         <button id="far">Far side <kbd>F</kbd></button>
-        <button id="replayed" title="Stopped and replayed, e.g. a ball rolled on court">No point, replayed <kbd>R</kbd></button>
+        <button id="replayed" class="wide" title="Stopped and replayed, e.g. a ball rolled on court">No point, replayed <kbd>R</kbd></button>
       </div>
       <p class="note" id="guessNote"></p>
       <div id="howStep" class="waiting">
@@ -191,7 +201,7 @@
     const rally = rallies[current];
     document.getElementById("resultStep").classList.toggle("waiting", !choosingResult);
     document.getElementById("toucher").classList.toggle("waiting", choosingResult);
-    document.getElementById("touchesDone").hidden = choosingResult;
+    document.getElementById("touchesDone").style.visibility = choosingResult ? "hidden" : "";  // its place is kept
     document.getElementById("howStep").classList.toggle("waiting", !pickedWinner || pickedWinner === noPoint);
     for (const [id, winner] of [["near", "near"], ["far", "far"], ["replayed", noPoint]]) {
       const button = document.getElementById(id);
@@ -322,20 +332,27 @@
     const title = document.getElementById("touchTitle");
     if (!item) {
       title.textContent = "No touches found in this rally: add any with T, then press Enter";
-      document.getElementById("choices").replaceChildren();
+      drawTouchers({ choices: [] });
       return;
     }
     title.textContent = focus === 0
-      ? `Touch 1 of ${items.length}, the serve: who served? (Other team if they did)`
+      ? `Touch 1 of ${items.length}, the serve: who served?`
       : `Touch ${focus + 1} of ${items.length}: who touched it?`;
+    drawTouchers(item);
+  }
+
+  function drawTouchers(item) {
+    document.getElementById("toucher").classList.toggle("empty", !items.length);
     const guesses = item.choices || [];
     const buttons = team.map((playerId, index) => {
       const button = document.createElement("button");
-      button.innerHTML = `${players[playerId]}${index < KEYED_PLAYERS ? ` <kbd>${index + 1}</kbd>` : ""}`;
+      button.append(Object.assign(document.createElement("span"), { className: "label", textContent: players[playerId] }));
+      if (index < KEYED_PLAYERS) button.append(Object.assign(document.createElement("kbd"), { textContent: index + 1 }));
       button.classList.toggle("guess", guesses[0] === playerId);
       button.classList.toggle("nearby", guesses.slice(1).includes(playerId));
       button.classList.toggle("picked", item.player === playerId);
-      button.title = guesses[0] === playerId ? "Our first guess" : guesses.includes(playerId) ? "Another likely one" : "";
+      const why = guesses[0] === playerId ? ": our first guess" : guesses.includes(playerId) ? ": another likely one" : "";
+      button.title = players[playerId] + why;
       button.addEventListener("click", () => name(playerId));
       return button;
     });

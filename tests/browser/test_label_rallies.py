@@ -467,6 +467,24 @@ def test_a_slow_save_after_taking_a_touch_out_leaves_the_next_rally_alone(rally:
     assert rally.evaluate("[current, focus]") == [1, 2]
 
 
+def test_a_touch_taken_out_while_the_guesses_refresh_stays_out(rally: Page) -> None:
+    # Bug: the answer, asked for before the change, put back what was left to name then.
+    held = _hold_first(rally, "**/api/touches", "GET")
+    rally.keyboard.press("d")
+    rally.keyboard.press("n")
+    rally.keyboard.press("1")
+    rally.wait_for_timeout(500)
+    asked_before = held[0].fetch()
+    rally.locator("#rallyList li", has_text="Rally 3").click()
+    with rally.expect_response(lambda response: response.request.method == "PUT"):
+        rally.evaluate("removeTouch()")
+    held[0].fulfill(response=asked_before)
+    rally.wait_for_function("!finishing")
+    _show(rally, 1)
+    _show(rally, 2)
+    assert len(_times(rally)) == len(HITS[SHORT]) - 1
+
+
 # ---- The timeline
 
 def test_a_long_rally_scrolls_and_a_short_one_fills_the_timeline(rally: Page) -> None:

@@ -426,10 +426,14 @@
   }
 
   async function refreshTouchers() {
-    // Who served and who won this rally say who likely serves the next ones.
+    // Who served and who won this rally say who likely serves the next ones. A rally changed meanwhile keeps its own touches.
+    const leftBefore = rallies.map((rally) => rally.left);
     const response = await fetch("/api/touches").catch(() => null);
     if (!response || !response.ok) return;
-    (await response.json()).rallies.forEach((fresh, index) => { if (!rallies[index].checked) Object.assign(rallies[index], { proposed: fresh.proposed, left: fresh.left }); });
+    (await response.json()).rallies.forEach((fresh, index) => {
+      const rally = rallies[index];
+      if (!rally.checked && rally.left === leftBefore[index]) Object.assign(rally, { proposed: fresh.proposed, left: fresh.left });
+    });
   }
 
   function enter() {

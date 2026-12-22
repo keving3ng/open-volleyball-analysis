@@ -1,6 +1,7 @@
 """What the Label rallies page shows: each clip's proposed and labelled touches, with likely touchers for each."""
 
 from vball_footage.ball import BallSample
+from vball_footage.ball_path import without_misreads
 from vball_footage.rally_outcomes import RallyOutcome, label_for
 from vball_footage.roster import Roster
 from vball_footage.servers import PastRally, likely_servers
@@ -51,6 +52,7 @@ def server_choices(past: list[PastRally], sightings: Sightings, time: float) -> 
 
 def touches_state(spans: list[tuple[float, float]], ball: list[BallSample], tracks: list[dict], roster: Roster,
                   labels: TouchLabels, outcomes: list[RallyOutcome]) -> dict[str, object]:
+    ball = without_misreads(ball)
     sightings = sightings_of(tracks, roster)
     past = past_rallies(spans, labels, outcomes)
 

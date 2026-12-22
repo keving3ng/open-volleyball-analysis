@@ -553,9 +553,9 @@
     return { scale, left: (video.clientWidth - FRAME_W * scale) / 2, top: (video.clientHeight - FRAME_H * scale) / 2 };
   }
 
-  // ---- The ball's tail: where it was seen just before now, each sighting a dot, so a wrongly read one shows.
+  // ---- The ball's tail: where it was seen just before now, each sighting a dot.
   const TAIL_SECONDS = 0.8;
-  const TAIL_GAP_SECONDS = 0.4;  // MAX_GAP_SECONDS in touches.py: across a longer gap no path is read
+  const TAIL_GAP_SECONDS = 0.4;  // MAX_GAP_SECONDS in ball_path.py: across a longer gap no path is read
   const TAIL_DOT_PX = 2.5;
   const TAIL_WIDTH_PX = 2;
   let ballPath = [];  // this rally's sightings: [time, x, y]

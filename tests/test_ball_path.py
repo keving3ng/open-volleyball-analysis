@@ -1,0 +1,47 @@
+import pytest
+
+from vball_footage.ball import BallSample
+from vball_footage.ball_path import bend_times, smoothed, without_misreads
+
+APART = 0.35
+FRAME = 1 / 30
+
+
+def _flight(points: list[tuple[float, float]]) -> list[BallSample]:
+    return [BallSample(index * FRAME, x, y, True) for index, (x, y) in enumerate(points)]
+
+
+def _down_and_up(at_the_bottom: int) -> list[BallSample]:
+    """A ball that falls to a setter's hands, stays there for some frames, and is pushed back up."""
+    fall = [(500.0, 200.0 + 25 * step) for step in range(12)]
+    held = [(500.0, 475.0)] * at_the_bottom
+    rise = [(500.0 + 10 * step, 475.0 - 25 * step) for step in range(1, 12)]
+    return _flight(fall + held + rise)
+
+
+def test_a_misread_sighting_is_dropped_and_the_real_path_kept() -> None:
+    path = _flight([(100.0 + 10 * step, 300.0) for step in range(20)])
+    misread = BallSample(path[10].time, 900.0, 1000.0, True)
+    assert without_misreads([*path[:10], misread, *path[11:]]) == [*path[:10], *path[11:]]
+
+
+@pytest.mark.parametrize("frames_held", [0, 1, 2])
+def test_a_soft_set_is_a_bend_even_when_the_ball_almost_stops(frames_held: int) -> None:
+    # Bug: comparing one frame with the next missed sets, because the ball nearly stops in the hands.
+    bends = bend_times(_down_and_up(frames_held), APART)
+    assert bends == [pytest.approx(11 * FRAME, abs=0.1)]
+
+
+def test_the_top_of_an_arc_is_not_a_bend() -> None:
+    gravity = 1500.0
+    arc = _flight([(100.0 + 8 * step, 300 + gravity * ((step - 15) * FRAME) ** 2 / 2) for step in range(31)])
+    assert bend_times(arc, APART) == []
+
+
+def test_smoothing_steadies_the_wobble_and_leaves_the_bend_where_it_was() -> None:
+    path = _down_and_up(0)
+    wobbly = [BallSample(sample.time, sample.x + (4 if index % 2 else -4), sample.y, True) for index, sample in enumerate(path)]
+    bends = [path[11].time]
+    steadied = smoothed(wobbly, bends)
+    assert steadied[11] == wobbly[11]
+    assert abs(steadied[5].x - path[5].x) < 2

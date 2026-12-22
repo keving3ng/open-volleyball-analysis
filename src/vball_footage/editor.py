@@ -17,6 +17,7 @@ from vball_footage.ball import (
     last_fast_ball_times,
     read_ball_track,
 )
+from vball_footage.ball_path import bend_times, smoothed, without_misreads
 from vball_footage.body_outline import Outliner
 from vball_footage.camera_moves import camera_moves
 from vball_footage.card_answers import answer_from, apply_answer, fill_in
@@ -94,6 +95,7 @@ from vball_footage.stretch_vectors import (
 )
 from vball_footage.touch_guesses import touches_state
 from vball_footage.touches import (
+    SAME_TOUCH_SECONDS,
     TOUCHES_FILE_NAME,
     ball_at,
     likely_touchers,
@@ -965,9 +967,14 @@ def _float_or_none(text: str) -> float | None:
     return value if np.isfinite(value) else None
 
 
+def _clean_ball(files: EditorFiles) -> list[BallSample]:
+    """Every sighting of the ball, less the misread ones."""
+    return without_misreads(read_ball_track(files.ball_track)) if files.ball_track is not None and files.ball_track.exists() else []
+
+
 def _touch_inputs(files: EditorFiles) -> tuple[list[BallSample], list[dict], Roster]:
     review = files.spans_json.parent
-    ball = read_ball_track(files.ball_track) if files.ball_track is not None and files.ball_track.exists() else []
+    ball = _clean_ball(files)
     tracks_path = review / TRACKS_FILE_NAME
     tracks = json.loads(tracks_path.read_text())["tracks"] if tracks_path.exists() else []
     return ball, tracks, read_roster(review / ROSTER_FILE_NAME)
@@ -1014,9 +1021,10 @@ def _ball_place(files: EditorFiles, time: float) -> list[float] | None:
 
 
 def _ball_path(files: EditorFiles, start: float, end: float) -> list[list[float]]:
-    """Every sighting of the ball between two times, as [time, x, y]: what the touches are worked out from."""
-    ball = read_ball_track(files.ball_track) if files.ball_track is not None and files.ball_track.exists() else []
-    return [[sample.time, sample.x, sample.y] for sample in ball if sample.detected and start <= sample.time <= end]
+    """The ball's path between two times, as [time, x, y], smoothed between the bends touches are guessed at."""
+    seen = [sample for sample in _clean_ball(files) if start <= sample.time <= end]
+    path = smoothed(seen, bend_times(seen, SAME_TOUCH_SECONDS))
+    return [[sample.time, round(sample.x, 1), round(sample.y, 1)] for sample in path]
 
 
 def _court_path(files: EditorFiles) -> Path:

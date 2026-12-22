@@ -16,19 +16,15 @@ import json
 import math
 from bisect import bisect_left
 from dataclasses import asdict, dataclass, field
-from itertools import pairwise
 from pathlib import Path
 
 from vball_footage.ball import BallSample
+from vball_footage.ball_path import bend_times
 from vball_footage.roster import Roster, player_for, stretches_of
 
 TOUCHES_FILE_NAME = "touches.json"
 # Untuned first values, chosen so the home gym gets about one proposal every two seconds of clip (live play has
 # a touch about every second, and clips include dead time); touches labelled in the editor will tune them.
-MAX_GAP_SECONDS = 0.4  # sightings further apart than this don't give a velocity
-MIN_SPEED = 150.0  # pixels per second: slower is the ball held or rolling, not in play
-MIN_TURN_DEGREES = 30.0
-MIN_KICK = 500.0  # pixels per second of sudden velocity change
 SAME_TOUCH_SECONDS = 0.35
 SAME_CLIP_SECONDS = 1.5  # a checked clip whose start moved this little is still the same clip
 TOUCHER_CHOICES = 3
@@ -129,47 +125,18 @@ def write_touches(labels: TouchLabels, path: Path) -> None:
     path.write_text(json.dumps(payload, indent=2) + "\n")
 
 
-def _velocities(seen: list[BallSample]) -> list[tuple[float, float, float] | None]:
-    """Velocity (vx, vy) at each sighting from the one before it, with its time; None across a gap."""
-    result: list[tuple[float, float, float] | None] = [None]
-    for before, after in pairwise(seen):
-        gap = after.time - before.time
-        if gap <= 0 or gap > MAX_GAP_SECONDS:
-            result.append(None)
-            continue
-        result.append(((after.x - before.x) / gap, (after.y - before.y) / gap, after.time))
-    return result
-
-
-def _is_bend(before: tuple[float, float, float], after: tuple[float, float, float]) -> bool:
-    speed_before, speed_after = math.hypot(before[0], before[1]), math.hypot(after[0], after[1])
-    if min(speed_before, speed_after) < MIN_SPEED:
-        return False
-    cosine = (before[0] * after[0] + before[1] * after[1]) / (speed_before * speed_after)
-    turn = math.degrees(math.acos(max(-1.0, min(1.0, cosine))))
-    kick = math.hypot(after[0] - before[0], after[1] - before[1])
-    return turn >= MIN_TURN_DEGREES and kick >= MIN_KICK
-
-
 def propose_touches(ball: list[BallSample], start: float, end: float) -> list[float]:
     """The serve (the ball's first sighting) and the times the ball's path bends sharply, at most one per
-    SAME_TOUCH_SECONDS."""
+    SAME_TOUCH_SECONDS. `ball` has had its misreads taken out (ball_path.without_misreads)."""
     seen = [sample for sample in ball if sample.detected and start <= sample.time <= end]
-    velocities = _velocities(seen)
-    times: list[float] = [seen[0].time] if seen else []
-    for index in range(1, len(velocities) - 1):
-        before, after = velocities[index], velocities[index + 1]
-        if before is None or after is None or not _is_bend(before, after):
-            continue
-        time = seen[index].time
-        if times and time - times[-1] < SAME_TOUCH_SECONDS:
-            continue
-        times.append(time)
-    return times
+    if not seen:
+        return []
+    serve = seen[0].time
+    return [serve, *(time for time in bend_times(seen, SAME_TOUCH_SECONDS) if time - serve >= SAME_TOUCH_SECONDS)]
 
 
 def ball_at(ball: list[BallSample], time: float) -> tuple[float, float] | None:
-    """Where the ball was seen nearest this time, within MAX_GAP_SECONDS."""
+    """Where the ball was seen nearest this time, if it was seen close enough to it."""
     seen = [sample for sample in ball if sample.detected and abs(sample.time - time) <= TOUCHER_SECONDS]
     if not seen:
         return None

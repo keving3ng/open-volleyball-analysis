@@ -394,12 +394,15 @@
   }
 
   let lastSave = Promise.resolve();
+  let savesLeft = 0;
 
   function put(path, labels) {
     // One save at a time: each holds every rally, so one landing late would undo a newer one. Resolves to whether it was saved.
     const body = JSON.stringify(labels);
+    savesLeft += 1;
     lastSave = lastSave.then(async () => {
       const response = await fetch(path, { method: "PUT", headers: { "Content-Type": "application/json" }, body }).catch(() => null);
+      savesLeft -= 1;
       return Boolean(response && response.ok);
     });
     return lastSave;
@@ -416,6 +419,7 @@
 
   async function refreshGuesses() {
     // Each result tells which end of the court means which side, so the guesses improve as you go.
+    await lastSave;  // they are made from what is saved
     const response = await fetch("/api/outcomes").catch(() => null);
     if (!response || !response.ok) return;
     (await response.json()).rallies.forEach((fresh, index) => Object.assign(rallies[index], { guess: fresh.guess, howGuess: fresh.how_guess }));
@@ -438,7 +442,7 @@
 
   function takeSuggestedToucher() {
     const item = items[focus];
-    if (!item) return;
+    if (!item || savesLeft > 0) return;  // a quick second Enter must not take a suggestion nobody has seen yet
     if (item.player !== undefined) { moveOn(); return; }  // it has a name already: keep that and go on
     const suggested = guessesFor(item)[0];
     if (suggested) name(suggested);
@@ -985,19 +989,18 @@
     chooseResult();
   }
 
-  async function name(playerId) {
+  function name(playerId) {
     const item = items[focus];
     if (!item) return;
     item.player = playerId;
-    await save();
-    if (items[focus] === item) moveOn();  // a second key while it saved may have gone on already
+    save();
+    moveOn();  // without waiting for the save: the next key is for the next touch
   }
 
-  async function removeTouch() {
+  function removeTouch() {
     if (!items[focus]) return;
     items.splice(focus, 1);
-    await save();
-    focus = Math.min(focus, items.length - 1);
+    save();
     const next = items.findIndex((item) => item.player === undefined);
     focusOn(next >= 0 ? next : focus);
   }

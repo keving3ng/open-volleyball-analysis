@@ -446,6 +446,27 @@ def test_a_touch_that_could_not_be_saved_says_so_until_one_is(rally: Page, key: 
     expect(title).to_contain_text("who touched it?")
 
 
+def test_a_key_pressed_during_a_slow_save_names_the_next_touch(rally: Page) -> None:
+    # Bug: it renamed the touch still being saved.
+    held = _hold_first(rally, "**/api/touches", "PUT")
+    rally.keyboard.press("1")
+    rally.keyboard.press("o")
+    held[0].continue_()
+    rally.wait_for_timeout(300)
+    assert _named(rally)[:3] == ["p1", "other_team", "unnamed"]
+
+
+def test_a_slow_save_after_taking_a_touch_out_leaves_the_next_rally_alone(rally: Page) -> None:
+    # Bug: once saved, it went to the first unnamed touch of whichever rally was open by then.
+    held = _hold_first(rally, "**/api/touches", "PUT")
+    rally.keyboard.press("x")
+    _show(rally, 1)
+    rally.evaluate("focusOn(2)")
+    held[0].continue_()
+    rally.wait_for_timeout(300)
+    assert rally.evaluate("[current, focus]") == [1, 2]
+
+
 # ---- The timeline
 
 def test_a_long_rally_scrolls_and_a_short_one_fills_the_timeline(rally: Page) -> None:

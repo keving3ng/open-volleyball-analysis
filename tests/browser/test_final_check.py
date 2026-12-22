@@ -4,7 +4,7 @@ import json
 from collections.abc import Iterator
 
 import pytest
-from conftest import BLOCKED, HITS, LONG, SHORT, VIDEO_ID, Match
+from conftest import BLOCKED, HITS, LONG, SHORT, VIDEO_ID, Match, open_other_video
 from playwright.sync_api import Browser, Page, expect
 
 SPANS = [{"start": start, "end": end} for start, end in (LONG, BLOCKED, SHORT)]
@@ -132,3 +132,13 @@ def test_the_back_button_does_not_bring_back_a_doubt_already_fixed(going_back: P
     page.wait_for_url("**/check?step=check", wait_until="commit")
     expect(page.locator("#list button").first).to_be_visible()
     expect(page.locator("#list button", has_text="“Kill” doesn’t fit")).to_have_count(0)
+
+
+def test_an_ending_is_not_changed_in_another_video_opened_since(check: Page, match: Match) -> None:
+    # Bug: opening another video in a second tab made this page change that one's rally.
+    _open(check, "“Kill” doesn’t fit")
+    other = open_other_video(match)
+    before = (other / "rally_outcomes.json").read_text()
+    _answer(check, "1")
+    expect(check.locator("#problem")).to_contain_text("another video")
+    assert (other / "rally_outcomes.json").read_text() == before

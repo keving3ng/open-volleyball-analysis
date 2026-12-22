@@ -1,7 +1,9 @@
 """Label rallies: adding, moving, dragging and naming touches, the timeline, and what a reload keeps."""
 
+import json
+
 import pytest
-from conftest import BLOCKED, HITS, LONG, SHORT, Match
+from conftest import BLOCKED, HITS, LONG, SHORT, Match, open_other_video
 from playwright.sync_api import Locator, Page, Route, expect
 
 NUDGE = 0.05
@@ -495,6 +497,34 @@ def test_leaving_with_labels_not_saved_asks_first(rally: Page, is_slow: bool) ->
     rally.on("dialog", lambda dialog: (asked.append(dialog.type), dialog.accept()))
     rally.goto("about:blank")
     assert asked == ["beforeunload"]
+
+
+def test_labels_are_not_saved_over_another_video_opened_since(rally: Page, match: Match) -> None:
+    # Bug: opening another video in a second tab sent this one's labels into that one's files.
+    other = open_other_video(match)
+    _press_and_save(rally, "1")
+    expect(rally.locator("#touchTitle")).to_contain_text("another video")
+    assert not (other / "touches.json").exists()
+    rally.keyboard.press("d")
+    rally.keyboard.press("n")
+    _press_and_save(rally, "1")
+    expect(rally.locator("#guessNote")).to_contain_text("another video")
+    assert not (other / "rally_outcomes.json").exists()
+    rally.request.get(match.rallies_page)  # opened again: everything named meanwhile goes in
+    _press_and_save(rally, "1")
+    rally.wait_for_function("!finishing")
+    assert [touch["player"] for touch in match.saved_touches()["touches"]] == ["p1"]
+
+
+def test_guesses_for_another_video_opened_since_are_left_alone(rally: Page, match: Match) -> None:
+    # Bug: the touches proposed for the other video replaced this one's.
+    other = open_other_video(match)
+    (other / "spans.json").write_text(json.dumps({"spans": [{"start": SHORT[0], "end": SHORT[1]}]}))
+    _show(rally, 0)
+    before = _times(rally)
+    rally.evaluate("Promise.all([refreshGuesses(), refreshTouchers()])")
+    _show(rally, 0)
+    assert _times(rally) == before
 
 
 # ---- The timeline

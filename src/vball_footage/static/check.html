@@ -96,6 +96,8 @@
   let rallies = [];
   let names = {};
   let endingNames = {};
+  let videoId = null;  // sent with every answer: another tab may have opened another video since
+  const VIDEO_CHANGED = 409;
   let current = 0;
   let clipIndex = 0;
   let ballPath = [];
@@ -113,7 +115,7 @@
   async function load() {
     const response = await fetch("/api/doubts").catch(() => null);
     if (!response || !response.ok) { document.getElementById("title").textContent = "Couldn't load: is the editor still running?"; return false; }
-    ({ doubts, rallies, names, ending_names: endingNames } = await response.json());
+    ({ doubts, rallies, names, video: videoId, ending_names: endingNames } = await response.json());
     return true;
   }
 
@@ -261,9 +263,11 @@
     if (isSaving) return;
     isSaving = true;
     try {
-      const response = await fetch("/api/doubts", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).catch(() => null);
+      const response = await fetch("/api/doubts", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...body, video: videoId }) }).catch(() => null);
       const saved = Boolean(response && response.ok);
-      document.getElementById("problem").textContent = saved ? "" : "Not saved: is the editor still running?";
+      document.getElementById("problem").textContent = saved ? "" : response && response.status === VIDEO_CHANGED
+        ? "Not saved: another video was opened since. Open this one again in another tab, then go on here."
+        : "Not saved: is the editor still running?";
       if (!saved) return;
       const from = undo ? current : 0;
       const wasUndone = lastAnswer;

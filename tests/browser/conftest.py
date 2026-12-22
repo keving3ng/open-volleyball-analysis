@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from http.server import ThreadingHTTPServer
 from pathlib import Path
 from typing import TYPE_CHECKING
+from urllib.request import urlopen
 
 import numpy as np
 import pytest
@@ -124,6 +125,16 @@ def match(tmp_path: Path, video: Path) -> Iterator[Match]:
     yield Match(review, f"http://127.0.0.1:{port}")
     server.shutdown()
     server.server_close()
+
+
+def open_other_video(match: Match) -> Path:
+    """Open a second video, as another tab would. Returns its review folder."""
+    review = match.review.parent.parent / "other" / "review"
+    shutil.copytree(match.review, review)
+    (review / "video_id.txt").write_text("other")
+    with urlopen(f"{match.address}/edit?video=other") as response:
+        response.read()
+    return review
 
 
 @pytest.fixture(scope="session")

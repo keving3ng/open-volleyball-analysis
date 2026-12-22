@@ -189,6 +189,7 @@
   const video = document.getElementById("video");
   let rallies = [];
   let players = {};
+  let videoId = null;  // sent with every save: another tab may have opened another video since
   let current = 0;
   let items = [];  // this rally's touches: { t, player (id, null for unknown, undefined if not named), choices, chance (that the first of them is right) }
   let focus = 0;
@@ -220,6 +221,7 @@
     noPoint = results.no_point;
     replayed = results.replayed;
     players = state.players;
+    videoId = state.video;
     // Always the same order, so each player keeps their number key from touch to touch.
     team = Object.keys(players).sort((first, second) => players[first].localeCompare(players[second]));
     players[OTHER_TEAM] = "Other team";
@@ -253,6 +255,8 @@
     }));
   }
 
+  let resultProblem = "";  // why this rally's result was not saved, until it is tried again
+
   function drawResult() {
     const rally = rallies[current];
     document.getElementById("resultStep").classList.toggle("waiting", !choosingResult);
@@ -274,7 +278,7 @@
     if (choosingResult && isSettled()) note = "Enter keeps this and goes on.";
     else if (guessedHow()) note = `Our guess: ${HOW_LABELS[guessedHow()].toLowerCase()}, from the touches. Enter takes it.`;
     else if (!pickedWinner && rally.guess) note = `Our guess: ${rally.guess} side, from who serves next. Enter takes it.`;
-    document.getElementById("guessNote").textContent = leftOut + note;
+    document.getElementById("guessNote").textContent = resultProblem || leftOut + note;
     if (!choosingResult) slideTo("touchStep");
   }
 
@@ -296,6 +300,7 @@
     const item = items[focus];
     const unnamed = items.filter((each) => each.player === undefined).length;
     choosingResult = true;
+    resultProblem = "";
     rally.howGuess = null;  // made before the last touches were named
     showBallMark(false);
     showTitle(unnamed
@@ -315,6 +320,7 @@
   function pickWinner(side) {
     if (!choosingResult) return;
     pickedWinner = side;
+    resultProblem = "";
     drawResult();
     slideTo("howStep");
   }
@@ -398,11 +404,12 @@
 
   function put(path, labels) {
     // One save at a time: each holds every rally, so one landing late would undo a newer one. Resolves to whether it was saved.
-    const body = JSON.stringify(labels);
+    const body = JSON.stringify({ ...labels, video: videoId });
     savesLeft += 1;
     lastSave = lastSave.then(async () => {
       const response = await fetch(path, { method: "PUT", headers: { "Content-Type": "application/json" }, body }).catch(() => null);
       savesLeft -= 1;
+      notSaved = response && response.status === VIDEO_CHANGED ? OTHER_VIDEO_OPEN : EDITOR_GONE;
       return Boolean(response && response.ok);
     });
     return lastSave;
@@ -412,9 +419,15 @@
     const labelled = rallies.filter((rally) => rally.winner && rally.how)
       .map(({ start, end, winner, how }) => ({ start, end, winner, how }));
     if (await put("/api/outcomes", { rallies: labelled })) return true;
-    document.getElementById("guessNote").textContent = NOT_SAVED;
+    resultProblem = notSaved;
+    drawResult();
     slideTo("resultStep");
     return false;
+  }
+
+  function rallyAt(fresh) {
+    // By its clip, not its place in the list: another tab may have changed the clips, or opened another video.
+    return rallies.find((rally) => rally.start === fresh.start && rally.end === fresh.end);
   }
 
   async function refreshGuesses() {
@@ -422,18 +435,18 @@
     await lastSave;  // they are made from what is saved
     const response = await fetch("/api/outcomes").catch(() => null);
     if (!response || !response.ok) return;
-    (await response.json()).rallies.forEach((fresh, index) => Object.assign(rallies[index], { guess: fresh.guess, howGuess: fresh.how_guess }));
+    for (const fresh of (await response.json()).rallies) Object.assign(rallyAt(fresh) || {}, { guess: fresh.guess, howGuess: fresh.how_guess });
   }
 
   async function refreshTouchers() {
     // Who served and who won this rally say who likely serves the next ones. A rally changed meanwhile keeps its own touches.
-    const leftBefore = rallies.map((rally) => rally.left);
+    const leftBefore = new Map(rallies.map((rally) => [rally, rally.left]));
     const response = await fetch("/api/touches").catch(() => null);
     if (!response || !response.ok) return;
-    (await response.json()).rallies.forEach((fresh, index) => {
-      const rally = rallies[index];
-      if (!rally.checked && rally.left === leftBefore[index]) Object.assign(rally, { proposed: fresh.proposed, left: fresh.left });
-    });
+    for (const fresh of (await response.json()).rallies) {
+      const rally = rallyAt(fresh);
+      if (rally && !rally.checked && rally.left === leftBefore.get(rally)) Object.assign(rally, { proposed: fresh.proposed, left: fresh.left });
+    }
   }
 
   function enter() {
@@ -456,6 +469,7 @@
   function markReplayed() {
     if (!choosingResult) return;
     pickedWinner = noPoint;
+    resultProblem = "";
     drawResult();
     pickHow(replayed);
   }
@@ -488,14 +502,17 @@
     playTouch();
   }
 
-  const NOT_SAVED = "Not saved: is the editor still running?";
+  const EDITOR_GONE = "Not saved: is the editor still running?";
+  const OTHER_VIDEO_OPEN = "Not saved: another video was opened since. Open this one again in another tab, then go on here.";
+  const VIDEO_CHANGED = 409;
+  let notSaved = EDITOR_GONE;  // why the last save failed, if it did
   let isUnsaved = false;  // the last save of the touches failed; the next one holds them all again
   let wantedTitle = "";
 
   function showTitle(title) {
     // Labelling can go on after a failed save, so that stays shown until one gets through.
     wantedTitle = title;
-    document.getElementById("touchTitle").textContent = isUnsaved ? NOT_SAVED : title;
+    document.getElementById("touchTitle").textContent = isUnsaved ? notSaved : title;
   }
 
   function drawTouch() {

@@ -359,9 +359,9 @@ def make_handler(session: EditorSession, port: int) -> type[BaseHTTPRequestHandl
             elif self.path == "/api/stats":
                 self._send_bytes(json.dumps(_stats_page(files)).encode(), "application/json")
             elif self.path == "/api/doubts":
-                self._send_bytes(json.dumps(doubts_state(files.spans_json.parent, _saved_spans(files))).encode(), "application/json")
+                self._send_bytes(json.dumps(doubts_state(files.spans_json.parent, _saved_spans(files)) | {"video": session.current_video_id()}).encode(), "application/json")
             elif self.path == "/api/touches":
-                self._send_bytes(json.dumps(_touches_page(files)).encode(), "application/json")
+                self._send_bytes(json.dumps(_touches_page(files) | {"video": session.current_video_id()}).encode(), "application/json")
             elif self.path.startswith("/api/touches/choices"):
                 time = _float_or_none(parse_qs(urlsplit(self.path).query).get("t", [""])[0])
                 guess = _touchers_at(files, time) if time is not None else {"choices": [], "chance": None}
@@ -615,8 +615,19 @@ def make_handler(session: EditorSession, port: int) -> type[BaseHTTPRequestHandl
                 write_named_boxes(review / TRACKS_FILE_NAME, roster, review / BOXES_FILE_NAME)
             self._send_bytes(b'{"saved": true}', "application/json")
 
+        def _refuses_other_video(self, body: object) -> bool:
+            """Answers 409 when labels made for one video arrive once another is open, say in a second tab."""
+            made_for = body.get("video") if isinstance(body, dict) else None
+            if made_for is None or made_for == session.current_video_id():
+                return False
+            self.send_error(409, "Another video is open")
+            return True
+
         def _put_touches(self, files: EditorFiles) -> None:
-            touches = touches_from(self._read_json()) if self._is_json() else None
+            body = self._read_json() if self._is_json() else None
+            if self._refuses_other_video(body):
+                return
+            touches = touches_from(body)
             if touches is None:
                 self.send_error(400, "Bad touches")
                 return
@@ -626,6 +637,8 @@ def make_handler(session: EditorSession, port: int) -> type[BaseHTTPRequestHandl
         def _put_doubt_answer(self, files: EditorFiles) -> None:
             """{"key", "is_right"} says a doubt is right as it is, or not after all; {"start", "how"} changes how a rally ended."""
             body = self._read_json() if self._is_json() else None
+            if self._refuses_other_video(body):
+                return
             answer = body if isinstance(body, dict) else {}
             review = files.spans_json.parent
             if isinstance(answer.get("key"), str) and isinstance(answer.get("is_right"), bool):
@@ -636,7 +649,10 @@ def make_handler(session: EditorSession, port: int) -> type[BaseHTTPRequestHandl
             self._send_bytes(b'{"saved": true}', "application/json")
 
         def _put_outcomes(self, files: EditorFiles) -> None:
-            outcomes = outcomes_from(self._read_json()) if self._is_json() else None
+            body = self._read_json() if self._is_json() else None
+            if self._refuses_other_video(body):
+                return
+            outcomes = outcomes_from(body)
             if outcomes is None:
                 self.send_error(400, "Bad rally outcomes")
                 return

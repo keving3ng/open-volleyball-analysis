@@ -236,6 +236,39 @@ def test_how_it_ended_is_suggested_and_enter_takes_it(rally: Page) -> None:
     rally.wait_for_function("rallies[2].how === 'serve_error' && rallies[2].winner === 'far'")
 
 
+def test_enter_takes_the_suggested_toucher_and_keeps_a_name_already_given(rally: Page) -> None:
+    rally.evaluate("focusOn(0)")
+    _press_and_save(rally, "1")
+    rally.wait_for_function("focus === 1")
+    expect(rally.locator("#toucher button.guess")).to_contain_text("Other team")  # they receive our serve
+    _press_and_save(rally, "Enter")
+    assert _named(rally)[:3] == ["p1", "other_team", "unnamed"]
+    rally.evaluate("focusOn(0)")
+    rally.keyboard.press("Enter")
+    rally.wait_for_function("focus === 2")
+    assert _named(rally)[:3] == ["p1", "other_team", "unnamed"]
+
+
+def test_a_quick_second_enter_skips_no_touch(rally: Page) -> None:
+    rally.evaluate("focusOn(0); items[0].choices = ['p1']")
+    rally.evaluate("enter(); enter()")
+    rally.wait_for_timeout(500)
+    assert rally.evaluate("focus") == 1
+
+
+def test_enter_names_nobody_when_there_is_no_suggestion(rally: Page) -> None:
+    rally.evaluate("items[0].choices = []; focusOn(0)")
+    rally.keyboard.press("Enter")
+    expect(rally.locator("#touchTitle")).to_contain_text("No suggestion")
+    assert set(_named(rally)) == {"unnamed"}
+    assert not rally.evaluate("choosingResult")
+
+
+def test_d_is_done_with_the_touches(rally: Page) -> None:
+    rally.keyboard.press("d")
+    assert rally.evaluate("choosingResult")
+
+
 def test_a_failed_save_loses_nothing(rally: Page) -> None:
     _press_and_save(rally, "x")
     kept = _times(rally)

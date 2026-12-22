@@ -51,6 +51,10 @@
     padding: 7px 11px; font: inherit; cursor: pointer; }
   button:hover { border-color: #8ab4f8; }
   button.guess { border-color: #ffdc3c; box-shadow: inset 0 0 0 1px #ffdc3c; }
+  /* What Enter takes, marked where the eye already is. A touch that has its name keeps it, so nothing is marked then. */
+  #toucher:not(.named, .waiting) button.guess::after, #resultStep:not(.waiting) button.guess::after { content: "↵"; background: #ffdc3c;
+    color: #15171a; border-radius: 3px; padding: 0 5px; font-size: 12px; font-weight: 700; }
+  #toucher:not(.named, .waiting) button.guess kbd, #resultStep:not(.waiting) button.guess kbd { margin-left: auto; }
   button.nearby { border-color: #8a7a2a; }
   button.picked { background: #4caf50; border-color: #4caf50; color: #000; }
   .note { color: #aaa; margin: 0; }
@@ -100,7 +104,7 @@
         <button id="later" title="Move the playhead on a twentieth of a second">Later <kbd>.</kbd></button>
         <button id="addTouch" title="Add a new touch at the playhead">Add touch <kbd>T</kbd></button>
         <button id="moveTouch" title="Move the selected touch, the outlined one, to the playhead">Move here <kbd>M</kbd></button>
-        <button id="touchesDone" class="wide" title="Enter: go on to who won; touches still unnamed are left out">Done <kbd>↵</kbd></button>
+        <button id="touchesDone" class="wide" title="Go on to who won; touches still unnamed are left out">Done <kbd>D</kbd></button>
       </div>
     </div>
     <div id="resultStep" class="waiting">
@@ -122,7 +126,8 @@
         Each touch plays slowly on a loop, slowest right around the touch, with the ball circled. Yellow rings are
         touches found from the ball's path, the purple square is the serve, and green ones are named. The player
         we think it was has a yellow border: the one nearest the ball, or the other team when it's their turn; for a serve, the one missing from the
-        picture whose turn it likely is. Once every touch is named, the rally plays on a loop: pick who won and
+        picture whose turn it likely is. <kbd>Enter</kbd> takes the suggestion marked ↵, here and for who won and how;
+        <kbd>D</kbd> is Done, when the touches left don't need a name. Once every touch is named, the rally plays on a loop: pick who won and
         how, and the next rally starts.
         <kbd>Space</kbd> pauses and plays on from the playhead, <kbd>W</kbd> plays the whole rally,
         <kbd>B</kbd> hides or shows the ball's pink tail: a dot for each place we saw it.
@@ -346,10 +351,20 @@
   }
 
   function enter() {
-    if (!choosingResult) { chooseResult(); return; }
+    // Enter takes what is suggested, at every step.
+    if (!choosingResult) { takeSuggestedToucher(); return; }
     if (isSettled()) { pickHow(rallies[current].how); return; }
     if (guessedHow()) { pickHow(guessedHow()); return; }
     if (!pickedWinner && rallies[current].guess) pickWinner(rallies[current].guess);
+  }
+
+  function takeSuggestedToucher() {
+    const item = items[focus];
+    if (!item) return;
+    if (item.player !== undefined) { moveOn(); return; }  // it has a name already: keep that and go on
+    const suggested = guessesFor(item)[0];
+    if (suggested) name(suggested);
+    else document.getElementById("touchTitle").textContent = `No suggestion for touch ${focus + 1}: pick who touched it.`;
   }
 
   function markReplayed() {
@@ -390,7 +405,7 @@
     const item = items[focus];
     const title = document.getElementById("touchTitle");
     if (!item) {
-      title.textContent = "No touches found in this rally: add any with T, then press Enter";
+      title.textContent = "No touches found in this rally: add any with T, then press D";
       drawTouchers({ choices: [] });
       return;
     }
@@ -424,6 +439,7 @@
 
   function drawTouchers(item) {
     document.getElementById("toucher").classList.toggle("empty", !items.length);
+    document.getElementById("toucher").classList.toggle("named", item.player !== undefined);
     const guesses = guessesFor(item);
     const buttons = team.map((playerId, index) => {
       const button = document.createElement("button");
@@ -834,10 +850,11 @@
   }
 
   async function name(playerId) {
-    if (!items[focus]) return;
-    items[focus].player = playerId;
+    const item = items[focus];
+    if (!item) return;
+    item.player = playerId;
     await save(false);
-    moveOn();
+    if (items[focus] === item) moveOn();  // a second key while it saved may have gone on already
   }
 
   async function removeTouch() {
@@ -1041,6 +1058,7 @@
     else if (key === ".") step(NUDGE_SECONDS);
     else if (key === "t") addTouch();
     else if (key === "m") moveTouch();
+    else if (key === "d") { if (!choosingResult) chooseResult(); }
     else if (key === "enter") { if (!event.repeat) enter(); }
     else if (key === " ") playOrPause();
     else if (key === "w") playWhole();

@@ -3,6 +3,7 @@ import pytest
 from vball_footage.ball import BallSample
 from vball_footage.touches import (
     TouchLabels,
+    beside_someone,
     likely_touchers,
     propose_touches,
     touches_from,
@@ -58,3 +59,11 @@ def test_a_player_lost_for_a_moment_can_still_be_the_toucher(seen_at: tuple[floa
 
 def test_an_empty_file_has_no_labels() -> None:
     assert touches_from({"touches": []}) == TouchLabels([], [])
+
+
+def test_a_bend_with_nobody_near_the_ball_is_not_a_touch() -> None:
+    ball = [BallSample(time, 1000.0, 400.0, True) for time in (1.0, 5.0, 9.0)]
+    beside, far = [1010.0, 300.0, 1110.0, 700.0], [1700.0, 300.0, 1800.0, 700.0]
+    tracks = [{"id": 1, "samples": [{"t": 1.0, "box": far}, {"t": 5.1, "box": beside}, {"t": 9.0, "box": far}]}]
+    assert beside_someone([1.0, 5.0, 9.0], ball, tracks) == [1.0, 5.0]  # the serve always stays
+    assert beside_someone([1.0, 5.0, 9.0], ball, []) == [1.0, 5.0, 9.0]  # people not looked for yet

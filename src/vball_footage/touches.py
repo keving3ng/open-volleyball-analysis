@@ -36,6 +36,9 @@ TOUCHER_SECONDS = 0.3  # a box sample this close to the touch counts as there
 BRIDGE_SECONDS = 2.0  # a player lost and found again within this is taken to have moved straight between the two
 LINGER_SECONDS = 0.5  # one just lost, or about to be found, is taken to be about where they were seen
 UNSEEN_COST = 0.3  # box heights added per second away from the nearest sighting: someone in view goes first
+REACH = 0.5  # box heights: a ball further than this from everyone wasn't touched
+TENTHS = 10
+NEAR_TENTHS = 2  # people are looked for a few times a second, so a box up to this long before or after counts
 UPPER_BODY = 0.5  # the top half of a box: hands and arms
 OTHER_TEAM = "other_team"  # stored as the toucher when someone on the other team touched the ball
 
@@ -172,6 +175,39 @@ def ball_at(ball: list[BallSample], time: float) -> tuple[float, float] | None:
         return None
     nearest = min(seen, key=lambda sample: abs(sample.time - time))
     return nearest.x, nearest.y
+
+
+def _boxes_by_tenth(tracks: list[dict]) -> dict[int, list[Box]]:
+    boxes: dict[int, list[Box]] = {}
+    for track in tracks:
+        for sample in track["samples"]:
+            boxes.setdefault(round(float(sample["t"]) * TENTHS), []).append(sample["box"])
+    return boxes
+
+
+def _distance_from(box: Box, place: tuple[float, float]) -> float:
+    """How far a place is from a person's box, in box heights; 0 inside it."""
+    left, top, right, bottom = box
+    dx = max(left - place[0], 0.0, place[0] - right)
+    dy = max(top - place[1], 0.0, place[1] - bottom)
+    return math.hypot(dx, dy) / max(bottom - top, 1.0)
+
+
+def beside_someone(times: list[float], ball: list[BallSample], tracks: list[dict]) -> list[float]:
+    """The proposed times when the ball was within anyone's reach, named or not. A bend in the ball's path with
+    nobody there is a misread sighting, or the ball going out of the picture and back. The first time is the serve,
+    often by someone out of the picture, so it always stays."""
+    if not tracks:
+        return times
+    boxes = _boxes_by_tenth(tracks)
+
+    def is_in_reach(time: float) -> bool:
+        place = ball_at(ball, time)
+        tenth = round(time * TENTHS)
+        near = [box for at in range(tenth - NEAR_TENTHS, tenth + NEAR_TENTHS + 1) for box in boxes.get(at, [])]
+        return place is None or any(_distance_from(box, place) <= REACH for box in near)
+
+    return times[:1] + [time for time in times[1:] if is_in_reach(time)]
 
 
 def named_stretches(tracks: list[dict], roster: Roster) -> list[tuple[str, dict]]:

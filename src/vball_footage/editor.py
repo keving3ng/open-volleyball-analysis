@@ -355,6 +355,11 @@ def make_handler(session: EditorSession, port: int) -> type[BaseHTTPRequestHandl
                 choices = _touchers_at(files, time) if time is not None else []
                 ball = _ball_place(files, time) if time is not None else None
                 self._send_bytes(json.dumps({"choices": choices, "ball": ball}).encode(), "application/json")
+            elif self.path.startswith("/api/ball_path"):
+                query = parse_qs(urlsplit(self.path).query)
+                start, end = (_float_or_none(query.get(name, [""])[0]) for name in ("start", "end"))
+                path = _ball_path(files, start, end) if start is not None and end is not None else []
+                self._send_bytes(json.dumps({"path": path}).encode(), "application/json")
             elif self.path == "/api/outcomes":
                 state = _outcomes_page(files)
                 self._send_bytes(json.dumps(state).encode(), "application/json")
@@ -1006,6 +1011,12 @@ def _ball_place(files: EditorFiles, time: float) -> list[float] | None:
     ball, _, _ = _touch_inputs(files)
     place = ball_at(ball, time)
     return list(place) if place else None
+
+
+def _ball_path(files: EditorFiles, start: float, end: float) -> list[list[float]]:
+    """Every sighting of the ball between two times, as [time, x, y]: what the touches are worked out from."""
+    ball = read_ball_track(files.ball_track) if files.ball_track is not None and files.ball_track.exists() else []
+    return [[sample.time, sample.x, sample.y] for sample in ball if sample.detected and start <= sample.time <= end]
 
 
 def _court_path(files: EditorFiles) -> Path:

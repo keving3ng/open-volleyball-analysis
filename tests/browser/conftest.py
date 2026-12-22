@@ -53,7 +53,7 @@ def _ball_track() -> list[BallSample]:
         if hit is None:
             samples.append(BallSample(time, -1.0, -1.0, False))
         else:
-            samples.append(BallSample(time, 900 + BALL_SPEED * abs(time - hit), 200.0, True))  # there and back
+            samples.append(BallSample(time, 900 + BALL_SPEED * abs(time - hit), 400.0, True))  # there and back
     return samples
 
 

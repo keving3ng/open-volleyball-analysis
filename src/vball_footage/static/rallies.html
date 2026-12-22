@@ -17,6 +17,7 @@
   video { position: absolute; inset: 0; width: 100%; height: 100%; background: #000; border-radius: 6px; }
   .ballMark { position: absolute; width: 46px; height: 46px; margin: -23px 0 0 -23px; border: 3px solid #ffdc3c;
     border-radius: 50%; box-shadow: 0 0 0 2px rgba(0,0,0,0.6); pointer-events: none; box-sizing: border-box; }
+  .ballTail { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
   .ballMark.edge { border-style: dashed; }
   .ballMark span { position: absolute; top: 50px; left: 50%; transform: translateX(-50%); white-space: nowrap;
     background: rgba(0,0,0,0.7); color: #ffdc3c; font-size: 12px; padding: 1px 6px; border-radius: 4px; }
@@ -60,6 +61,8 @@
   .bar { position: relative; height: 64px; cursor: pointer; }
   .zoom { flex: none; display: flex; justify-content: flex-end; align-items: center; gap: 6px; color: #aaa; font-size: 13px; }
   .zoom button { padding: 3px 9px; }
+  #tailToggle { margin-right: auto; }
+  #tailToggle[aria-pressed="true"] { border-color: #ff5ce1; }
   .marker { position: absolute; top: 50%; min-width: 20px; height: 20px; padding: 0 3px; transform: translate(-50%, -50%); border-radius: 10px;
     border: 2px solid #ffdc3c; box-sizing: border-box; font-size: 9px; display: flex; align-items: center;
     justify-content: center; color: #000; cursor: grab; touch-action: none; user-select: none; }
@@ -122,6 +125,7 @@
         picture whose turn it likely is. Once every touch is named, the rally plays on a loop: pick who won and
         how, and the next rally starts.
         <kbd>Space</kbd> pauses and plays on from the playhead, <kbd>W</kbd> plays the whole rally,
+        <kbd>B</kbd> hides or shows the ball's pink tail: a dot for each place we saw it.
         Drag a touch along the timeline to move it, or go to the moment with <kbd>,</kbd> and <kbd>.</kbd> and press
         <kbd>M</kbd> to move the outlined touch there, or <kbd>T</kbd> to add a new one.
         Scroll the timeline to look along a long rally; pinch it, or press <kbd>-</kbd> and <kbd>=</kbd>, to zoom.
@@ -132,10 +136,12 @@
   <div class="centre">
     <div class="player">
       <video id="video" src="/proxy" muted preload="auto"></video>
+      <canvas class="ballTail" id="ballTail"></canvas>
       <div class="ballMark" id="ballMark" hidden><span id="offScreen"></span></div>
     </div>
     <div class="barView" id="barView"><div class="bar" id="bar"><div class="playhead" id="playhead"></div></div></div>
     <div class="zoom">
+      <button id="tailToggle" aria-pressed="true" title="Where we saw the ball over the last moments: a touch is guessed where this bends sharply">Ball tail <kbd>B</kbd></button>
       <button id="zoomOut" title="Show more of the rally">Zoom out <kbd>-</kbd></button>
       <button id="zoomIn" title="Spread the touches out (or pinch on the timeline)">Zoom in <kbd>=</kbd></button>
       <button id="zoomFit" title="The whole rally at once; press again for the usual zoom">Whole rally</button>
@@ -354,6 +360,7 @@
   function showRally(index) {
     current = Math.max(0, Math.min(rallies.length - 1, index));
     const rally = rallies[current];
+    loadBallPath();
     items = rally.touches.map((touch) => ({ ...touch }));
     if (rally.left) items.push(...rally.left.map((touch) => ({ t: touch.t, player: undefined, choices: touch.choices })));
     else if (!rally.checked) {
@@ -530,10 +537,8 @@
     const mark = document.getElementById("ballMark");
     mark.hidden = !shown || !ballPlace;
     if (mark.hidden) return;
-    // The picture sits centred in the video box, which can be wider than it.
-    const scale = Math.min(video.clientWidth / FRAME_W, video.clientHeight / FRAME_H);
+    const { scale, left, top } = pictureBox();
     const width = FRAME_W * scale, height = FRAME_H * scale;
-    const left = (video.clientWidth - width) / 2, top = (video.clientHeight - height) / 2;
     const radius = mark.offsetWidth / 2;
     const edge = edgeOf(ballPlace);
     mark.classList.toggle("edge", edge !== null);
@@ -541,6 +546,83 @@
     mark.style.left = `${left + Math.min(Math.max(ballPlace[0] * scale, radius), width - radius)}px`;
     mark.style.top = `${top + Math.min(Math.max(ballPlace[1] * scale, radius), height - radius)}px`;
   }
+
+  function pictureBox() {
+    // The picture sits centred in the video box, which can be wider than it.
+    const scale = Math.min(video.clientWidth / FRAME_W, video.clientHeight / FRAME_H);
+    return { scale, left: (video.clientWidth - FRAME_W * scale) / 2, top: (video.clientHeight - FRAME_H * scale) / 2 };
+  }
+
+  // ---- The ball's tail: where it was seen just before now, each sighting a dot, so a wrongly read one shows.
+  const TAIL_SECONDS = 0.8;
+  const TAIL_GAP_SECONDS = 0.4;  // MAX_GAP_SECONDS in touches.py: across a longer gap no path is read
+  const TAIL_DOT_PX = 2.5;
+  const TAIL_WIDTH_PX = 2;
+  let ballPath = [];  // this rally's sightings: [time, x, y]
+  let ballPathRally = null;
+  let showsTail = true;
+  let tailDrawn = "";
+
+  async function loadBallPath() {
+    const rally = rallies[current];
+    if (ballPathRally === rally) return;
+    ballPathRally = rally;
+    ballPath = [];
+    const response = await fetch(`/api/ball_path?start=${rally.start}&end=${rally.end}`).catch(() => null);
+    const path = response && response.ok ? (await response.json()).path : null;
+    if (ballPathRally !== rally) return;  // on to another rally since
+    if (path) ballPath = path;
+    else ballPathRally = null;
+    tailDrawn = "";
+  }
+
+  function tailAt(time) {
+    return ballPath.filter((seen) => seen[0] <= time && seen[0] >= time - TAIL_SECONDS);
+  }
+
+  function drawTail() {
+    const canvas = document.getElementById("ballTail");
+    const time = video.currentTime;
+    const wanted = `${time} ${video.clientWidth} ${video.clientHeight} ${showsTail}`;
+    if (wanted !== tailDrawn) {
+      tailDrawn = wanted;
+      const sharpness = window.devicePixelRatio || 1;
+      canvas.width = video.clientWidth * sharpness;  // also clears it
+      canvas.height = video.clientHeight * sharpness;
+      const pen = canvas.getContext("2d");
+      pen.scale(sharpness, sharpness);
+      if (showsTail) drawTailWith(pen, tailAt(time), time);
+    }
+    requestAnimationFrame(drawTail);
+  }
+
+  function drawTailWith(pen, tail, time) {
+    const { scale, left, top } = pictureBox();
+    const place = ([, x, y]) => [left + x * scale, top + y * scale];
+    pen.strokeStyle = pen.fillStyle = "#ff5ce1";  // unlike the ball, the floor and the touch's yellow ring
+    pen.lineWidth = TAIL_WIDTH_PX;
+    tail.forEach((seen, index) => {
+      pen.globalAlpha = 1 - (0.85 * (time - seen[0])) / TAIL_SECONDS;
+      const before = tail[index - 1];
+      if (before && seen[0] - before[0] <= TAIL_GAP_SECONDS) {
+        pen.beginPath();
+        pen.moveTo(...place(before));
+        pen.lineTo(...place(seen));
+        pen.stroke();
+      }
+      pen.beginPath();
+      pen.arc(...place(seen), TAIL_DOT_PX, 0, 2 * Math.PI);
+      pen.fill();
+    });
+  }
+
+  function toggleTail() {
+    showsTail = !showsTail;
+    document.getElementById("tailToggle").setAttribute("aria-pressed", String(showsTail));
+  }
+
+  document.getElementById("tailToggle").addEventListener("click", toggleTail);
+  drawTail();
 
   function playPart(start, end, rate, touch = null) {
     showBallMark(false);
@@ -953,6 +1035,7 @@
     else if (key === "enter") { if (!event.repeat) enter(); }
     else if (key === " ") playOrPause();
     else if (key === "w") playWhole();
+    else if (key === "b") toggleTail();
     else if (key === "-") zoomTo(zoomNow() / ZOOM_STEP);
     else if (key === "=" || key === "+") zoomTo(zoomNow() * ZOOM_STEP);
     else if (key === "arrowleft") focusOn(focus - 1);

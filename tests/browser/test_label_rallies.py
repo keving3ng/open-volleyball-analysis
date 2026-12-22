@@ -337,6 +337,24 @@ def test_touches_close_together_stack_and_can_each_be_picked(rally: Page) -> Non
     assert _named(rally)[3:5] == ["p1", "other_team"]
 
 
+# ---- The ball's tail
+
+def test_the_ball_has_a_tail_that_can_be_hidden(rally: Page) -> None:
+    has_ink = ("(() => { const c = document.getElementById('ballTail');"
+               " return c.getContext('2d').getImageData(0, 0, c.width, c.height).data.some((value) => value > 0); })()")
+    rally.wait_for_function("ballPath.length > 0")
+    _seek(rally, HITS[LONG][1] + 0.3)
+    rally.wait_for_function(has_ink)
+    tail = rally.evaluate("tailAt(video.currentTime).map((seen) => seen[1])")
+    assert tail[0] > min(tail) < tail[-1]  # there and back: the bend shows
+    rally.keyboard.press("b")
+    rally.wait_for_function(f"!{has_ink}")
+    rally.click("#tailToggle")
+    rally.wait_for_function(has_ink)
+    _seek(rally, 16.0)  # the ball isn't seen here
+    rally.wait_for_function(f"!{has_ink}")
+
+
 # ---- Buttons and layout
 
 def test_buttons_line_up_and_other_team_sits_apart(rally: Page) -> None:

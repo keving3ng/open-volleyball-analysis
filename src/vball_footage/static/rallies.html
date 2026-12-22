@@ -1226,6 +1226,9 @@
 
   window.addEventListener("beforeunload", (event) => { if (savesLeft > 0 || isUnsaved) event.preventDefault(); });
 
+  // The Back button can show the page as it was left, before what other pages have saved since.
+  window.addEventListener("pageshow", (event) => { if (event.persisted) window.location.reload(); });
+
   load();
 </script>
 <script src="/guide.js"></script>

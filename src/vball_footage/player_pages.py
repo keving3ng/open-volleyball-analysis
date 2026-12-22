@@ -9,7 +9,6 @@ import json
 from dataclasses import dataclass
 from pathlib import Path
 
-from vball_footage.court import COURT_FILE_NAME
 from vball_footage.player_stats import player_stats
 from vball_footage.roster import (
     PLACEHOLDER_NAME,
@@ -63,7 +62,7 @@ def video_games(video: LibraryVideo) -> list[dict[str, object]]:
         return []
     spans = _spans(review)
     stats = {entry["id"]: entry for entry in
-             player_stats(json.loads(tracks_path.read_text())["tracks"], roster, spans, review / COURT_FILE_NAME)}
+             player_stats(json.loads(tracks_path.read_text())["tracks"], roster, spans)}
     touch_times, serves = _touch_times(review, spans)
     games = []
     for player in roster.players:

@@ -1,0 +1,56 @@
+import pytest
+
+from vball_footage.match_stats import played_rallies, player_numbers, team_numbers
+from vball_footage.rally_outcomes import RallyOutcome
+from vball_footage.touches import OTHER_TEAM, Touch, TouchLabels
+
+THEM = OTHER_TEAM
+Played = tuple[list[str], str, str]  # who touched it in order, the side that won, and how
+
+# The named team (sam, kim, pat) is on the near side throughout: whoever won the rally before serves.
+MATCH: list[Played] = [
+    (["sam", THEM, THEM, THEM], "near", "attack_error"),
+    (["sam", THEM, "kim", "pat", "sam", THEM], "near", "kill"),  # they got a hand to sam's hit
+    (["sam"], "far", "serve_error"),
+    ([THEM, "kim"], "far", "ace"),
+    ([THEM, "kim", "pat", "sam"], "far", "attack_error"),
+    ([THEM], "near", "serve_error"),
+    (["kim", THEM, THEM, THEM, "pat"], "near", "block"),
+]
+
+
+def _numbers(match: list[Played]) -> tuple[dict[str, dict[str, int]], dict[str, object] | None]:
+    spans = [(10.0 * (index + 1), 10.0 * (index + 1) + 8) for index in range(len(match))]
+    touches = [Touch(start + place, player)
+               for (start, _), (players, _, _) in zip(spans, match, strict=True) for place, player in enumerate(players)]
+    outcomes = [RallyOutcome(start, end, winner, how) for (start, end), (_, winner, how) in zip(spans, match, strict=True)]
+    rallies = played_rallies(spans, TouchLabels(touches, spans), outcomes)
+    return player_numbers(rallies), team_numbers(rallies)
+
+
+@pytest.mark.parametrize(("player", "expected"), [
+    ("sam", {"serves": 3, "serves_won": 2, "serve_errors": 1, "kills": 1, "attack_errors": 1}),
+    ("kim", {"receives": 2, "serves": 1, "serves_won": 1, "attack_errors": 0}),
+    ("pat", {"assists": 1, "blocks": 1, "serves": 0}),
+])
+def test_each_ending_goes_to_the_player_who_ended_it(player: str, expected: dict[str, int]) -> None:
+    numbers, _ = _numbers(MATCH)
+    assert {name: numbers[player][name] for name in expected} == expected
+
+
+def test_a_point_ended_by_a_touch_nobody_labelled_is_not_the_servers() -> None:
+    # Bug: a block with no touch of ours after the serve was counted as the server's block.
+    numbers, _ = _numbers([*MATCH[:2], (["sam", THEM, THEM, THEM], "near", "block")])
+    assert numbers["sam"]["blocks"] == 0
+
+
+def test_the_team_numbers_leave_out_replayed_points() -> None:
+    _, team = _numbers([*MATCH, (["kim", THEM], "none", "replayed")])
+    assert team is not None
+    assert team["score"] == [4, 3]
+    assert (team["serving"], team["receiving"]) == ({"won": 3, "of": 4}, {"won": 1, "of": 3})
+    assert (team["best_run"], team["longest"]) == (2, {"rally": 2, "touches": 6})
+
+
+def test_there_are_no_team_numbers_before_anything_is_labelled() -> None:
+    assert _numbers([]) == ({}, None)

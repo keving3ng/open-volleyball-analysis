@@ -30,6 +30,7 @@ from vball_footage.court import (
     write_court_maps,
 )
 from vball_footage.court_frame import FRAME_FILE_NAME, court_frame
+from vball_footage.court_heat import court_heat
 from vball_footage.court_lines import FloorLine, find_floor_lines
 from vball_footage.dead_time import Span
 from vball_footage.ending_guess import guess_endings
@@ -43,6 +44,7 @@ from vball_footage.export import (
 from vball_footage.fill_names import names_to_fill
 from vball_footage.find_players_job import FindPlayersJob
 from vball_footage.guide import clips_to_check, finish_step, guide_state
+from vball_footage.match_stats import played_rallies, player_numbers, team_numbers
 from vball_footage.people import Clip, card_json, cards_left, clips_from, person_picture
 from vball_footage.player_pages import LibraryVideo, players_across
 from vball_footage.player_stats import player_stats
@@ -349,7 +351,7 @@ def make_handler(session: EditorSession, port: int) -> type[BaseHTTPRequestHandl
                 body = {"moves": [{"start": start, "end": end} for start, end in moves]}
                 self._send_bytes(json.dumps(body).encode(), "application/json")
             elif self.path == "/api/stats":
-                self._send_bytes(json.dumps({"players": _player_stats(files)}).encode(), "application/json")
+                self._send_bytes(json.dumps(_stats_page(files)).encode(), "application/json")
             elif self.path == "/api/touches":
                 self._send_bytes(json.dumps(_touches_page(files)).encode(), "application/json")
             elif self.path.startswith("/api/touches/choices"):
@@ -980,12 +982,17 @@ def _touch_inputs(files: EditorFiles) -> tuple[list[BallSample], list[dict], Ros
     return ball, tracks, read_roster(review / ROSTER_FILE_NAME)
 
 
-def _player_stats(files: EditorFiles) -> list[dict[str, object]]:
+def _stats_page(files: EditorFiles) -> dict[str, object]:
+    """The team's numbers, each player's, and where on the court each one plays."""
     saved = json.loads(files.spans_json.read_text()) if files.spans_json.exists() else {}
     spans = [(float(span["start"]), float(span["end"])) for span in saved.get("spans", [])]
     _, tracks, roster = _touch_inputs(files)
-    return player_stats(tracks, roster, spans, _court_path(files),
-                        read_touches(files.spans_json.parent / TOUCHES_FILE_NAME).touches)
+    labels = read_touches(files.spans_json.parent / TOUCHES_FILE_NAME)
+    rallies = played_rallies(spans, labels, read_outcomes(files.spans_json.parent / OUTCOMES_FILE_NAME))
+    numbers = player_numbers(rallies)
+    players = [entry | {"numbers": numbers.get(str(entry["id"]))} for entry in player_stats(tracks, roster, spans, labels.touches)]
+    return {"players": players, "team": team_numbers(rallies), "of_rallies": len(spans),
+            "court": court_heat(tracks, roster, spans, read_court_maps(_court_path(files)))}
 
 
 def _touches_page(files: EditorFiles) -> dict[str, object]:

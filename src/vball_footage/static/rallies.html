@@ -203,7 +203,8 @@
     drawHowButtons();
     if (!rallies.length) { document.getElementById("touchTitle").textContent = "No rallies: check the clips first"; return; }
     const firstOpen = rallies.findIndex((rally) => !isDone(rally));
-    showRally(firstOpen >= 0 ? firstOpen : 0);
+    const asked = Number(new URLSearchParams(window.location.search).get("rally"));  // from the stats page, counted from 1
+    showRally(asked >= 1 ? asked - 1 : Math.max(firstOpen, 0));
   }
 
   function isDone(rally) {

@@ -76,3 +76,14 @@ def test_a_rally_opens_at_the_doubtful_touch_and_comes_back(check: Page) -> None
     check.keyboard.press("n")
     check.keyboard.press("1")  # the same ending again: back without going on to another rally
     check.wait_for_url("**/check?step=check")
+
+
+def test_the_doubtful_touch_is_opened_when_another_is_still_unnamed(check: Page, match: Match) -> None:
+    # Bug: Final check counts only named touches, so an unnamed one before it opened the wrong touch.
+    labels = match.saved_touches() | {"unfinished": [{**SPANS[1], "left": [50.0]}]}
+    (match.review / "touches.json").write_text(json.dumps(labels))
+    _open(check, "“Kill” doesn’t fit")
+    check.keyboard.press("f")
+    check.wait_for_url("**/rallies?*from=check*")
+    check.wait_for_function("items.length === 3")
+    assert check.evaluate("items[focus].t") == 51.0

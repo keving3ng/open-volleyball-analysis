@@ -22,13 +22,19 @@ def test_every_court_corner_is_in_reach_when_the_court_opens(page: Page, match: 
     page.goto(f"{match.rallies_page}&step=court")
     handles = page.locator("#courtLayer circle")
     expect(handles).to_have_count(8)
-    controls, steps = page.locator(".courtBar"), page.locator(".guide")
-    for index in range(8):
-        handle = handles.nth(index).bounding_box()
-        assert handle["x"] >= 0
-        assert handle["x"] + handle["width"] <= window["width"]
-        assert handle["y"] >= steps.bounding_box()["y"] + steps.bounding_box()["height"]
-        assert handle["y"] + handle["height"] <= controls.bounding_box()["y"]
+    # All measured at once: every redraw replaces the handles, so one looked up on its own can be gone.
+    room = page.evaluate("""() => {
+      const edges = (element) => { const box = element.getBoundingClientRect(); return [box.left, box.top, box.right, box.bottom]; };
+      return { handles: [...document.querySelectorAll("#courtLayer circle")].map(edges),
+               top: document.querySelector(".guide").getBoundingClientRect().bottom,
+               bottom: document.querySelector(".courtBar").getBoundingClientRect().top };
+    }""")
+    assert len(room["handles"]) == 8
+    for left, top, right, bottom in room["handles"]:
+        assert left >= 0
+        assert right <= window["width"]
+        assert top >= room["top"]
+        assert bottom <= room["bottom"]
 
 
 def test_a_dragged_court_corner_is_saved_without_pressing_anything(page: Page, match: Match) -> None:

@@ -54,8 +54,13 @@
   button.picked { background: #4caf50; border-color: #4caf50; color: #000; }
   .note { color: #aaa; margin: 0; }
   #howStep { margin-top: 6px; }
-  .bar { position: relative; flex: none; height: 34px; background: #22252a; border-radius: 6px; cursor: pointer; }
-  .marker { position: absolute; top: 7px; min-width: 20px; height: 20px; padding: 0 3px; transform: translateX(-50%); border-radius: 10px;
+  /* The bar is as long as its zoom needs and scrolls inside its view; the padding keeps the end markers whole. */
+  .barView { flex: none; overflow-x: auto; overflow-y: hidden; padding: 0 14px; background: #22252a; border-radius: 6px;
+    scrollbar-width: thin; scrollbar-color: #5a5f67 transparent; }
+  .bar { position: relative; height: 38px; cursor: pointer; }
+  .zoom { flex: none; display: flex; justify-content: flex-end; align-items: center; gap: 6px; color: #aaa; font-size: 13px; }
+  .zoom button { padding: 3px 9px; }
+  .marker { position: absolute; top: 9px; min-width: 20px; height: 20px; padding: 0 3px; transform: translateX(-50%); border-radius: 10px;
     border: 2px solid #ffdc3c; box-sizing: border-box; font-size: 9px; display: flex; align-items: center;
     justify-content: center; color: #000; cursor: grab; touch-action: none; user-select: none; }
   .marker.dragged { cursor: grabbing; z-index: 1; }
@@ -119,6 +124,7 @@
         <kbd>Space</kbd> pauses and plays on from the playhead, <kbd>W</kbd> plays the whole rally,
         Drag a touch along the timeline to move it, or go to the moment with <kbd>,</kbd> and <kbd>.</kbd> and press
         <kbd>M</kbd> to move the outlined touch there, or <kbd>T</kbd> to add a new one.
+        Scroll the timeline to look along a long rally; pinch it, or press <kbd>-</kbd> and <kbd>=</kbd>, to zoom.
         <kbd>←</kbd> <kbd>→</kbd> move between touches, <kbd>[</kbd> <kbd>]</kbd> between rallies.
       </p>
     </details>
@@ -128,7 +134,12 @@
       <video id="video" src="/proxy" muted preload="auto"></video>
       <div class="ballMark" id="ballMark" hidden><span id="offScreen"></span></div>
     </div>
-    <div class="bar" id="bar"><div class="playhead" id="playhead"></div></div>
+    <div class="barView" id="barView"><div class="bar" id="bar"><div class="playhead" id="playhead"></div></div></div>
+    <div class="zoom">
+      <button id="zoomOut" title="Show more of the rally">Zoom out <kbd>-</kbd></button>
+      <button id="zoomIn" title="Spread the touches out (or pinch on the timeline)">Zoom in <kbd>=</kbd></button>
+      <button id="zoomFit" title="The whole rally at once; press again for the usual zoom">Whole rally</button>
+    </div>
   </div>
   <div class="right">
     <h2 id="listTitle">Rallies</h2>
@@ -401,6 +412,7 @@
       marker.addEventListener("pointerdown", (event) => pickUp(event, marker, index));
       return marker;
     });
+    layoutBar();
     const bar = document.getElementById("bar");
     bar.replaceChildren(document.getElementById("playhead"), ...markers);
   }
@@ -490,6 +502,7 @@
     const item = items[focus];
     const rally = rallies[current];
     if (!item) { playPart(rally.start, rally.end, 1); return; }
+    centreBarOn(item.t);
     touchNamed = item.player !== undefined;
     // The serve plays on longer: a server off the near edge is known by who walks back into view.
     const after = focus === 0 ? SERVE_AFTER_SECONDS : AFTER_SECONDS;
@@ -498,6 +511,7 @@
 
   video.addEventListener("timeupdate", () => {
     showPlayhead();
+    if (rallies.length) followPlayhead();
     if (touchAt !== null) {
       const nearTouch = Math.abs(video.currentTime - touchAt) <= TOUCH_SECONDS;
       const catchingUp = loopFrom !== null && video.currentTime < loopFrom;  // playing on towards this touch
@@ -599,9 +613,11 @@
     const from = item.t;
     const [earliest, latest] = roomFor(index);
     const secondsPerPixel = (rally.end - rally.start) / document.getElementById("bar").getBoundingClientRect().width;
+    const barLeft = () => document.getElementById("bar").getBoundingClientRect().left;
+    const grabbedAt = event.clientX - barLeft();
     marker.setPointerCapture(event.pointerId);
     marker.onpointermove = (move) => {
-      const moved = move.clientX - event.clientX;
+      const moved = move.clientX - barLeft() - grabbedAt;  // along the bar, which can scroll meanwhile
       if (!dragging && Math.abs(moved) < DRAG_PX) return;
       if (!dragging) startDrag(marker, index);
       item.t = Math.round(Math.min(latest, Math.max(earliest, from + moved * secondsPerPixel)) * 1000) / 1000;
@@ -694,6 +710,95 @@
     if (rally) document.getElementById("playhead").style.left = `${((video.currentTime - rally.start) / (rally.end - rally.start)) * 100}%`;
   }
 
+  // ---- Timeline zoom: every second gets the same room, so a long rally scrolls instead of squeezing its touches.
+  const PIXELS_PER_SECOND = 80;  // touches a third of a second apart don't overlap
+  const ZOOM_STEP = 1.4;
+  const MAX_ZOOM = 6;
+  const PINCH_SPEED = 0.01;
+  const FOLLOW_AT = 0.15;  // the playhead leaving the view comes back this far from its left
+  const barView = document.getElementById("barView");
+  let zoom = 1;  // times the usual zoom; kept from rally to rally
+  let wholeRally = false;
+  let lastPlayheadX = 0;
+
+  function viewWidth() {
+    const style = getComputedStyle(barView);
+    return barView.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+  }
+
+  function rallySeconds() {
+    return rallies[current].end - rallies[current].start;
+  }
+
+  function layoutBar() {
+    // Never narrower than the view: a short rally still fills it.
+    if (!rallies.length) return;
+    const wanted = wholeRally ? 0 : rallySeconds() * PIXELS_PER_SECOND * zoom;
+    document.getElementById("bar").style.width = `${Math.max(viewWidth(), wanted)}px`;
+  }
+
+  function barX(time) {
+    return ((time - rallies[current].start) / rallySeconds()) * document.getElementById("bar").offsetWidth;
+  }
+
+  function isInView(x) {
+    return x >= barView.scrollLeft && x <= barView.scrollLeft + viewWidth();
+  }
+
+  function centreBarOn(time) {
+    barView.scrollTo({ left: barX(time) - viewWidth() / 2, behavior: "smooth" });
+  }
+
+  function followPlayhead() {
+    // Scroll along when the playhead plays out of view (or loops back), but not when the person scrolled away from it.
+    const x = barX(video.currentTime);
+    if (!video.paused && !isInView(x) && isInView(lastPlayheadX)) barView.scrollTo({ left: x - viewWidth() * FOLLOW_AT });
+    lastPlayheadX = x;
+  }
+
+  function zoomTo(wanted, anchorX = null) {
+    // What is under the pointer stays there; with the buttons, the playhead, or the middle when it's out of view.
+    const playheadX = barX(video.currentTime);
+    const x = anchorX ?? (isInView(playheadX) ? playheadX : barView.scrollLeft + viewWidth() / 2);
+    const inView = x - barView.scrollLeft;
+    const share = x / document.getElementById("bar").offsetWidth;
+    // From where the bar is now: a short or whole rally can be wider than its zoom says.
+    const leastZoom = viewWidth() / (rallySeconds() * PIXELS_PER_SECOND);
+    // A short rally zoomed right out must not leave the next, longer one zoomed in.
+    zoom = wanted <= leastZoom ? Math.min(1, leastZoom) : Math.min(MAX_ZOOM, wanted);
+    wholeRally = false;
+    layoutBar();
+    barView.scrollLeft = share * document.getElementById("bar").offsetWidth - inView;
+    lastPlayheadX = barX(video.currentTime);
+  }
+
+  function zoomNow() {
+    return document.getElementById("bar").offsetWidth / (rallySeconds() * PIXELS_PER_SECOND);
+  }
+
+  function toggleWholeRally() {
+    wholeRally = !wholeRally;
+    zoom = 1;
+    layoutBar();
+    if (items[focus]) centreBarOn(items[focus].t);
+  }
+
+  barView.addEventListener("wheel", (event) => {
+    if (!rallies.length) return;
+    if (event.ctrlKey || event.metaKey) {  // a trackpad pinch arrives as ctrl and the wheel
+      event.preventDefault();
+      const left = document.getElementById("bar").getBoundingClientRect().left;
+      zoomTo(zoomNow() * Math.exp(-event.deltaY * PINCH_SPEED), event.clientX - left);
+    } else if (Math.abs(event.deltaY) > Math.abs(event.deltaX)) {
+      event.preventDefault();
+      barView.scrollLeft += event.deltaY;
+    }
+  }, { passive: false });
+  document.getElementById("zoomIn").addEventListener("click", () => zoomTo(zoomNow() * ZOOM_STEP));
+  document.getElementById("zoomOut").addEventListener("click", () => zoomTo(zoomNow() / ZOOM_STEP));
+  document.getElementById("zoomFit").addEventListener("click", toggleWholeRally);
+  new ResizeObserver(layoutBar).observe(barView);
+
   function playheadTime() {
     // Where the playhead is, or null when it's outside this rally.
     const rally = rallies[current];
@@ -779,6 +884,8 @@
     else if (key === "enter") { if (!event.repeat) enter(); }
     else if (key === " ") playOrPause();
     else if (key === "w") playWhole();
+    else if (key === "-") zoomTo(zoomNow() / ZOOM_STEP);
+    else if (key === "=" || key === "+") zoomTo(zoomNow() * ZOOM_STEP);
     else if (key === "arrowleft") focusOn(focus - 1);
     else if (key === "arrowright") focusOn(focus + 1);
     else if (key === "[") showRally(current - 1);

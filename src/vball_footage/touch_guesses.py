@@ -72,9 +72,16 @@ class TouchGuesser:
         self._unnamed = unnamed_boxes(tracks, roster)
         self.proposed = [beside_someone(propose_touches(ball, *span), ball, everyone) for span in spans]
         moments = [time for times in self.proposed for time in times]
+        self._told: dict[float, dict[str, object]] = {}  # every rally's guesses are asked for again after each one labelled
         self._depth = BallDepth(ball, maps, moments, everyone) if maps else None
 
     def at(self, time: float) -> dict[str, object]:
+        """What _guess says of this moment, worked out once."""
+        if time not in self._told:
+            self._told[time] = self._guess(time)
+        return self._told[time]
+
+    def _guess(self, time: float) -> dict[str, object]:
         """Our likeliest touchers, the chance that the first is right, and the chance that the second is once the first is
         ruled out (None when there is no guess)."""
         place = ball_at(self._ball, time)

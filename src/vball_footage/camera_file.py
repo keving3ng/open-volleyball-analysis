@@ -43,6 +43,13 @@ class SolvedCamera:
         bend = np.array([*self.bend, 0.0, 0.0])
         return cv2.undistortPoints(points.reshape(-1, 1, 2).astype(float), self.lens, bend, P=self.lens)[:, 0]
 
+    def bent(self, points: np.ndarray) -> np.ndarray:
+        """The other way: the pixels these show at, through the lens."""
+        middle = self.lens[:2, 2]
+        places = (points - middle) / self.focal
+        squared = (places**2).sum(axis=1, keepdims=True)
+        return middle + self.focal * places * (1 + self.bend[0] * squared + self.bend[1] * squared**2)
+
 
 def _is_number(value: object) -> bool:
     return isinstance(value, int | float) and not isinstance(value, bool) and math.isfinite(value)

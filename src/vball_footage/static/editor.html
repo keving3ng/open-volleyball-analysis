@@ -81,6 +81,8 @@
   .courtLayer .handle { pointer-events: all; cursor: grab; touch-action: none; }
   .courtBar { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin: 8px 0; padding: 8px 12px; background: #23262b; border-radius: 6px; font-size: 14px; }
   .courtBar input { width: 64px; }
+  #cameraNote { flex-basis: 100%; border-left: 4px solid #2bff88; padding-left: 8px; }
+  #cameraNote[hidden], #cameraUse[hidden] { display: none; }
   .courtBar[hidden], .rosterBar[hidden] { display: none; }
   .overlay { position: absolute; left: 0; right: 0; bottom: 0; padding: 28px 14px 10px; display: flex; gap: 12px; align-items: center; background: linear-gradient(transparent, rgba(0,0,0,0.75)); opacity: 0; transition: opacity 0.2s; pointer-events: none; font-variant-numeric: tabular-nums; }
   .player:hover .overlay, .player.paused .overlay { opacity: 1; }
@@ -371,6 +373,7 @@
 </div>
 <div class="courtBar" id="courtBar" hidden>
   <span id="courtNote">Drag the yellow court corners onto the court lines, and the blue net post tops and white post feet onto the posts. Corners can go off the edge of the video.</span>
+  <span id="cameraNote" hidden><span id="cameraText"></span> <button id="cameraUse"></button></span>
   <label title="Optional: lets distances show in metres">Court length m <input type="number" id="courtLength" min="0" step="0.1"></label>
   <label>width m <input type="number" id="courtWidth" min="0" step="0.1"></label>
   <label>net height m <input type="number" id="netHeight" min="0" step="0.01"></label>
@@ -1940,6 +1943,7 @@
     line(netLeft, netRight, "#4aa3ff", { "stroke-width": 6 });
     courtMap.posts.forEach((foot, index) => line(courtMap.net[index], foot, "#4aa3ff", { "stroke-width": 6 }));
     drawFloorLines();
+    drawCameraLines();
     // Only court corners snap to painted lines; net post tops and feet never do.
     courtMap.corners.forEach((point, index) => addCourtHandle(point, "#ffc800", CORNER_NAMES[index], (moved) => { courtMap.corners[index] = moved; }, "#15171a", true));
     courtMap.net.forEach((point, index) => addCourtHandle(point, "#4aa3ff", `top of the ${index === 0 ? "left" : "right"} net post`, (moved) => { courtMap.net[index] = moved; }, "#15171a", false));
@@ -2190,6 +2194,64 @@
     drawCourt();
   }
 
+  // The court as an optional, separately installed program works it out from the painted lines (camera_solver.py).
+  const CAMERA_COLOUR = "#2bff88";
+  const CAMERA_SETTLE_MS = 4000;  // of no more dragging, before looking for the lines
+  const CAMERA_POLL_MS = 2000;
+  let cameraFound = null;
+  let cameraTimer = null;
+
+  function drawCameraLines() {
+    for (const line of cameraFound?.lines ?? []) {
+      courtLayer.appendChild(svgElement("polyline", { points: line.map((point) => point.join(",")).join(" "), fill: "none",
+        stroke: CAMERA_COLOUR, "stroke-width": 8, "pointer-events": "none", class: "cameraLine" }));
+    }
+  }
+
+  function cameraMessage({ state, used, trust, lines }) {
+    if (state === "running") return "Looking for the painted lines. This takes about a minute, and you can carry on.";
+    if (used) return "The green court was worked out from the painted lines, and is used to tell who touched the ball.";
+    if (lines.length && trust === "good") return "The green court was worked out from the painted lines. It is turned off, so your court is used.";
+    if (lines.length) return "The painted lines are too weak to trust by themselves, so your court is used. If the green court sits on the painted lines, use it instead.";
+    if (state === "failed") return "The painted lines couldn't be worked out, so your court is used.";
+    return "";
+  }
+
+  function showCamera(found) {
+    cameraFound = found;
+    const message = cameraMessage(found);
+    document.getElementById("cameraNote").hidden = !message;
+    document.getElementById("cameraText").textContent = message;
+    const use = document.getElementById("cameraUse");
+    use.hidden = found.state === "running" || !found.lines.length;
+    use.textContent = found.used ? "Use my court instead" : "Use the green court";
+    if (courtShown) {
+      drawCourt();
+      fitCourtBar();
+    }
+    clearTimeout(cameraTimer);
+    if (found.state === "running") cameraTimer = setTimeout(loadCamera, CAMERA_POLL_MS);
+  }
+
+  async function loadCamera() {
+    const response = await fetch("/api/camera").catch(() => null);
+    if (response?.ok) showCamera(await response.json());
+  }
+
+  async function findCamera() {
+    clearTimeout(cameraTimer);
+    if (!cameraFound?.has_solver) return;
+    await fetch("/api/camera/find", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}", keepalive: true }).catch(() => null);
+    await loadCamera();
+  }
+
+  document.getElementById("cameraUse").addEventListener("click", async () => {
+    const response = await fetch("/api/camera/use", { method: "POST", headers: { "Content-Type": "application/json" },
+                                                      body: JSON.stringify({ use: !cameraFound.used }) }).catch(() => null);
+    if (response?.ok) showCamera(await response.json());
+    else document.getElementById("cameraText").textContent = "Not saved: the editor server didn't answer. Try again.";
+  });
+
   function saveCourt() {
     courtSaving = Promise.all([courtSaving, courtLoaded]).then(sendCourt);
     return courtSaving;
@@ -2217,11 +2279,14 @@
     courtSaved = true;
     showCourtNote();
     window.refreshGuide();
+    clearTimeout(cameraTimer);
+    cameraTimer = setTimeout(findCamera, CAMERA_SETTLE_MS);
   }
 
   // The guide's Next button saves the court first, so dragged points are never lost by moving on.
   window.saveCourtForGuide = async () => {
     if (courtShown && courtMap) await saveCourt();
+    if (courtSaved) findCamera();
     return courtSaved;
   };
 
@@ -2248,6 +2313,7 @@
     if (!courtMap) {
       await loadCourt();
       loadCameraMoves();
+      loadCamera();
     }
     fitCourtView();
     if (!courtFrameShown) {

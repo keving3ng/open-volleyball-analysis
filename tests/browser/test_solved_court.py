@@ -1,0 +1,42 @@
+import json
+import shlex
+import sys
+from pathlib import Path
+
+import pytest
+from conftest import Match
+from playwright.sync_api import Page, expect
+
+from vball_footage.camera_solver import SOLVER_SETTING
+
+NUMBERS = [1.5, 0.0, 0.0, 1.57, 0.0, 0.0, 4.5, -6.0, 2.0]
+
+
+def _set_up_stand_in(folder: Path, monkeypatch: pytest.MonkeyPatch, trust: str) -> None:
+    script = folder / "stand_in.py"
+    script.write_text(f"import json, sys\njson.dump({json.dumps({'p': NUMBERS, 'trust': trust})}, open(sys.argv[3], 'w'))\n")
+    monkeypatch.setenv(SOLVER_SETTING, shlex.join([sys.executable, str(script)]))
+
+
+def test_a_weak_court_is_shown_and_used_only_when_asked(page: Page, match: Match, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _set_up_stand_in(tmp_path, monkeypatch, "poor")
+    page.goto(f"{match.rallies_page}&step=court")
+    expect(page.locator("#courtNote")).to_contain_text("Court saved")
+    page.click("#courtSave")
+    expect(page.locator("#cameraText")).to_contain_text("too weak to trust", timeout=15000)
+    assert page.locator("#courtLayer .cameraLine").count() > 0
+    assert not (match.review / "camera.json").exists()
+    page.click("#cameraUse")
+    expect(page.locator("#cameraUse")).to_have_text("Use my court instead")
+    assert (match.review / "camera.json").exists()
+    page.click("#cameraUse")
+    expect(page.locator("#cameraUse")).to_have_text("Use the green court")
+    assert not (match.review / "camera.json").exists()
+
+
+def test_the_court_step_is_as_before_without_a_solver(page: Page, match: Match, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv(SOLVER_SETTING, raising=False)
+    page.goto(f"{match.rallies_page}&step=court")
+    expect(page.locator("#courtNote")).to_contain_text("Court saved")
+    expect(page.locator("#cameraNote")).to_be_hidden()
+    assert page.locator("#courtLayer .cameraLine").count() == 0

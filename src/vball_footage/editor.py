@@ -22,6 +22,7 @@ from vball_footage.ball_path import bend_times, contact_at, smoothed, without_mi
 from vball_footage.body_outline import Outliner
 from vball_footage.camera_file import CAMERA_FILE_NAME, read_camera
 from vball_footage.camera_moves import camera_moves
+from vball_footage.camera_solver import CameraJob, use_found_camera
 from vball_footage.card_answers import answer_from, apply_answer, fill_in
 from vball_footage.court import (
     COURT_FILE_NAME,
@@ -162,6 +163,7 @@ class EditorSession:
         self._files = files
         self._render_job = RenderJob()
         self.find_players_job = FindPlayersJob()
+        self.camera_job = CameraJob()
         self._current_index: int | None = None
         # Reopen the video that was open when the server last stopped, so an editor page left open keeps
         # working across a restart instead of every request failing with "No video open".
@@ -348,6 +350,8 @@ def make_handler(session: EditorSession, port: int) -> type[BaseHTTPRequestHandl
                 self._send_same_shirt(files, parse_qs(urlsplit(self.path).query).get("track", [""])[0])
             elif self.path.startswith("/api/court/lines"):
                 self._send_court_lines(files, parse_qs(urlsplit(self.path).query).get("t", ["0"])[0])
+            elif self.path == "/api/camera":
+                self._send_bytes(json.dumps(session.camera_job.state(files.spans_json.parent)).encode(), "application/json")
             elif self.path == "/api/camera_moves":
                 moves = camera_moves(files.proxy, files.spans_json.parent)
                 body = {"moves": [{"start": start, "end": end} for start, end in moves]}
@@ -442,6 +446,12 @@ def make_handler(session: EditorSession, port: int) -> type[BaseHTTPRequestHandl
             if self.path == "/api/find_players" and files is not None:
                 self._find_players(files)
                 return
+            if self.path == "/api/camera/find" and files is not None:
+                self._find_camera(files)
+                return
+            if self.path == "/api/camera/use" and files is not None:
+                self._use_camera(files)
+                return
             if self.path == "/api/guide/finish" and files is not None:
                 self._finish_step(files)
                 return
@@ -466,6 +476,23 @@ def make_handler(session: EditorSession, port: int) -> type[BaseHTTPRequestHandl
                 self.send_error(409, "Already finding players")
                 return
             self._send_bytes(b'{"started": true}', "application/json")
+
+        def _find_camera(self, files: EditorFiles) -> None:
+            if not self._is_json():
+                self.send_error(415)
+                return
+            trim, maps = read_trim(files.trim_json), read_court_maps(_court_path(files))
+            at = max(trim[0] if trim else 0.0, maps[0].valid_from if maps else 0.0)
+            started = session.camera_job.start(files.spans_json.parent, files.proxy, at)
+            self._send_bytes(json.dumps({"started": started}).encode(), "application/json")
+
+        def _use_camera(self, files: EditorFiles) -> None:
+            body = self._read_json() if self._is_json() else None
+            wanted = body.get("use") if isinstance(body, dict) else None
+            if not isinstance(wanted, bool) or not use_found_camera(files.spans_json.parent, wanted):
+                self.send_error(400, "No camera to use")
+                return
+            self._send_bytes(json.dumps(session.camera_job.state(files.spans_json.parent)).encode(), "application/json")
 
         def _archive_video(self) -> None:
             body = self._read_json() if self._is_json() else None

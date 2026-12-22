@@ -94,6 +94,13 @@ with its sound, when it can find it, and saves to `review/exports/`; a download 
 Running the full process again re-cuts the clips and replaces hand edits. Press `?` in the editor for
 every keyboard shortcut.
 
+### Working out the camera (optional)
+
+The near corners are often out of the picture. If you have a program that can work out the camera from the painted lines,
+set `OPEN_VOLLEYBALL_CAMERA_SOLVER` to its command. It runs after you save a court, and its court is drawn in green over
+the video; the top of `camera_solver.py` says what it is given and what it must write. None is included, and nothing else
+needs one.
+
 ### Fitting the court
 
 The **Fit the court** step draws the court and net over the video. It jumps to the clearest

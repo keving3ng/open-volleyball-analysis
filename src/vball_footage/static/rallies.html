@@ -57,17 +57,17 @@
   /* The bar is as long as its zoom needs and scrolls inside its view; the padding keeps the end markers whole. */
   .barView { flex: none; overflow-x: auto; overflow-y: hidden; padding: 0 14px; background: #22252a; border-radius: 6px;
     scrollbar-width: thin; scrollbar-color: #5a5f67 transparent; }
-  .bar { position: relative; height: 38px; cursor: pointer; }
+  .bar { position: relative; height: 64px; cursor: pointer; }
   .zoom { flex: none; display: flex; justify-content: flex-end; align-items: center; gap: 6px; color: #aaa; font-size: 13px; }
   .zoom button { padding: 3px 9px; }
-  .marker { position: absolute; top: 9px; min-width: 20px; height: 20px; padding: 0 3px; transform: translateX(-50%); border-radius: 10px;
+  .marker { position: absolute; top: 50%; min-width: 20px; height: 20px; padding: 0 3px; transform: translate(-50%, -50%); border-radius: 10px;
     border: 2px solid #ffdc3c; box-sizing: border-box; font-size: 9px; display: flex; align-items: center;
     justify-content: center; color: #000; cursor: grab; touch-action: none; user-select: none; }
   .marker.dragged { cursor: grabbing; z-index: 1; }
   .marker.labelled { background: #4caf50; border-color: #4caf50; }
   .marker.serve { border-radius: 3px; border-color: #c792ea; }
   .marker.serve.labelled { background: #c792ea; }
-  .marker.focus { outline: 3px solid #8ab4f8; outline-offset: 1px; }
+  .marker.focus { outline: 3px solid #8ab4f8; outline-offset: 1px; z-index: 1; }
   .playhead { position: absolute; top: 0; bottom: 0; width: 2px; background: #fff; pointer-events: none; }
   kbd { background: #2a2d32; border: 1px solid #44484f; border-radius: 3px; padding: 0 4px; font-size: 12px; }
 </style>
@@ -415,6 +415,28 @@
     layoutBar();
     const bar = document.getElementById("bar");
     bar.replaceChildren(document.getElementById("playhead"), ...markers);
+    stackMarkers();
+  }
+
+  const MARKER_GAP = 5;  // closer than this, side by side, two markers are hard to tell apart or click
+  const MARKER_ROWS = 3;
+
+  function stackMarkers() {
+    // Touches too close to sit side by side (a spike and its block) go above each other, each still at its moment.
+    const markers = [...document.querySelectorAll("#bar .marker")]
+      .map((node) => ({ node, x: node.offsetLeft, half: node.offsetWidth / 2 }));
+    let group = [];
+    const place = () => group.forEach(({ node }, index) => {
+      const rows = Math.min(group.length, MARKER_ROWS);
+      node.style.top = `${((2 * (index % rows) + 1) / (2 * rows)) * 100}%`;
+    });
+    for (const marker of markers) {
+      const before = group[group.length - 1];
+      if (before && marker.x - marker.half < before.x + before.half + MARKER_GAP) { group.push(marker); continue; }
+      place();
+      group = [marker];
+    }
+    place();
   }
 
   function rallyRow(rally, index) {
@@ -622,6 +644,7 @@
       if (!dragging) startDrag(marker, index);
       item.t = Math.round(Math.min(latest, Math.max(earliest, from + moved * secondsPerPixel)) * 1000) / 1000;
       marker.style.left = `${((item.t - rally.start) / (rally.end - rally.start)) * 100}%`;
+      stackMarkers();
       showMoment(item.t);
     };
     const letGo = (kept) => {
@@ -735,6 +758,7 @@
     if (!rallies.length) return;
     const wanted = wholeRally ? 0 : rallySeconds() * PIXELS_PER_SECOND * zoom;
     document.getElementById("bar").style.width = `${Math.max(viewWidth(), wanted)}px`;
+    stackMarkers();
   }
 
   function barX(time) {
@@ -818,13 +842,12 @@
   async function addTouch() {
     const time = playheadTime();
     if (time === null) return;
-    const there = items.findIndex((item) => Math.abs(item.t - time) < NUDGE_SECONDS);
-    if (there >= 0) { focusOn(there); return; }  // two can't share a moment
     const response = await fetch(`/api/touches/choices?t=${time}`).catch(() => null);
     const choices = response && response.ok ? (await response.json()).choices : [];
-    items.push({ t: time, player: undefined, choices });
+    const added = { t: time, player: undefined, choices };
+    items.push(added);
     items.sort((first, second) => first.t - second.t);
-    focus = items.findIndex((item) => item.t === time);
+    focus = items.indexOf(added);  // not by its time: a block can share its spike's moment
     choosingResult = false;
     drawResult();
     drawTouch();

@@ -2,7 +2,7 @@
 
 import pytest
 from conftest import BLOCKED, HITS, LONG, SHORT, Match
-from playwright.sync_api import Locator, Page, expect
+from playwright.sync_api import Locator, Page, Route, expect
 
 NUDGE = 0.05
 FRAME = 1 / 30
@@ -49,6 +49,20 @@ def _seek(page: Page, time: float) -> None:
 def _press_and_save(page: Page, key: str) -> None:
     with page.expect_response(lambda response: response.request.method == "PUT"):
         page.keyboard.press(key)
+
+
+def _hold_first(page: Page, path: str, method: str) -> list[Route]:
+    """Keep back the first such request until the test lets it go on; later ones go straight through."""
+    held: list[Route] = []
+
+    def keep_back(route: Route) -> None:
+        if route.request.method == method and not held:
+            held.append(route)
+        else:
+            route.continue_()
+
+    page.route(path, keep_back)
+    return held
 
 
 def _markers(page: Page) -> Locator:
@@ -380,6 +394,31 @@ def test_a_touch_added_while_moving_to_another_rally_stays_in_its_own(rally: Pag
     _show(rally, 0)
     assert set(before) <= set(_times(rally))
     assert all(LONG[0] <= time <= LONG[1] for time in _times(rally))
+
+
+def test_picking_another_rally_while_one_is_saved_finishes_only_the_first(rally: Page, match: Match) -> None:
+    # Bug: the rally clicked meanwhile was the one marked done, and its unnamed touches were dropped.
+    held = _hold_first(rally, "**/api/outcomes", "PUT")
+    rally.keyboard.press("d")
+    rally.keyboard.press("n")
+    rally.keyboard.press("1")
+    rally.wait_for_timeout(100)
+    rally.locator("#rallyList li", has_text="Rally 3").click()
+    held[0].continue_()
+    rally.wait_for_function("!finishing")
+    assert [clip["start"] for clip in match.saved_touches()["checked"]] == [LONG[0]]
+    assert rally.evaluate("current") == 2
+    assert len(_times(rally)) == len(HITS[SHORT])
+
+
+def test_a_rally_that_could_not_be_saved_is_not_counted_as_done(rally: Page) -> None:
+    # Bug: the list went on showing it under Done.
+    rally.route("**/api/touches", lambda route: route.abort() if route.request.method == "PUT" else route.continue_())
+    rally.keyboard.press("d")
+    rally.keyboard.press("n")
+    rally.keyboard.press("1")
+    expect(rally.locator("#touchTitle")).to_contain_text("Not saved")
+    expect(rally.locator("#progress")).to_have_text("Rally 1 of 3 · 0 done")
 
 
 # ---- The timeline

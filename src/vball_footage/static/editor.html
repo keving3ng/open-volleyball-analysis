@@ -929,6 +929,7 @@
   async function saveTrim() {
     const dropped = dropClipsOutsideTrim();
     await saveAll(dropped ? `Saved trim. ${dropped} clip${dropped === 1 ? "" : "s"} outside it dropped.` : "Saved trim.");
+    window.refreshGuide();
   }
 
   window.saveTrimForGuide = async () => {
@@ -1953,6 +1954,7 @@
     courtMap = maps[index];
     courtSaved = true;
     showCourtNote();
+    window.refreshGuide();
   }
 
   // The guide's Next button saves the court first, so dragged points are never lost by moving on.
@@ -2437,6 +2439,8 @@
   const reviewSecondGuess = new Map();  // track id -> the next likeliest player, offered on its picture
   let reviewTiles = [];  // the tracks shown for reviewPlayerId
   let reviewPlayerId = null;
+  let guessesLeft = null;  // pictures left to go through over all players; null until they've loaded
+  window.guessPicturesLeft = () => guessesLeft;  // the step is done at 0
 
   function onGuessPage() {
     return document.body.dataset.step === "guesses";
@@ -2452,8 +2456,9 @@
 
   function drawGuessPlayers(ordered) {
     // Everyone with guesses left, most first, as shown one by one; click to go to one.
-    const left = ordered.reduce((sum, [, tracks]) => sum + tracks.length, 0);
-    document.getElementById("guessPlayersTitle").textContent = `${ordered.length} players, ${left} pictures left`;
+    guessesLeft = ordered.reduce((sum, [, tracks]) => sum + tracks.length, 0);
+    document.getElementById("guessPlayersTitle").textContent = `${ordered.length} players, ${guessesLeft} pictures left`;
+    window.refreshGuide();
     document.getElementById("guessPlayers").replaceChildren(...ordered.map(([playerId, tracks]) => {
       const item = document.createElement("li");
       item.classList.toggle("selected", playerId === reviewPlayerId);
@@ -2470,9 +2475,8 @@
     document.getElementById("reviewTiles").replaceChildren();
     document.getElementById("guessDialog").classList.add("nobodyLeft");
     document.getElementById("reviewTitle").textContent = left
-      ? "You've been through everyone. Pick a player on the right to go back to them, or go on with the button at the top."
+      ? "You've been through everyone. Pick a player on the right to go through the pictures you left."
       : "Nothing left to check. Go on with the button at the top.";
-    window.refreshGuide();
   }
 
   async function acceptRally(preferredPlayerId = null) {

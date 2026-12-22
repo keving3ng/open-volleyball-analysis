@@ -26,16 +26,20 @@ def _first_left(progress: Progress, finished: set[str] | None = None) -> str:
     ({"clips_to_check": 0}, "find"),
     ({"players_found": True}, "names"),
     ({"share_named": 0.85}, "guesses"),
-    ({"share_named": 0.97}, "rallies"),
-    ({"rallies": 20}, "stats"),
 ])
 def test_each_step_leads_to_the_next(done_so_far: dict[str, object], next_step: str) -> None:
-    order = [{"court_saved": True}, {"trimmed": True}, {"clips_to_check": 0}, {"players_found": True}, {"share_named": 0.85},
-             {"share_named": 0.97}, {"rallies": 20}]
+    order = [{"court_saved": True}, {"trimmed": True}, {"clips_to_check": 0}, {"players_found": True}, {"share_named": 0.85}]
     progress = FRESH
     for change in order[:order.index(done_so_far) + 1] if done_so_far else []:
         progress = replace(progress, **change)
     assert _first_left(progress) == next_step
+
+
+def test_checking_guesses_is_done_only_once_its_page_says_no_pictures_are_left() -> None:
+    named = replace(FRESH, court_saved=True, trimmed=True, clips_to_check=0, players_found=True, share_named=0.97)
+    assert _first_left(named) == "guesses"
+    assert _first_left(named, {"guesses"}) == "rallies"
+    assert _first_left(replace(named, rallies=20), {"guesses"}) == "stats"
 
 
 def test_names_from_an_older_player_search_do_not_count_until_players_are_found_again() -> None:

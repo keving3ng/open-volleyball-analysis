@@ -1,8 +1,8 @@
 """The order to work through a video in, and how far along it is, worked out from its saved files.
 
 Court first, so people off it never need a name; clips next, since everything after works rally by rally; then
-finding, naming and checking players; then what happened in each rally (touches and who won), which needs the names. A person can call a
-step finished early ("that's enough"), which is kept in guide.json.
+finding, naming and checking players; then what happened in each rally (touches and who won), which needs the names. What the
+files can't show (nothing to trim, no guesses left to check) is kept in guide.json once the page says so.
 """
 
 import json
@@ -31,7 +31,6 @@ GUIDE_FILE_NAME = "guide.json"
 CHECK_FAST_BALL_SECONDS = 1.5
 TRIMMED_SECONDS = 1.0  # cutting less than this off either end isn't a trim
 MOST_NAMED = 0.8  # of the time on court: enough to go from naming people to checking the leftovers
-NEARLY_ALL_NAMED = 0.95
 STEP_TITLES = {"court": "Fit the court", "trim": "Trim start and end", "clips": "Check clips", "find": "Find players", "names": "Name everyone",
                "guesses": "Check guesses", "rallies": "Label rallies", "stats": "Stats and export"}
 OLD_RALLY_STEPS = {"outcomes", "touches"}  # one step now; both called finished before means it is
@@ -136,7 +135,7 @@ def steps_for(progress: Progress, finished: set[str]) -> list[Step]:
         "clips": (progress.clips > 0 and left == 0, f"{left} left to check" if left else "all checked"),
         "find": (progress.players_found, "found" if progress.players_found else "not found yet"),
         "names": (progress.players_found and progress.share_named >= MOST_NAMED, named),
-        "guesses": (progress.players_found and progress.share_named >= NEARLY_ALL_NAMED, named),
+        "guesses": (False, named),  # only its page knows whether pictures are left, and says so through finish_step
         "rallies": (0 < progress.clips <= progress.rallies or finished >= OLD_RALLY_STEPS,
                     f"{progress.rallies} of {progress.clips} rallies"),
         "stats": (False, ""),

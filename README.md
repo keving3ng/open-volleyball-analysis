@@ -143,7 +143,9 @@ people who spend most of their time off it are left out, and one name is never p
 Body outlines are drawn by torchvision's Mask R-CNN v2 (BSD-3 code and COCO weights, downloaded once, about 170 MB).
 
 Steps open in order: each stays shut until the ones before it are complete (80% of time on court named, or nobody left
-to name; every rally answered). Only Check guesses is yours to call finished. **Stats and export** opens as soon as the
+to name; every rally answered). The button to
+the next step stays off until this one is done: the court saved, the trim saved or nothing to trim, no pictures left
+in Check guesses. **Stats and export** opens as soon as the
 clips are checked, since exporting needs no labels.
 
 The boxes on the video show who is who (green when named, orange when not); clicking one does nothing. A video opened

@@ -15,16 +15,17 @@
     stats: () => "/stats?step=stats",
   };
   const WHAT_TO_DO = {
-    court: "Drag the yellow corners onto the court lines, and the net points onto the posts. This is how players are told from spectators. If the camera was moved partway, go there and press Camera moved here.",
-    trim: "Cut off the warm-up before the first serve and anything after the last point. Play to the moment, press Start or End, then Set. Clips outside the trim are dropped when it's saved.",
+    court: "Drag the yellow corners onto the court lines, and the net points onto the posts. This is how players are told from spectators. If the camera was moved partway, go there and press Camera moved here. Press Save court when it fits.",
+    trim: "Cut off the warm-up before the first serve and anything after the last point. Play to the moment, press Start or End, then Set, and Save when both are right. Clips outside the trim are dropped.",
     clips: "Look at each clip marked “check”. Press Looks right (L) or Not a clip (X), or Fix start or end (A). Add any rally that was missed with Add a missed rally here (N).",
     find: "Nothing to do here but wait: the computer looks through the video and follows each player. It takes about as long as the whole video, sometimes twice that. You can leave this page; the next step unlocks when players are found.",
     names: "Name each person once: type a name and press Enter. Press Other team for opponents, and leave repeats and anyone you don’t care about. If a card shows two people, click the pictures of the second one, then Split. Then press Fill in the rest to name everyone’s other cards and clips.",
-    guesses: "Clips it wasn’t sure about, one player at a time. Take out the wrong pictures and confirm the rest. Stop when what’s left isn’t worth it.",
+    guesses: "Clips it wasn’t sure about, one player at a time. Take out the wrong pictures and confirm the rest, until no pictures are left. Not sure? Take it out: it stays unnamed or comes back under another player.",
     rallies: "For each rally, say who touched the ball at each marked moment, then who won the point and how.",
     stats: "See each player’s time and place on court, or export the video.",
   };
   const ACTIONS = {
+    trim: { label: "Nothing to trim", run: () => finishAndGo(state.steps.find((step) => step.name === "trim")) },
     clips: { label: "Go to the next one to check", run: () => document.getElementById("nextCheck").click() },
     find: { label: "Find players", run: findPlayers },
     stats: { label: "Export the video", run: () => { window.location.href = `${editorAddress()}step=stats&dialog=export`; } },
@@ -86,9 +87,13 @@
     return whatBlocks(state.steps[index]) ? state.steps[index - 1] : state.steps[index];
   }
 
-  // Whether the person can call an unfinished step finished: only where no count can say it is.
+  function picturesLeft() {
+    return window.guessPicturesLeft ? window.guessPicturesLeft() : null;
+  }
+
+  // Whether everything in a step was gone through, where only its page can tell; the server is told on the way out.
   function canCallFinished(step) {
-    if (step.name === "guesses") return !guessesPending();
+    if (step.name === "guesses") return !guessesPending() && picturesLeft() === 0;
     return step.name === "names" && Boolean(window.nobodyLeftToName && window.nobodyLeftToName());
   }
 
@@ -116,23 +121,29 @@
   }
 
   async function leaveFor(step, next) {
-    // The court and trim are saved on the way out; an unfinished step here is one the person can call enough.
+    // Changes made to the court or trim after saving them are saved on the way out.
     if (step.name === "court" && window.saveCourtForGuide) {
       if (!await window.saveCourtForGuide()) return;
     } else if (step.name === "trim" && window.saveTrimForGuide) {
       if (!await window.saveTrimForGuide()) return;
-      await send("/api/guide/finish", { step: step.name });
     } else if (!step.done) {
-      const response = await send("/api/guide/finish", { step: step.name });
-      if (!response || !response.ok) { problem = "Not saved: the editor server didn't answer."; draw(); return; }
+      await finishAndGo(step);
+      return;
     }
     goTo(next.name);
+  }
+
+  async function finishAndGo(step) {
+    const response = await send("/api/guide/finish", { step: step.name });
+    if (!response || !response.ok) { problem = "Not saved: the editor server didn't answer."; draw(); return; }
+    goTo(state.steps[state.steps.indexOf(step) + 1].name);
   }
 
   function progressText(step) {
     if (problem) return problem;
     if (step.name === "names" && step.done && guessesPending()) return `${step.progress}. Name guesses are still being prepared`;
     if (step.name === "names" && !step.done && !canCallFinished(step)) return `${step.progress}, ${NAMED_ENOUGH} needed`;
+    if (step.name === "guesses" && picturesLeft()) return `${picturesLeft()} pictures left. ${step.progress}`;
     if (step.name !== "find") return step.progress;
     const job = state.find_players;
     if (step.done && job.state === "running") return "Players found. Name guesses are still being prepared";
@@ -141,11 +152,6 @@
     if (job.state === "failed") return `It stopped: ${job.message}`;
     if (job.state === "busy") return "Waiting: another video's players are being found";
     return step.progress;
-  }
-
-  function nextLabel(step, next) {
-    if (step.name === "court" || step.name === "trim") return `Save and go to: ${next.title}`;
-    return !step.done && canCallFinished(step) ? `Done with this, next: ${next.title}` : `Next: ${next.title}`;
   }
 
   function draw() {
@@ -178,10 +184,9 @@
     if (action && !busy && (!step.done || step.name === "stats")) buttons.push(button(action.label, action.run, "main"));
     const next = state.steps[state.steps.indexOf(step) + 1];
     if (!next) return buttons;
-    const savesOnLeaving = ["court", "trim"].includes(step.name);
-    const onward = button(nextLabel(step, next), () => leaveFor(step, next), step.done || !action ? "main" : "");
+    const onward = button(`Next: ${next.title}`, () => leaveFor(step, next), step.done || !action ? "main" : "");
     if (step.done) onward.title = whatBlocks(next);
-    else if (!savesOnLeaving && !canCallFinished(step)) onward.title = `Finish “${step.title}” first`;
+    else if (!canCallFinished(step)) onward.title = `Finish “${step.title}” first`;
     onward.disabled = onward.title !== "";
     buttons.push(onward);
     return buttons;

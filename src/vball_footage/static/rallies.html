@@ -1224,6 +1224,8 @@
     event.preventDefault();
   });
 
+  window.addEventListener("beforeunload", (event) => { if (savesLeft > 0 || isUnsaved) event.preventDefault(); });
+
   load();
 </script>
 <script src="/guide.js"></script>

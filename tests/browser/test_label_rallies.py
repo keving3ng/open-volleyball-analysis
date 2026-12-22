@@ -485,6 +485,18 @@ def test_a_touch_taken_out_while_the_guesses_refresh_stays_out(rally: Page) -> N
     assert len(_times(rally)) == len(HITS[SHORT]) - 1
 
 
+@pytest.mark.parametrize("is_slow", [True, False])
+def test_leaving_with_labels_not_saved_asks_first(rally: Page, is_slow: bool) -> None:
+    # Bug: closing or reloading while a save was waiting, or after it failed, lost the labels without a word.
+    rally.route("**/api/touches", lambda route: None if is_slow else route.abort())
+    rally.keyboard.press("1")
+    rally.wait_for_timeout(300)
+    asked = []
+    rally.on("dialog", lambda dialog: (asked.append(dialog.type), dialog.accept()))
+    rally.goto("about:blank")
+    assert asked == ["beforeunload"]
+
+
 # ---- The timeline
 
 def test_a_long_rally_scrolls_and_a_short_one_fills_the_timeline(rally: Page) -> None:

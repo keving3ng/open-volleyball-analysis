@@ -144,6 +144,24 @@ def test_a_dragged_touch_stays_between_its_neighbours(rally: Page) -> None:
     assert _times(rally)[1] == pytest.approx(before[2] - NUDGE, abs=0.002)
 
 
+def test_a_touch_dragged_to_the_very_start_of_a_rally_is_kept(rally: Page) -> None:
+    # Bug: rounding put it a hair before the rally, so a reload dropped it.
+    _show(rally, 1)
+    _settle(rally)
+    box = _markers(rally).nth(0).bounding_box()
+    x, y = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
+    rally.mouse.move(x, y)
+    rally.mouse.down()
+    rally.mouse.move(x - 4 * PIXELS_PER_SECOND, y, steps=5)
+    with rally.expect_response(lambda response: response.request.method == "PUT"):
+        rally.mouse.up()
+    dragged = _times(rally)
+    assert dragged[0] == BLOCKED[0]
+    _reload(rally)
+    _show(rally, 1)
+    assert _times(rally) == dragged
+
+
 # ---- What a reload keeps
 
 def test_touches_taken_out_moved_or_added_stay_so_after_a_reload(rally: Page) -> None:

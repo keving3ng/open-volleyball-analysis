@@ -896,7 +896,8 @@
       const moved = move.clientX - barLeft() - grabbedAt;  // along the bar, which can scroll meanwhile
       if (!dragging && Math.abs(moved) < DRAG_PX) return;
       if (!dragging) startDrag(marker, index);
-      item.t = Math.round(Math.min(latest, Math.max(earliest, from + moved * secondsPerPixel)) * 1000) / 1000;
+      const wanted = Math.round((from + moved * secondsPerPixel) * 1000) / 1000;
+      item.t = Math.min(latest, Math.max(earliest, wanted));  // rounding must not put it outside the rally
       marker.style.left = `${((item.t - rally.start) / (rally.end - rally.start)) * 100}%`;
       stackMarkers();
       showMoment(item.t);

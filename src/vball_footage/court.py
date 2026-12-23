@@ -30,8 +30,9 @@ FRAME_WIDTH = 1920
 FRAME_HEIGHT = 1080
 NET_Y = 0.5
 UNIT_SQUARE = np.float32([[0, 0], [1, 0], [1, 1], [0, 1]])
-# Handles may sit this far outside the frame, in frame sizes (corners below the frame are common).
-MAX_OFF_FRAME = 1.0
+# Points may sit this far outside the frame, in frame sizes. Near corners are often well below it, and worked out
+# from the lines that are in the picture (editor.html, MAX_OFF_FRAME).
+MAX_OFF_FRAME = 5.0
 CORNER_COUNT = 4
 NET_POINT_COUNT = 2
 SOURCES = ("guess", "person")

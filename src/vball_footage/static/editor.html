@@ -3105,7 +3105,7 @@
       return;
     }
     showReviewPlayer(reviewCandidates(choices), preferredPlayerId);
-    if (onGuessPage() && suggestionsNames !== savedRoster) loadSuggestions();
+    if (suggestionsNames !== savedRoster) loadSuggestions();
   }
 
   let guessesFrom = null;  // the names the guesses below were worked out from
@@ -4450,7 +4450,9 @@
   document.addEventListener("keydown", (event) => {
     // Clicking a picture takes the focus off the button, so Enter is caught here too.
     if (event.key !== "Enter" || event.repeat || !onGuessPage() || document.querySelector("dialog:modal")) return;
-    if (event.target.closest("input, textarea, select, button, summary, a")) return;
+    // Space presses a picture's own buttons; Enter there would take a mark back off instead of confirming.
+    const isOnPicture = event.target.closest("#reviewTiles");
+    if (!isOnPicture && event.target.closest("input, textarea, select, button, summary, a")) return;
     event.preventDefault();
     if (document.getElementById("reviewTiles").childElementCount) commitGuesses();
   });

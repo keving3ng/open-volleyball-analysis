@@ -351,3 +351,15 @@ def test_names_can_be_saved_again_over_the_player_list(page: Page, match: Match)
     page.unroute("**/api/roster")
     note.get_by_role("button", name="Save again").click()
     expect(note).to_be_hidden()
+
+
+def test_enter_confirms_after_marking_by_keyboard(page: Page, match: Match) -> None:
+    # Bug: Enter pressed the mark's button again, so the mark went and nothing was confirmed.
+    page.route("**/api/stretch*", lambda route: route.abort())
+    _finish(match, "trim", "clips", "names")
+    page.goto(f"{match.address}/edit?video={VIDEO_ID}&mode=players&step=guesses")
+    page.locator("#reviewTiles .reviewNot").first.focus()
+    page.keyboard.press("Space")
+    with page.expect_response("**/api/roster"):
+        page.keyboard.press("Enter")
+    assert len(json.loads((match.review / "roster.json").read_text())["not_them"]) == 1

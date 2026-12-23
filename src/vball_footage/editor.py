@@ -1018,11 +1018,11 @@ def _fill_in_names(files: EditorFiles) -> list[int]:
         if found is None:
             return []
         roster = read_roster(review / ROSTER_FILE_NAME)
-        before = set(roster.accepted)
+        accepted_before = len(roster.accepted)  # not which: a clip whose name was taken off again can still be among them
         roster = fill_in(roster, names_to_fill(found.clips, found.names, found.aside))
         write_roster(roster, review / ROSTER_FILE_NAME)
         write_named_boxes(review / TRACKS_FILE_NAME, roster, review / BOXES_FILE_NAME)
-    return sorted(set(roster.accepted) - before)
+    return sorted(roster.accepted[accepted_before:])
 
 
 def _stretch_key(track: dict) -> tuple[int, float, float, int]:

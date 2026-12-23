@@ -1162,6 +1162,8 @@
   }
 
   window.savesUnderWay = () => Promise.allSettled([courtSaving, clipsSaving, latestSave]);
+  let namesLeft = 0;  // saves of the names not answered yet: leaving now would lose them
+  window.addEventListener("beforeunload", (event) => { if (namesLeft > 0) event.preventDefault(); });
 
   function changedElsewhereNote(what) {
     return `Not saved: the ${what} changed in another tab. Reload this page, then make this change again.`;
@@ -3112,7 +3114,28 @@
     return start(first) < end(second) && start(second) < end(first);
   }
 
+  // The browser has six connections to the server, for every tab together. A player's pictures would take them all
+  // for up to a minute, with the save of the names just confirmed waiting behind them.
+  const PICTURES_AT_ONCE = 2;
+  let picturesWaiting = [];
+  let picturesLoading = 0;
+
+  function loadPicture(image, url) {
+    picturesWaiting.push([image, url]);
+    loadNextPictures();
+  }
+
+  function loadNextPictures() {
+    while (picturesLoading < PICTURES_AT_ONCE && picturesWaiting.length) {
+      const [image, url] = picturesWaiting.shift();
+      picturesLoading += 1;
+      image.onload = image.onerror = () => { picturesLoading -= 1; loadNextPictures(); };
+      image.src = url;
+    }
+  }
+
   function showReviewPlayer(byPlayer, preferredPlayerId) {
+    picturesWaiting = [];  // of the player before
     // The player with the most to confirm first, unless one was asked for (a reload while checking them).
     const ordered = [...byPlayer].filter(([playerId, tracks]) => tracks.length && playerById(playerId))
       .sort((first, second) => second[1].length - first[1].length);
@@ -3142,12 +3165,13 @@
     lastReviewX = null;
     document.getElementById("reviewZoom").hidden = true;
     document.getElementById("reviewTiles").replaceChildren(...tracks.map(reviewTile));
+    for (const track of tracks) prefetchStripIfCut(track, reviewMoment(track));
     document.getElementById("guessCommit").textContent = `Name the rest ${displayName(player)}`;
     document.getElementById("guessCommit").focus();
     writeAddress();
     // The next player's pictures load in the background, so they show at once.
     const after = ordered.find(([otherId]) => otherId !== playerId && !reviewSkipped.has(otherId));
-    if (after) for (const track of after[1]) new Image().src = reviewTileUrl(track, reviewMoment(track));
+    if (after) for (const track of after[1]) loadPicture(new Image(), reviewTileUrl(track, reviewMoment(track)));
   }
 
   function reviewTileUrl(track, time) {
@@ -3184,7 +3208,7 @@
   function prefetchStripIfCut(track, time) {
     // Only part of the person shows in the best moment: load the six-moment view now, so ⤢ opens at once.
     const sample = track.samples.find((each) => each.t === time);
-    if (sample && cutOff(sample)) new Image().src = stripUrl(track);
+    if (sample && cutOff(sample)) loadPicture(new Image(), stripUrl(track));
   }
 
   function reviewTile(track, index) {
@@ -3193,8 +3217,9 @@
     tile.dataset.track = track.id;
     const time = reviewMoment(track);
     tile.dataset.time = time;
-    prefetchStripIfCut(track, time);
-    tile.append(Object.assign(document.createElement("img"), { src: reviewTileUrl(track, time), alt: "" }));
+    const picture = Object.assign(document.createElement("img"), { alt: "" });
+    loadPicture(picture, reviewTileUrl(track, time));
+    tile.append(picture);
     const notThem = Object.assign(document.createElement("button"),
       { className: "reviewNot", textContent: "×", title: "Not them (Shift+× takes out every one from the last ×)" });
     notThem.addEventListener("click", (event) => {
@@ -3401,9 +3426,13 @@
     drawRoster();
     drawPlayers();
     // One after another, so an older save can never land last.
+    namesLeft += 1;
     latestSave = latestSave
       .then(() => putSaved("/api/roster", current))
-      .then((response) => { if (response?.ok) loadSuggestions(); else showSnackbar(whyNamesNotSaved(response)); });
+      .then((response) => {
+        namesLeft -= 1;
+        if (response?.ok) loadSuggestions(); else showSnackbar(whyNamesNotSaved(response));
+      });
     return latestSave;
   }
 

@@ -87,6 +87,7 @@
 
   const underWay = new Set();
   window.savesUnderWay = () => Promise.allSettled([...underWay]);
+  window.addEventListener("beforeunload", (event) => { if (underWay.size) event.preventDefault(); });
 
   function putPeople(path, body) {
     const saving = sendPeople(path, body);

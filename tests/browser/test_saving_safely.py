@@ -220,3 +220,33 @@ def test_a_tab_opened_earlier_does_not_undo_another(  # noqa: PLR0913, PLR0917 -
     assert not refused.value.ok
     expect(page.locator(note)).to_contain_text("changed in another tab")
     assert (match.review / file).read_text() == saved
+
+
+def test_names_are_saved_before_the_pictures_have_loaded(page: Page, match: Match) -> None:
+    # Bug: a player's pictures took every connection, and the names just confirmed waited behind them, up to a minute.
+    held = []
+    page.route("**/api/stretch*", held.append)  # still loading
+    page.goto(f"{match.address}/edit?video={VIDEO_ID}&mode=players&step=guesses&t=20")
+    page.wait_for_function("roster.players.length === 3 && playerTracks")
+    page.evaluate("for (let at = 0; at < 20; at += 1) loadPicture(new Image(), `/api/stretch?track=1&at=${at}`)")
+    assert page.evaluate("[picturesLoading, picturesWaiting.length > 10]") == [2, True]
+    with page.expect_response("**/api/roster", timeout=5000):
+        page.evaluate("roster.players[0].name = 'Saved'; saveRoster()")
+    assert json.loads((match.review / "roster.json").read_text())["players"][0]["name"] == "Saved"
+    page.evaluate("picturesWaiting = []")
+    for picture in held:
+        picture.abort()
+
+
+def test_leaving_while_names_are_being_saved_asks_first(page: Page, match: Match) -> None:
+    page.goto(f"{match.address}/edit?video={VIDEO_ID}&mode=players&step=guesses&t=20")
+    page.wait_for_function("roster.players.length === 3 && playerTracks")
+    held = []
+    page.route("**/api/roster", held.append)  # still on its way
+    page.mouse.click(5, 5)  # a page nobody touched never asks
+    asks = "() => !window.dispatchEvent(new Event('beforeunload', { cancelable: true }))"
+    assert not page.evaluate(asks)
+    with page.expect_request("**/api/roster"):
+        page.evaluate("roster.players[0].name = 'Late'; void saveRoster()")  # not waited for
+    assert page.evaluate(asks)
+    held[0].abort()

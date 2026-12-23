@@ -1,14 +1,18 @@
 """Score the touch guesses against a video's own hand labels: python -m vball_footage.touch_report work/review
+[--rallies 29-42]
 
 Three questions, scored apart: was the touch found, who touched it when the exact moment is known (the labelled time),
 and who touched it with no help (the proposed time, where a touch nobody proposed counts as missed).
 
-Each touch is guessed as the page would have when it was labelled: from the names, and only the rallies before it.
+Each touch is guessed as the page would have when it was labelled: from the names, only the rallies before it, and whose
+turn it was after the touches already named in its own rally.
 Serves are scored apart, since the server is often outside the picture. Rallies not gone through to the end are left out.
 """
 
+import argparse
+import hashlib
 import json
-import sys
+import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -26,6 +30,11 @@ from vball_footage.touches import (
     TOUCHES_FILE_NAME,
     read_touches,
 )
+from vball_footage.turn_rules import shown_guesses
+
+HASH_LENGTH = 12
+SCORED_FILES = (TOUCHES_FILE_NAME, ROSTER_FILE_NAME, OUTCOMES_FILE_NAME, "spans.json", BALL_TRACK_FILE_NAME, TRACKS_FILE_NAME,
+                COURT_FILE_NAME, CAMERA_FILE_NAME)
 
 
 @dataclass
@@ -49,8 +58,8 @@ class TouchReport:
     our_serves: Tally
     rally_touches: Tally  # the named players' touches after the serve
     unaided: Tally  # all the named players' touches, guessed at the proposed time
-    theirs_found: int  # the other team's touches with a proposal
-    theirs_as_ours: int  # of those, how many had a named player as the first guess
+    their_touches: Tally  # the other team's touches after the serve
+    shown: Tally  # everyone's touches, guessed at the proposed time: what a person labelling the video meets
     found: int  # labelled touches with a proposal of their own beside them
     labelled: int
     proposed: int
@@ -61,7 +70,8 @@ class TouchReport:
             f"serves, named players: {self.our_serves.summary()}",
             f"other touches, named players: {self.rally_touches.summary()}",
             f"named players' touches with no help: {self.unaided.summary()}",
-            f"other team's touches: a named player guessed first {self.theirs_as_ours} of {self.theirs_found}",
+            f"other touches, other team: {self.their_touches.summary()}",
+            f"everyone's touches with no help: {self.shown.summary()}",
             f"touches found {self.found} of {self.labelled}, from {self.proposed} proposals",
             f"proposals that were not touches: {self.proposed - self.found}",
         ])
@@ -84,8 +94,8 @@ def match_proposals(touch_times: list[float], proposed_times: list[float]) -> di
 
 
 def score_touches(state: dict[str, object]) -> TouchReport:
-    serves, our_serves, rally_touches, unaided = Tally(), Tally(), Tally(), Tally()
-    found = labelled = proposed = theirs_found = theirs_as_ours = 0
+    serves, our_serves, rally_touches, unaided, their_touches, shown = (Tally() for _ in range(6))
+    found = labelled = proposed = 0
     for rally in state["rallies"]:
         if not rally["checked"]:
             continue
@@ -93,24 +103,29 @@ def score_touches(state: dict[str, object]) -> TouchReport:
         matches = match_proposals([touch["t"] for touch in rally["touches"]], [proposal["t"] for proposal in proposals])
         proposed += len(proposals)
         found += len(matches)
+        touchers = [touch["player"] for touch in rally["touches"]]
         for index, touch in enumerate(rally["touches"]):
             labelled += 1
             player = touch["player"]
             if player is None:
                 continue
+            is_ours = player != OTHER_TEAM
+            at_the_moment = shown_guesses(touchers[:index], touch["choices"])
+            with_no_help = shown_guesses(touchers[:index], proposals[matches[index]]["choices"]) if index in matches else []
+            shown.add(with_no_help, player)
+            if is_ours:
+                unaided.add(with_no_help, player)
             if index == 0:
-                serves.add(touch["choices"], player)
-            guesses = proposals[matches[index]]["choices"] if index in matches else []
-            if player != OTHER_TEAM:
-                (our_serves if index == 0 else rally_touches).add(touch["choices"], player)
-                unaided.add(guesses, player)
-            elif index in matches:
-                theirs_found += 1
-                theirs_as_ours += bool(guesses) and guesses[0] != OTHER_TEAM
-    return TouchReport(serves, our_serves, rally_touches, unaided, theirs_found, theirs_as_ours, found, labelled, proposed)
+                serves.add(at_the_moment, player)
+            if index == 0 and is_ours:
+                our_serves.add(at_the_moment, player)
+            if index > 0:
+                (rally_touches if is_ours else their_touches).add(at_the_moment, player)
+    return TouchReport(serves, our_serves, rally_touches, unaided, their_touches, shown, found, labelled, proposed)
 
 
-def report_for(review: Path) -> TouchReport:
+def report_for(review: Path, first: int = 1, last: int | None = None) -> TouchReport:
+    """Scores rallies `first` to `last`, counted from 1; the rallies before them are still learned from."""
     saved = json.loads((review / "spans.json").read_text())
     spans = [(float(span["start"]), float(span["end"])) for span in saved["spans"]]
     tracks = json.loads((review / TRACKS_FILE_NAME).read_text())["tracks"]
@@ -118,9 +133,36 @@ def report_for(review: Path) -> TouchReport:
     ball = without_misreads(read_ball_track(review / BALL_TRACK_FILE_NAME))
     guesser = TouchGuesser(spans, ball, tracks, roster, read_court_maps(review / COURT_FILE_NAME),
                            read_camera(review / CAMERA_FILE_NAME))
-    return score_touches(touches_state(
-        spans, guesser, roster, read_touches(review / TOUCHES_FILE_NAME), read_outcomes(review / OUTCOMES_FILE_NAME)))
+    state = touches_state(
+        spans, guesser, roster, read_touches(review / TOUCHES_FILE_NAME), read_outcomes(review / OUTCOMES_FILE_NAME))
+    return score_touches({"rallies": state["rallies"][first - 1:last]})
+
+
+def inputs_of(review: Path) -> list[str]:
+    """What a score rests on, so that two scores can be told apart: the code, and each file read."""
+    git = ["git", "-C", str(Path(__file__).parent), "describe", "--always", "--dirty"]
+    version = subprocess.run(git, capture_output=True, text=True, check=False).stdout.strip() or "unknown"
+    files = [review / name for name in SCORED_FILES if (review / name).exists()]
+    return [f"code: {version}", *(f"{file.name}: {hashlib.sha256(file.read_bytes()).hexdigest()[:HASH_LENGTH]}" for file in files)]
+
+
+def _rally_range(text: str) -> tuple[int, int]:
+    first, _, last = text.partition("-")
+    chosen = (int(first), int(last or first))
+    if not 1 <= chosen[0] <= chosen[1]:
+        raise argparse.ArgumentTypeError(f"{text} is not a range of rallies such as 29-42")
+    return chosen
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Score the touch guesses against a video's own hand labels.")
+    parser.add_argument("review", type=Path)
+    parser.add_argument("--rallies", type=_rally_range, default=(1, None), metavar="FIRST-LAST", help="score only these, counted from 1")
+    options = parser.parse_args()
+    first, last = options.rallies
+    print("\n".join([*inputs_of(options.review), f"rallies: {first} to {last or 'the last'}", ""]))
+    print(report_for(options.review, first, last).summary())
 
 
 if __name__ == "__main__":
-    print(report_for(Path(sys.argv[1])).summary())
+    main()

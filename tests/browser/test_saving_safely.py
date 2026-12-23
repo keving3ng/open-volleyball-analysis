@@ -12,6 +12,7 @@ from playwright.sync_api import Page, expect
 from vball_footage.court import CourtMap, write_court_maps
 
 OTHER_ID = "other-match"
+ASKS_TO_STAY = "() => !window.dispatchEvent(new Event('beforeunload', { cancelable: true }))"
 
 
 def _delay_first(page: Page, method: str, path: str, milliseconds: int) -> None:
@@ -37,7 +38,11 @@ def _add_other_video(match: Match) -> Path:
 
 
 def _drag_first_corner(page: Page) -> None:
-    place = page.locator("#courtLayer circle").first.bounding_box()
+    # Read in one go: a redraw replaces the corner, and asking for it in two steps can find it gone.
+    place = page.wait_for_function("""() => {
+      const box = document.querySelector("#courtLayer circle")?.getBoundingClientRect();
+      return box?.width ? { x: box.x, y: box.y, width: box.width, height: box.height } : null;
+    }""").json_value()
     page.mouse.move(place["x"] + place["width"] / 2, place["y"] + place["height"] / 2)
     page.mouse.down()
     page.mouse.move(place["x"] + 40, place["y"] + 30, steps=4)
@@ -196,7 +201,7 @@ def _change_name(page: Page) -> None:
     ("court", _wait_for_court, _drag_first_corner, "court.json", "#courtNote"),
     ("clips&t=20", lambda page: page.wait_for_function("selected >= 0 && lastSaved"), _change_clip, "spans.json", "#snackbar"),
     ("guesses&mode=players&t=20", lambda page: page.wait_for_function("roster.players.length === 3 && playerTracks"),
-     _change_name, "roster.json", "#snackbar"),
+     _change_name, "roster.json", "#namesUnsaved"),
 ])
 def test_a_tab_opened_earlier_does_not_undo_another(  # noqa: PLR0913, PLR0917 - the parts of one case
     page: Page, match: Match, step: str, ready: Callable[[Page], None], change: Callable[[Page], None], file: str, note: str,
@@ -244,9 +249,67 @@ def test_leaving_while_names_are_being_saved_asks_first(page: Page, match: Match
     held = []
     page.route("**/api/roster", held.append)  # still on its way
     page.mouse.click(5, 5)  # a page nobody touched never asks
-    asks = "() => !window.dispatchEvent(new Event('beforeunload', { cancelable: true }))"
-    assert not page.evaluate(asks)
+    assert not page.evaluate(ASKS_TO_STAY)
     with page.expect_request("**/api/roster"):
         page.evaluate("roster.players[0].name = 'Late'; void saveRoster()")  # not waited for
-    assert page.evaluate(asks)
+    assert page.evaluate(ASKS_TO_STAY)
     held[0].abort()
+
+
+def test_names_that_failed_to_save_stay_on_screen_until_saved(page: Page, match: Match) -> None:
+    # Bug: after a failed save the check went on to the next player, and leaving lost the names without a word.
+    page.goto(f"{match.address}/edit?video={VIDEO_ID}&mode=players&step=guesses&t=20")
+    page.wait_for_function("roster.players.length === 3 && playerTracks")
+    page.route("**/api/roster", lambda route: route.fulfill(status=500))
+    assert not page.evaluate("roster.players[0].name = 'Kept'; saveRoster()")
+    note = page.locator("#namesUnsaved")
+    expect(note).to_contain_text("Names not saved")
+    assert page.evaluate(ASKS_TO_STAY)
+    page.unroute("**/api/roster")
+    note.get_by_role("button", name="Save again").click()
+    expect(note).to_be_hidden()
+    assert not page.evaluate(ASKS_TO_STAY)
+    assert json.loads((match.review / "roster.json").read_text())["players"][0]["name"] == "Kept"
+
+
+def test_a_picture_never_answered_does_not_hold_up_the_rest(page: Page, match: Match) -> None:
+    page.clock.install()
+    page.route("**/api/stretch*", lambda route: route.abort())
+    _finish(match, "trim", "clips", "names")
+    page.goto(f"{match.address}/edit?video={VIDEO_ID}&mode=players&step=guesses")
+    page.wait_for_function("guessesLeft !== null && picturesLoading === 0 && !picturesWaiting.length")  # its own are done
+    page.evaluate("""() => {
+      window.asked = [];
+      for (let at = 0; at < 3; at += 1) loadPicture({ set src(url) { window.asked.push(url); } }, `picture ${at}`);
+    }""")
+    assert page.evaluate("asked") == ["picture 0", "picture 1"]
+    page.clock.run_for(31_000)
+    assert page.evaluate("asked") == ["picture 0", "picture 1", "picture 2"]
+
+
+def test_enter_confirms_once_and_keeps_what_was_marked(page: Page, match: Match) -> None:
+    # Bug: Enter after marking a picture pressed its button again, and Enter pressed twice marked it twice.
+    page.route("**/api/stretch*", lambda route: route.abort())
+    _finish(match, "trim", "clips", "names")
+    page.goto(f"{match.address}/edit?video={VIDEO_ID}&mode=players&step=guesses")
+    tile = page.locator("#reviewTiles .reviewTile").first
+    tile.locator(".reviewNot").click()
+    _delay_next_save_of_names(page)
+    page.keyboard.press("Enter")
+    page.keyboard.press("Enter")
+    page.wait_for_function("namesLeft === 0")
+    assert len(json.loads((match.review / "roster.json").read_text())["not_them"]) == 1
+
+
+def _finish(match: Match, *steps: str) -> None:
+    (match.review / "guide.json").write_text(json.dumps({"finished": list(steps)}))
+
+
+def _delay_next_save_of_names(page: Page) -> None:
+    page.evaluate("""() => {
+      const send = window.fetch;
+      window.fetch = async (path, options = {}) => {
+        if (path === "/api/roster" && options.method === "PUT") await new Promise((resolve) => setTimeout(resolve, 700));
+        return send(path, options);
+      };
+    }""")

@@ -87,7 +87,7 @@
 
   const underWay = new Set();
   window.savesUnderWay = () => Promise.allSettled([...underWay]);
-  window.addEventListener("beforeunload", (event) => { if (underWay.size) event.preventDefault(); });
+  window.addEventListener("beforeunload", (event) => { if (underWay.size || cards.some(isNameUnsaved)) event.preventDefault(); });
 
   function putPeople(path, body) {
     const saving = sendPeople(path, body);
@@ -171,10 +171,15 @@
 
   let typedNameSaving = Promise.resolve();
 
+  function isNameUnsaved(card) {
+    const name = card.element.querySelector("input").value.trim();
+    return Boolean(name) && name !== (card.entered ?? card.answer?.name ?? card.name);
+  }
+
   function saveTypedName(card, input, goingTo) {
     // Leaving the card with a new name typed saves it, as Enter does. Its own buttons say something else instead.
     const name = input.value.trim();
-    if (!name || name === (card.entered ?? card.answer?.name ?? card.name) || card.element.contains(goingTo) || !document.hasFocus()) return;
+    if (!isNameUnsaved(card) || card.element.contains(goingTo) || !document.hasFocus()) return;
     typedNameSaving = saveAnswer(card, { name });
   }
 

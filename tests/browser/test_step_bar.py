@@ -194,6 +194,17 @@ def test_the_next_step_waits_for_a_name_still_being_saved(page: Page, match: Mat
     assert "step=names" in landed[0]
 
 
+def test_leaving_with_a_name_typed_but_not_saved_asks_first(page: Page, match: Match) -> None:
+    match.forget("guide.json", "roster.json")
+    page.route("**/api/people", lambda route: route.fulfill(json=_one_unnamed_card()))
+    page.goto(match.rallies_page)
+    page.wait_for_function("window.nobodyLeftToName && cards.length === 1")
+    asks = "() => !window.dispatchEvent(new Event('beforeunload', { cancelable: true }))"
+    assert not page.evaluate(asks)
+    page.get_by_placeholder("Name").press_sequentially("Sam")
+    assert page.evaluate(asks)
+
+
 def _one_unnamed_card() -> dict:
     picture = {"track": 1, "t": 6.0, "box": [500, 500, 620, 900], "clips": [1], "seconds": 57}
     return {"ready": True, "named": 0, "names": [], "cards": [{"shirt": None, "name": None, "pictures": [picture]}]}

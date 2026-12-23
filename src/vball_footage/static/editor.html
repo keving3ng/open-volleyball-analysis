@@ -3556,14 +3556,20 @@
     return player.name.toLowerCase() === text || displayName(player).toLowerCase() === text;
   }
 
+  // A new player never gets the id of someone joined away: their touches and marks would become the new player's.
+  let idsInLabels = [];
+  const playersEver = [];  // on this page, joined away since or not
+
   function playerNamed(name) {
     const existing = roster.players.find((player) => sameName(player, name));
     if (existing) return existing;
-    const taken = new Set(roster.players.map((player) => player.id));
+    const taken = new Set([...roster.players, ...playersEver].map((player) => player.id));
+    for (const id of idsInLabels) taken.add(id);
     let number = roster.players.length + 1;
     while (taken.has(`p${number}`)) number += 1;
     const player = { id: `p${number}`, name, groups: [], tracks: [] };
     roster.players.push(player);
+    playersEver.push(player);
     return player;
   }
 
@@ -4374,7 +4380,10 @@
     if (playerTracks === null) {
       const response = await fetch("/api/tracks");
       playerTracks = response.ok ? (await response.json()).tracks : null;
-      roster = await readSaved("/api/roster");
+      const { ids_in_labels: labelled, ...names } = await readSaved("/api/roster");
+      roster = names;
+      idsInLabels = labelled;
+      playersEver.push(...roster.players);
       roster.not_named = roster.not_named || [];
       roster.skipped = roster.skipped || [];
       roster.accepted = roster.accepted || [];
@@ -4449,7 +4458,14 @@
   });
   document.addEventListener("keydown", (event) => {
     // Clicking a picture takes the focus off the button, so Enter is caught here too.
-    if (event.key !== "Enter" || event.repeat || !onGuessPage() || document.querySelector("dialog:modal")) return;
+    if (event.key !== "Enter" || !onGuessPage() || document.querySelector("dialog:modal")) return;
+    const isZoomed = !document.getElementById("reviewZoom").hidden;
+    if (isZoomed || (event.repeat && !event.target.closest("input, textarea, select"))) {
+      event.preventDefault();  // held down, or over a picture hiding the others: nobody has looked at who it would name
+      if (isZoomed && !event.repeat) closeReviewZoom();
+      return;
+    }
+    if (event.repeat) return;
     // Space presses a picture's own buttons; Enter there would take a mark back off instead of confirming.
     const isOnPicture = event.target.closest("#reviewTiles");
     if (!isOnPicture && event.target.closest("input, textarea, select, button, summary, a")) return;

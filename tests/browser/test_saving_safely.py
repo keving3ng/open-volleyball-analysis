@@ -363,3 +363,31 @@ def test_enter_confirms_after_marking_by_keyboard(page: Page, match: Match) -> N
     with page.expect_response("**/api/roster"):
         page.keyboard.press("Enter")
     assert len(json.loads((match.review / "roster.json").read_text())["not_them"]) == 1
+
+
+def test_enter_over_a_bigger_picture_or_held_down_names_nobody(page: Page, match: Match) -> None:
+    # Bug: Enter named everyone behind the bigger picture, and holding it named the next players unseen.
+    page.route("**/api/stretch*", lambda route: route.abort())
+    _finish(match, "trim", "clips", "names")
+    saves = []
+    page.on("request", lambda request: saves.append(request.url) if request.method == "PUT" else None)
+    page.goto(f"{match.address}/edit?video={VIDEO_ID}&mode=players&step=guesses")
+    page.locator("#reviewTiles .reviewExpand").first.click()
+    page.keyboard.press("Enter")
+    expect(page.locator("#reviewZoom")).to_be_hidden()
+    page.evaluate("""() => {
+      const held = new KeyboardEvent("keydown", { key: "Enter", repeat: true, bubbles: true, cancelable: true });
+      window.wasStopped = !document.getElementById("guessCommit").dispatchEvent(held);
+    }""")
+    assert page.evaluate("wasStopped")
+    assert not saves
+
+
+def test_a_new_name_never_gets_the_id_of_a_player_joined_away(page: Page, match: Match) -> None:
+    # Bug: the touches of someone joined into another player became the next new player's.
+    _finish(match, "trim", "clips", "names")
+    page.goto(f"{match.address}/edit?video={VIDEO_ID}&mode=players&step=guesses")
+    page.wait_for_function("roster.players.length === 3 && playerTracks")
+    joined = page.evaluate("roster.players[2].id")
+    page.evaluate("mergeInto(roster.players[2], roster.players[0])")
+    assert page.evaluate("playerNamed('Someone new').id") != joined

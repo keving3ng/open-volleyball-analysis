@@ -102,7 +102,12 @@
     return response && response.ok ? response.json() : null;
   }
 
-  let lastFilled = [];
+  const filled = {};  // by player, every clip Fill in the rest has named since the page opened: Undo takes them all off
+
+  function keepFilled(more) {
+    for (const [player, tracks] of Object.entries(more)) filled[player] = [...(filled[player] || []), ...tracks];
+    return Object.values(more).flat().length;
+  }
 
   async function fillIn() {
     const button = document.getElementById("fill");
@@ -113,20 +118,20 @@
     button.disabled = false;
     button.textContent = "Fill in the rest";
     if (!result) { document.getElementById("progress").textContent = "Not filled in: the editor server didn't answer. Try again."; return; }
-    lastFilled = result.filled;
+    const count = keepFilled(result.filled);
     await load();
     window.refreshGuide();
-    document.getElementById("undoFill").hidden = lastFilled.length === 0;
+    document.getElementById("undoFill").hidden = Object.keys(filled).length === 0;
     const left = cards.length ? ` ${cards.length} ${cards.length === 1 ? "card" : "cards"} left: name anyone new, or leave them.` : " Everyone found is named.";
-    document.getElementById("progress").textContent = `Filled in ${lastFilled.length} clips.${left}`;
+    document.getElementById("progress").textContent = `Filled in ${count} clips.${left}`;
   }
 
   async function undoFill() {
-    if (!await putPeople("/api/people", { tracks: lastFilled, pictured: [] })) {
+    if (!await putPeople("/api/people/fill/undo", { filled })) {
       document.getElementById("progress").textContent = "Not undone: the editor server didn't answer. Try again.";
       return;
     }
-    lastFilled = [];
+    for (const player of Object.keys(filled)) delete filled[player];
     document.getElementById("undoFill").hidden = true;
     await load();
     window.refreshGuide();

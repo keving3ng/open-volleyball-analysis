@@ -36,17 +36,23 @@ def answer_from(payload: object) -> CardAnswer | None:
     return CardAnswer(tracks, pictured, name.strip() if name else None, aside)
 
 
-def _new_id(players: list[Player]) -> str:
-    taken = {player.id for player in players}
+def ids_in_marks(roster: Roster) -> set[str]:
+    """Players that "not them" marks and boxes drawn by hand still speak of, though they may have been joined away."""
+    return {pair.player for pair in roster.not_them} | {box.player for box in roster.drawn}
+
+
+def _new_id(players: list[Player], in_use: set[str]) -> str:
+    taken = {player.id for player in players} | in_use
     number = len(players) + 1
     while f"p{number}" in taken:
         number += 1
     return f"p{number}"
 
 
-def _named(players: list[Player], name: str, tracks: list[int]) -> list[Player]:
+def _named(players: list[Player], name: str, tracks: list[int], in_use: set[str]) -> list[Player]:
+    """`in_use`: ids a new player must not get, as touches or marks of someone since joined away still have them."""
     if not any(player.name.lower() == name.lower() for player in players):
-        return [*players, Player(_new_id(players), name, tracks=tracks)]
+        return [*players, Player(_new_id(players, in_use), name, tracks=tracks)]
     return [replace(player, tracks=[*player.tracks, *tracks]) if player.name.lower() == name.lower() else player
             for player in players]
 
@@ -60,6 +66,24 @@ def fill_in(roster: Roster, names: dict[int, str]) -> Roster:
                for player in roster.players]
     return replace(roster, players=players, accepted=[*roster.accepted, *given],
                    not_named=[track for track in roster.not_named if track not in given])
+
+
+def filled_from(payload: object) -> dict[str, list[int]] | None:
+    """The clips a fill named, by player id; None when it isn't that."""
+    filled = payload.get("filled") if isinstance(payload, dict) else None
+    if not isinstance(filled, dict) or not all(_is_track_list(tracks) for tracks in filled.values()):
+        return None
+    return filled
+
+
+def undo_fill(roster: Roster, filled: dict[str, list[int]]) -> Roster:
+    """The roster without the names a fill gave, less those a person has since confirmed or changed."""
+    guessed = set(roster.accepted)
+    taken_off = {player.id: guessed & set(player.tracks) & set(filled.get(player.id, [])) for player in roster.players}
+    every = set().union(*taken_off.values())
+    players = [replace(player, tracks=[track for track in player.tracks if track not in taken_off[player.id]])
+               for player in roster.players]
+    return replace(roster, players=players, accepted=[track for track in roster.accepted if track not in every])
 
 
 def apply_answer(roster: Roster, answer: CardAnswer, labelled: frozenset[str] = frozenset()) -> Roster:
@@ -76,7 +100,7 @@ def apply_answer(roster: Roster, answer: CardAnswer, labelled: frozenset[str] = 
     aside = {name: without(getattr(roster, name)) for name in ASIDE_LISTS}
     if answer.name is not None:
         had_clips = {player.id for player in roster.players if player.tracks}
-        players = _named(players, answer.name, answer.tracks)
+        players = _named(players, answer.name, answer.tracks, labelled | ids_in_marks(roster))
         players = [player for player in players if player.tracks or player.id not in had_clips or player.id in labelled]
         looked_at = set(answer.pictured)
         checked += [track for track in answer.tracks if track in looked_at]

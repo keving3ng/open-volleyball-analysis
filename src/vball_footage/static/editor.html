@@ -2070,6 +2070,7 @@
       const grabbed = new DOMPoint(event.clientX, event.clientY).matrixTransform(courtLayer.getScreenCTM().inverse());
       const offset = [point[0] - grabbed.x, point[1] - grabbed.y];
       let hasMoved = false;
+      isDraggingCourt = true;  // from the press on: a redraw before the first move would replace what is held
       const move = (moveEvent) => {
         // Keep the handle on the dark stage, where it can still be grabbed; the stage grows as it nears an edge.
         const stage = player.getBoundingClientRect();
@@ -2085,7 +2086,6 @@
         const y = Math.min(COURT_LIMITS.maxY, Math.max(COURT_LIMITS.minY, snappedY));
         if (!hasMoved) rememberCourt();
         isDraggingCorner = snaps;
-        isDraggingCourt = true;
         place([Math.round(x * 10) / 10, Math.round(y * 10) / 10]);
         hasMoved = true;
         courtChanged();

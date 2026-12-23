@@ -84,3 +84,17 @@ def test_a_near_corner_in_the_picture_is_dragged_itself(page: Page, match: Match
     expect(page.locator("#courtNote")).not_to_contain_text("near 3 m line")
     _drag(page, corner, (visible[corner][0] + 50, 950.0))
     assert np.allclose(_saved_corners(match)[corner], [visible[corner][0] + 50, 950.0], atol=4)
+
+
+def test_a_redraw_between_pressing_and_moving_keeps_hold_of_the_corner(page: Page, match: Match) -> None:
+    # Bug: when the painted lines arrived just then, the corner stayed put and the drag was saved as no change.
+    visible = ((300.0, 1000.0), (1700.0, 1000.0), CORNERS[2], CORNERS[3])
+    _open(page, match, visible)
+    box = page.locator("#courtLayer circle").first.bounding_box()
+    page.mouse.move(box["x"] + 9, box["y"] + 9)
+    page.mouse.down()
+    page.evaluate("drawCourt()")
+    page.mouse.move(box["x"] + 49, box["y"] - 21, steps=3)
+    page.mouse.up()
+    page.wait_for_function("courtSaved")
+    assert _saved_corners(match)[0][0] > visible[0][0] + 20

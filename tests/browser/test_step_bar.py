@@ -237,6 +237,56 @@ def test_a_failed_fill_keeps_the_cards_and_what_was_typed(page: Page, match: Mat
     assert page.get_by_placeholder("Name").input_value() == "Sam"
 
 
+def _people_requests(page: Page, match: Match, first_save_status: int) -> list[tuple[str, dict]]:
+    """Open Name everyone with one card. The first answer gets this status; the list fills with what is sent."""
+    sent: list[tuple[str, dict]] = []
+
+    def answer(route: Route) -> None:
+        if route.request.method == "GET":
+            route.fulfill(json=_one_unnamed_card() | {"named": 2})
+            return
+        is_first = not sent
+        sent.append(("answer", route.request.post_data_json))
+        route.fulfill(status=first_save_status if is_first else 200, json={"saved": True})
+
+    def fill(route: Route) -> None:
+        sent.append(("fill", {}))
+        route.fulfill(json={"filled": 3})
+
+    match.forget("guide.json", "roster.json")
+    page.route("**/api/people", answer)
+    page.route("**/api/people/fill", fill)
+    page.goto(match.rallies_page)
+    page.wait_for_function("window.nobodyLeftToName && cards.length === 1")
+    return sent
+
+
+@pytest.mark.parametrize("first_save_status", [200, 500])
+def test_a_card_set_aside_after_typing_a_name_stays_aside_in_a_fill(page: Page, match: Match, first_save_status: int) -> None:
+    # Bug: Fill in the rest took the abandoned name still in the box for one not saved yet, and saved it.
+    sent = _people_requests(page, match, first_save_status)
+    page.get_by_placeholder("Name").fill("Newbie")
+    page.evaluate("""() => {
+        [...document.querySelectorAll("button")].find((button) => button.textContent === "Not playing").click();
+        document.getElementById("fill").click();
+    }""")
+    page.get_by_text("Filled in 3 clips").wait_for()
+    assert [body.get("aside") for kind, body in sent if kind == "answer"] == ["not_player"] * (1 if first_save_status == 200 else 2)
+    assert all("name" not in body for _, body in sent)
+
+
+def test_a_name_entered_just_before_a_fill_is_saved_again_when_its_save_fails(page: Page, match: Match) -> None:
+    # Bug: the cards were drawn again after the fill, and the name was in no box and not saved.
+    sent = _people_requests(page, match, 500)
+    page.get_by_placeholder("Name").fill("Newbie")
+    page.evaluate("""() => {
+        document.querySelector(".card input").dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", cancelable: true }));
+        document.getElementById("fill").click();
+    }""")
+    page.get_by_text("Filled in 3 clips").wait_for()
+    assert [(kind, body.get("name")) for kind, body in sent] == [("answer", "Newbie"), ("answer", "Newbie"), ("fill", None)]
+
+
 def _one_unnamed_card() -> dict:
     picture = {"track": 1, "t": 6.0, "box": [500, 500, 620, 900], "clips": [1], "seconds": 57}
     return {"ready": True, "named": 0, "filled": 0, "names": [], "video": VIDEO_ID, "cards": [{"shirt": None, "name": None, "pictures": [picture]}]}

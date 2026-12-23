@@ -15,6 +15,7 @@
   .card:focus-within { border-color: #ffdc3c; }
   .card.done { border-color: #2e7d32; }
   .card.aside { opacity: 0.45; }
+  .cards[inert] { opacity: 0.6; }
   .pictures { display: flex; gap: 4px; height: 170px; }
   .pictures img { flex: 1; min-width: 0; object-fit: contain; border-radius: 4px; background: #000; }
   .pictures img { cursor: pointer; }
@@ -61,7 +62,7 @@
   }
 
   function makeCard({ pictures, shirt, name }) {
-    const card = { pictures, shirt, name, answer: null };  // name: who it looks to be, not an answer until Enter
+    const card = { pictures, shirt, name, answer: null, unsaved: null };  // name: who it looks to be, not an answer until Enter
     card.element = cardElement(card);
     return card;
   }
@@ -87,12 +88,15 @@
 
   const underWay = new Set();
   window.savesUnderWay = () => Promise.allSettled([...underWay]);
-  window.addEventListener("beforeunload", (event) => { if (underWay.size || cards.some(isNameUnsaved)) event.preventDefault(); });
+  window.addEventListener("beforeunload", (event) => { if (underWay.size || cards.some((card) => card.unsaved || isNameUnsaved(card))) event.preventDefault(); });
 
-  function putPeople(path, body) {
-    const saving = sendPeople(path, body);
+  function whileUnderWay(saving) {
     underWay.add(saving);
     return saving.finally(() => underWay.delete(saving));
+  }
+
+  function putPeople(path, body) {
+    return whileUnderWay(sendPeople(path, body));
   }
 
   async function sendPeople(path, body) {
@@ -102,48 +106,49 @@
     return response && response.ok ? response.json() : null;
   }
 
+  function setBusy(isBusy) {
+    // Nothing can be answered while names are filled in or taken off: the cards are drawn again after.
+    for (const id of ["fill", "undoFill"]) document.getElementById(id).disabled = isBusy;
+    document.getElementById("cards").inert = isBusy;
+    document.getElementById("fill").textContent = isBusy ? "Working…" : "Fill in the rest";
+  }
+
   async function fillIn() {
-    const button = document.getElementById("fill"), undo = document.getElementById("undoFill");
-    button.disabled = undo.disabled = true;  // an undo meanwhile would miss what this names
-    button.textContent = "Filling in…";
-    const areNamesSaved = await saveTypedNames();  // they are ones to fill in from, and the cards are drawn again after
-    const result = areNamesSaved ? await putPeople("/api/people/fill", {}) : null;
-    button.disabled = undo.disabled = false;
-    button.textContent = "Fill in the rest";
-    if (!areNamesSaved) return;
+    setBusy(true);
+    if (!await saveAllAnswers()) { setBusy(false); return; }
+    const result = await putPeople("/api/people/fill", {});
     if (!result) {
       const state = await readPeople();
       if (state) showUndo(state);  // the names may have been saved all the same
+      setBusy(false);
       document.getElementById("progress").textContent = "The editor server didn't answer, so this may not have filled in everyone. Try again.";
       return;
     }
-    await load();
+    if (!await load()) return;
     window.refreshGuide();
     const left = cards.length ? ` ${cards.length} ${cards.length === 1 ? "card" : "cards"} left: name anyone new, or leave them.` : " Everyone found is named.";
     document.getElementById("progress").textContent = `Filled in ${result.filled} clips.${left}`;
   }
 
   async function undoFill() {
-    const button = document.getElementById("undoFill"), fill = document.getElementById("fill");
-    button.disabled = fill.disabled = true;
-    const areNamesSaved = await saveTypedNames();
-    const isUndone = areNamesSaved && await putPeople("/api/people/fill/undo", {});
-    button.disabled = fill.disabled = false;
-    if (!areNamesSaved) return;
-    if (!isUndone) {
+    setBusy(true);
+    if (!await saveAllAnswers()) { setBusy(false); return; }
+    if (!await putPeople("/api/people/fill/undo", {})) {
+      setBusy(false);
       document.getElementById("progress").textContent = "Not undone: the editor server didn't answer. Try again.";
       return;
     }
-    await load();
-    window.refreshGuide();
+    if (await load()) window.refreshGuide();
   }
 
   async function saveAnswer(card, answer) {
+    card.unsaved = answer;
     const body = { tracks: tracksOf(card), pictured: card.pictures.map((picture) => picture.track), ...answer };
     if (!await putPeople("/api/people", body)) {
       document.getElementById("progress").textContent = "Not saved: the editor server didn't answer. Try that card again.";
       return false;
     }
+    if (card.unsaved === answer) card.unsaved = null;
     card.answer = answer.name || answer.aside ? answer : null;
     drawAnswer(card);
     showProgress();
@@ -175,18 +180,18 @@
     }
   }
 
-  let typedNameSaving = Promise.resolve();
-
   function isNameUnsaved(card) {
     const name = card.element.querySelector("input").value.trim();
     return Boolean(name) && name !== (card.entered ?? card.answer?.name ?? card.name);
   }
 
-  async function saveTypedNames() {
-    // Names still in a box because their save failed. False when one fails again: the page has said so.
-    await typedNameSaving;
-    for (const card of cards.filter(isNameUnsaved)) {
-      if (!await saveAnswer(card, { name: card.element.querySelector("input").value.trim() })) return false;
+  async function saveAllAnswers() {
+    // Before the cards are drawn again or filled in from: every answer whose save failed, and any name still only typed.
+    // False when one fails again: the page has said so.
+    while (underWay.size) await Promise.allSettled([...underWay]);
+    for (const card of cards) {
+      const answer = card.unsaved || (isNameUnsaved(card) ? { name: card.element.querySelector("input").value.trim() } : null);
+      if (answer && !await saveAnswer(card, answer)) return false;
     }
     return true;
   }
@@ -195,7 +200,7 @@
     // Leaving the card with a new name typed saves it, as Enter does. Its own buttons say something else instead.
     const name = input.value.trim();
     if (!isNameUnsaved(card) || card.element.contains(goingTo) || !document.hasFocus()) return;
-    typedNameSaving = saveAnswer(card, { name });
+    saveAnswer(card, { name });
   }
 
   async function setAside(card, aside) {
@@ -235,11 +240,12 @@
       event.preventDefault();
       nameCard(card, input.value.trim());
     });
+    input.addEventListener("input", () => { card.unsaved = null; });  // what the box says now counts instead
     input.addEventListener("blur", (event) => saveTypedName(card, input, event.relatedTarget));
     const buttons = [["other_team", "Other team"], ["not_player", "Not playing"]].map(([aside, label]) => {
       const button = Object.assign(document.createElement("button"), { textContent: label });
       button.dataset.aside = aside;
-      button.addEventListener("click", () => setAside(card, aside));
+      button.addEventListener("click", () => whileUnderWay(setAside(card, aside)));
       return button;
     });
     line.append(input, split, ...buttons);
@@ -265,11 +271,12 @@
 
   async function load() {
     const state = await readPeople();
-    if (!state) { document.getElementById("progress").textContent = "Couldn't load: reload the page to try again."; return; }
+    setBusy(false);
+    if (!state) { document.getElementById("progress").textContent = "Couldn't load: reload the page to try again."; return false; }
     document.getElementById("names").replaceChildren(...state.names.map((name) => new Option(name)));
     if (!state.ready) {
       document.getElementById("progress").textContent = "This video needs its players tracked again before people can be grouped.";
-      return;
+      return false;
     }
     canFill = state.named >= 2;
     namedBefore = state.named;
@@ -280,6 +287,7 @@
     showProgress();
     if (cards.length) cards[0].element.querySelector("input").focus();
     else document.getElementById("progress").textContent = "Everyone found is named.";
+    return true;
   }
 
   document.getElementById("fill").addEventListener("click", fillIn);

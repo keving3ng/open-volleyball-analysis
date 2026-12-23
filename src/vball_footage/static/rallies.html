@@ -13,6 +13,12 @@
   main { flex: 1; min-height: 0; display: grid; grid-template-columns: 300px minmax(0, 1fr) 200px; gap: 16px; padding: 0 16px 12px; }
   @media (max-width: 1200px) { main { grid-template-columns: 250px minmax(0, 1fr) 160px; } }
   .centre { min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 10px; }
+  .fixNote { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 12px; border-radius: 6px;
+    background: #22252a; border: 1px solid #8a7a2a; }
+  .fixNote[hidden] { display: none; }
+  .fixNote a { flex: none; padding: 6px 11px; border: 1px solid #44484f; border-radius: 6px; background: #2a2d32; color: #e8e8e8; text-decoration: none; }
+  .fixNote.fixed { background: #1e3323; border-color: #4caf50; }
+  .fixNote.fixed a { background: #4caf50; border-color: #4caf50; color: #000; font-weight: 600; }
   .player { position: relative; flex: 0 1 auto; min-height: 160px; aspect-ratio: 16 / 9; }
   video { position: absolute; inset: 0; width: 100%; height: 100%; background: #000; border-radius: 6px; }
   .ballMark { position: absolute; width: 46px; height: 46px; margin: -23px 0 0 -23px; border: 3px solid #ffdc3c;
@@ -106,7 +112,6 @@
   <h1>Label rallies</h1>
   <span id="progress" class="note"></span>
   <a href="/">All videos</a>
-  <a href="/check?step=check" id="backToCheck" hidden>Back to Final check</a>
 </header>
 <main>
   <div class="side">
@@ -164,6 +169,10 @@
     </details>
   </div>
   <div class="centre">
+    <div class="fixNote" id="fixNote" role="status" hidden>
+      <span id="fixText">Fixing a problem from Final check</span>
+      <a href="/check?step=check" id="backToCheck">Back to Final check <kbd>C</kbd></a>
+    </div>
     <div class="player">
       <video id="video" src="/proxy" muted preload="auto"></video>
       <canvas class="ballTail" id="ballTail"></canvas>
@@ -241,7 +250,41 @@
     if (touch >= 1) focusOn(items.indexOf(items.filter((item) => item.player !== undefined)[touch - 1]));
     const backToCheck = document.getElementById("backToCheck");
     backToCheck.href = `/check?video=${encodeURIComponent(document.documentElement.dataset.video || "")}&step=check`;
-    backToCheck.hidden = !cameFromCheck();
+    document.getElementById("fixNote").hidden = !cameFromCheck();
+    if (cameFromCheck()) await showWhetherFixed();
+  }
+
+  // ---- A problem opened from Final check: said to be fixed as soon as a save has fixed it.
+  let doubtOpened = null;  // as it was when this page opened
+  let titlesOpened = [];  // everything odd about that rally then
+  let fixLooks = 0;
+
+  async function showWhetherFixed() {
+    fixLooks += 1;
+    const look = fixLooks;
+    const response = await fetch("/api/doubts").catch(() => null);
+    if (!response || !response.ok) return;
+    const open = (await response.json()).doubts.filter((doubt) => !doubt.is_right);
+    if (look !== fixLooks) return;  // saved again since
+    if (!doubtOpened) {
+      const key = new URLSearchParams(window.location.search).get("doubt");
+      doubtOpened = open.find((doubt) => doubt.key === key) || null;
+      titlesOpened = open.filter((doubt) => doubtOpened && doubt.rally === doubtOpened.rally).map((doubt) => doubt.title);
+    }
+    if (doubtOpened) showFix(open);
+  }
+
+  function showFix(open) {
+    const name = `Rally ${doubtOpened.rally + 1}: ${doubtOpened.title}`;
+    const inRally = open.filter((doubt) => doubt.rally === doubtOpened.rally);
+    const isFixed = !inRally.some((doubt) => doubt.title === doubtOpened.title);
+    const added = isFixed ? inRally.find((doubt) => !titlesOpened.includes(doubt.title)) : null;
+    document.getElementById("fixNote").classList.toggle("fixed", isFixed && !added);
+    const left = open.length ? `${open.length} left to look at.` : "Nothing else left to look at.";
+    let text = `To fix. ${name}`;
+    if (isFixed) text = `✓ Fixed. ${name}. ${left}`;
+    if (added) text = `That changed it, but now this looks odd: ${added.title}`;
+    document.getElementById("fixText").textContent = text;
   }
 
   function cameFromCheck() {
@@ -387,7 +430,7 @@
     markHow(how);  // at once, before it's saved
     try {
       const saved = await saveResults() && await saveTouches();
-      if (saved && cameFromCheck()) { window.location.href = document.getElementById("backToCheck").href; return; }
+      if (saved && cameFromCheck()) { drawStrip(); return; }  // stays, to say whether that fixed it
       if (saved) { await moveOnToNextRally(rally); return; }
       Object.assign(rally, before);
       markHow(null);
@@ -1233,6 +1276,7 @@
     isUnsaved = !saved;
     showTitle(wantedTitle);
     if (!saved) slideTo("touchStep");
+    if (saved && cameFromCheck()) showWhetherFixed();
     drawStrip();
     return saved;
   }
@@ -1276,6 +1320,7 @@
     else if (key === " ") playOrPause();
     else if (key === "w") playWhole();
     else if (key === "b") toggleTail();
+    else if (key === "c" && cameFromCheck()) { if (!event.repeat) document.getElementById("backToCheck").click(); }
     else if (key === "l") { if (!event.repeat) toggleLoop(); }
     else if (key === "-") zoomTo(zoomNow() / ZOOM_STEP);
     else if (key === "=" || key === "+") zoomTo(zoomNow() * ZOOM_STEP);

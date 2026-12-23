@@ -293,7 +293,7 @@
   }
 
   function openRally(part) {
-    if (part) window.location.href = `/rallies?video=${encodeURIComponent(document.documentElement.dataset.video || "")}&step=rallies&from=check&rally=${part.rally + 1}&touch=${(part.touches[0] ?? 0) + 1}`;
+    if (part) window.location.href = `/rallies?video=${encodeURIComponent(document.documentElement.dataset.video || "")}&step=rallies&from=check&rally=${part.rally + 1}&touch=${(part.touches[0] ?? 0) + 1}&doubt=${doubts[current].key}`;
   }
 
   function togglePlay() {

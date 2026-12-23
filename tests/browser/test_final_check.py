@@ -87,8 +87,49 @@ def test_a_rally_opens_at_the_doubtful_touch_and_comes_back(check: Page) -> None
     check.wait_for_function("items.length === 2 && current === 1 && focus === 1 && !choosingResult")
     check.click("#touchesDone")
     check.keyboard.press("n")
-    check.keyboard.press("1")  # the same ending again: back without going on to another rally
+    _answer(check, "1")  # the same ending again: nothing is fixed, and it doesn't go on to another rally
+    check.wait_for_function("!finishing")
+    expect(check.locator("#fixText")).to_contain_text("To fix. Rally 2: “Kill” doesn’t fit")
+    assert check.evaluate("current") == 1
+    check.keyboard.press("c")
     check.wait_for_url("**/check?*step=check*")
+
+
+def _open_kill_to_fix(check: Page) -> None:
+    _open(check, "“Kill” doesn’t fit")
+    check.keyboard.press("f")
+    check.wait_for_url("**/rallies?*from=check*")
+    expect(check.locator("#fixText")).to_contain_text("To fix. Rally 2: “Kill” doesn’t fit")
+    expect(check.locator("#fixNote")).not_to_have_class("fixNote fixed")
+
+
+def test_a_fixed_problem_says_so_and_leads_back(check: Page) -> None:
+    left = check.locator("#list button").count() - 1
+    _open_kill_to_fix(check)
+    check.keyboard.press("d")
+    check.keyboard.press("n")
+    check.keyboard.press("2")  # an ace, which is what it was
+    expect(check.locator("#fixText")).to_contain_text("✓ Fixed. Rally 2")
+    expect(check.locator("#fixText")).to_contain_text(f"{left} left to look at")
+    expect(check.locator("#fixNote")).to_have_class("fixNote fixed")
+    check.get_by_role("link", name="Back to Final check").click()
+    check.wait_for_url("**/check?*step=check*")
+    expect(check.locator("#list button", has_text="“Kill” doesn’t fit")).to_have_count(0)
+
+
+def test_a_fix_that_makes_another_problem_is_not_called_fixed(check: Page) -> None:
+    _open_kill_to_fix(check)
+    check.keyboard.press("d")
+    check.keyboard.press("n")
+    check.keyboard.press("4")  # we served, and won on a serve error
+    expect(check.locator("#fixText")).to_contain_text("but now this looks odd")
+    expect(check.locator("#fixNote")).not_to_have_class("fixNote fixed")
+
+
+def test_a_rally_opened_from_the_list_has_no_note_about_a_fix(page: Page, match: Match) -> None:
+    page.goto(f"{match.address}/rallies?video={VIDEO_ID}&step=rallies")
+    page.wait_for_function("items.length > 0")
+    expect(page.locator("#fixNote")).to_be_hidden()
 
 
 def test_the_doubtful_touch_is_opened_when_another_is_still_unnamed(check: Page, match: Match) -> None:

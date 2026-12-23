@@ -1,0 +1,56 @@
+import pytest
+from conftest import Match
+from playwright.sync_api import Page, expect
+
+FIRST_NET_TOP = 4  # after the four corners
+
+VISIBLE = """() => {
+  const loupe = document.getElementById('courtLoupe');
+  const box = loupe.getBoundingClientRect();
+  const middle = [box.left + box.width / 2, box.top + box.height / 2];
+  loupe.style.pointerEvents = 'auto';  // so that it can be found under a point
+  const edges = [0, 45, 90, 135, 180, 225, 270, 315].map((degrees) => degrees * Math.PI / 180)
+    .map((turn) => [middle[0] + (box.width / 2 - 3) * Math.cos(turn), middle[1] + (box.width / 2 - 3) * Math.sin(turn)]);
+  const isClear = [middle, ...edges].every(([x, y]) => document.elementFromPoint(x, y) === loupe);
+  loupe.style.pointerEvents = '';
+  return isClear;
+}"""
+
+
+@pytest.fixture
+def court(page: Page, match: Match) -> Page:
+    page.goto(f"{match.rallies_page}&step=court&t=20")
+    expect(page.locator("#courtNote")).to_contain_text("Court saved")
+    page.wait_for_function("cameraFound !== null")
+    page.wait_for_timeout(300)  # the bar settles its height, and the picture with it
+    return page
+
+
+@pytest.mark.parametrize("across", [0.02, 0.35, 0.65, 0.98])
+@pytest.mark.parametrize("down", [0.02, 0.25, 0.4, 0.55, 0.98])
+def test_the_magnifier_is_all_in_sight_and_off_the_point(court: Page, across: float, down: float) -> None:
+    # Regression: for points about a third of the way down, it was put under the bar at the top.
+    picture = court.locator("#courtStill").bounding_box()
+    handle = court.locator("#courtLayer circle").nth(FIRST_NET_TOP).bounding_box()
+    court.mouse.move(handle["x"] + handle["width"] / 2, handle["y"] + handle["height"] / 2)
+    court.mouse.down()
+    x, y = picture["x"] + across * picture["width"], picture["y"] + down * picture["height"]
+    court.mouse.move(x, y, steps=3)
+    assert court.evaluate(VISIBLE)
+    shown = court.locator("#courtLoupe").bounding_box()
+    assert not (shown["x"] < x < shown["x"] + shown["width"] and shown["y"] < y < shown["y"] + shown["height"])
+    court.mouse.up()
+    expect(court.locator("#courtLoupe")).to_be_hidden()
+
+
+def test_painted_lines_show_only_while_a_corner_is_dragged(court: Page) -> None:
+    court.evaluate("floorLines = [{ start: [0, 700], end: [1920, 700] }]; drawCourt()")
+    lines = court.locator("#courtLayer line[stroke='#ff4fd8']")
+    assert lines.count() == 0
+    corner = court.locator("#courtLayer circle").first.bounding_box()
+    court.mouse.move(corner["x"] + corner["width"] / 2, corner["y"] + corner["height"] / 2)
+    court.mouse.down()
+    court.mouse.move(corner["x"] + 40, corner["y"] - 30, steps=3)
+    assert lines.count() > 0
+    court.mouse.up()
+    expect(lines).to_have_count(0)

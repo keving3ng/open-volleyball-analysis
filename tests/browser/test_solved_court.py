@@ -18,8 +18,8 @@ def _set_up_stand_in(folder: Path, monkeypatch: pytest.MonkeyPatch, trust: str) 
     monkeypatch.setenv(SOLVER_SETTING, shlex.join([sys.executable, str(script)]))
 
 
-def test_a_weak_court_is_shown_and_used_only_when_asked(page: Page, match: Match, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    _set_up_stand_in(tmp_path, monkeypatch, "poor")
+def test_a_doubtful_court_is_shown_and_used_only_when_asked(page: Page, match: Match, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _set_up_stand_in(tmp_path, monkeypatch, "check")
     page.goto(f"{match.rallies_page}&step=court")
     expect(page.locator("#courtNote")).to_contain_text("Court saved")
     page.click("#courtSave")
@@ -32,6 +32,17 @@ def test_a_weak_court_is_shown_and_used_only_when_asked(page: Page, match: Match
     page.click("#cameraUse")
     expect(page.locator("#cameraUse")).to_have_text("Use the green court")
     assert not (match.review / "camera.json").exists()
+
+
+def test_a_poor_court_is_not_drawn_over_the_picture(page: Page, match: Match, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # Regression: green lines from a failed fit crossed the whole picture while the court was being fitted.
+    _set_up_stand_in(tmp_path, monkeypatch, "poor")
+    page.goto(f"{match.rallies_page}&step=court")
+    expect(page.locator("#courtNote")).to_contain_text("Court saved")
+    page.click("#courtSave")
+    page.wait_for_function("cameraFound.trust === 'poor' && cameraFound.lines.length > 0", timeout=15000)
+    expect(page.locator("#cameraNote")).to_be_hidden()
+    assert page.locator("#courtLayer .cameraLine").count() == 0
 
 
 def test_the_court_step_is_as_before_without_a_solver(page: Page, match: Match, monkeypatch: pytest.MonkeyPatch) -> None:

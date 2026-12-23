@@ -74,10 +74,10 @@
   /* SVG elements ignore the hidden attribute unless told to, so the court stayed on screen after closing. */
   .courtLayer[hidden], .playersLayer[hidden], .courtStill[hidden], .courtShield[hidden] { display: none; }
   .courtStill { position: absolute; }
-  .courtLoupe { position: fixed; z-index: 20; border: 3px solid #ffc800; border-radius: 50%; pointer-events: none; box-shadow: 0 4px 16px rgba(0,0,0,0.6); }
+  .courtLoupe { position: fixed; z-index: 70; border: 3px solid #ffc800; border-radius: 50%; pointer-events: none; box-shadow: 0 4px 16px rgba(0,0,0,0.6); }
   .courtLoupe[hidden] { display: none; }
   .courtShield { position: absolute; inset: 0; }
-  .player.courtMode video, .player.courtMode .overlay, .player.courtMode .bigIcon { visibility: hidden; }
+  .player.courtMode video, .player.courtMode .overlay, .player.courtMode .bigIcon, .player.courtMode .gapBadge { visibility: hidden; }
   .courtLayer .handle { pointer-events: all; cursor: grab; touch-action: none; }
   .courtBar { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin: 8px 0; padding: 8px 12px; background: #23262b; border-radius: 6px; font-size: 14px; }
   .courtBar input { width: 64px; }
@@ -381,7 +381,7 @@
   <button id="undoCourt" title="Nothing to undo" disabled>Undo</button>
   <button id="cameraMoved" title="The camera was knocked or moved at this moment: fit the court again from here on, keeping the fit before">Camera moved here</button>
   <button id="courtGuess" title="Throw away the dragged points and start from a fresh guess">Start again from a guess</button>
-  <label title="Show the painted lines found in the frame, and snap court corners to where they cross"><input type="checkbox" id="courtSnap" checked> Lines and snapping</label>
+  <label title="While a corner is dragged, show the painted lines found in the frame and snap to where they cross"><input type="checkbox" id="courtSnap" checked> Lines and snapping</label>
   <button id="courtLines" title="Find the painted lines in the frame showing now; corners snap where they cross (hold Alt to place freely)">Find lines in this frame</button>
   <button class="retired" id="courtDone" title="Close court fitting (V or Esc)">Done</button>
 </div>
@@ -2018,6 +2018,7 @@
         const x = Math.min(COURT_LIMITS.maxX, Math.max(COURT_LIMITS.minX, snappedX));
         const y = Math.min(COURT_LIMITS.maxY, Math.max(COURT_LIMITS.minY, snappedY));
         if (!hasMoved) rememberCourt();
+        isDraggingCorner = snaps;
         place([Math.round(x * 10) / 10, Math.round(y * 10) / 10]);
         hasMoved = true;
         courtChanged();
@@ -2028,9 +2029,12 @@
       };
       const stop = () => {
         hideLoupe();
+        isDraggingCorner = false;
+        askedForLines = false;
         window.removeEventListener("pointermove", move);
         window.removeEventListener("pointerup", stop);
         window.removeEventListener("pointercancel", stop);
+        drawCourt();
         if (hasMoved) saveCourt();
       };
       window.addEventListener("pointermove", move);
@@ -2049,7 +2053,7 @@
       ? ` This fit is for ${clock(courtMap.valid_from)} to ${courtMap.valid_to == null ? "the end" : clock(courtMap.valid_to)}.` : "";
     document.getElementById("courtNote").textContent = (courtSaved
       ? "Court saved. Drag any point to adjust it: changes save by themselves."
-      : "Drag the yellow court corners onto the court lines, and the blue net post tops and white post feet onto the posts. Corners can go off the edge of the video.") + which + unfittedMoveNote();
+      : "Not saved yet. Corners can go off the edge of the video.") + which + unfittedMoveNote();
   }
 
   // Times the camera itself seems to move (found from the still parts of the picture); fetched once.
@@ -2161,8 +2165,12 @@
     return document.getElementById("courtSnap").checked;
   }
 
+  let isDraggingCorner = false;
+  let askedForLines = false;  // by the button: shown until the next drag ends
+
   function drawFloorLines() {
-    if (!courtLinesOn()) return;
+    // Shown only when they help: over the whole picture all the time, they hid the court being fitted.
+    if (!courtLinesOn() || !(isDraggingCorner || askedForLines)) return;
     for (const line of floorLines) {
       const [dx, dy] = lineDirection(line);
       const far = 3 * FRAME_W;
@@ -2201,12 +2209,20 @@
     context.moveTo(size / 2, 0); context.lineTo(size / 2, size);
     context.moveTo(0, size / 2); context.lineTo(size, size / 2);
     context.stroke();
-    // Up and to the left of the pointer, so the hand doesn't cover it; flipped near the window's edge.
-    const left = clientX - size - LOUPE_GAP < 0 ? clientX + LOUPE_GAP : clientX - size - LOUPE_GAP;
-    const top = clientY - size - LOUPE_GAP < 0 ? clientY + LOUPE_GAP : clientY - size - LOUPE_GAP;
-    loupe.style.left = `${left}px`;
-    loupe.style.top = `${top}px`;
-    loupe.hidden = false;
+    // Nothing to look at when the point is so far outside the picture that none of it shows.
+    const reach = source / 2;
+    const seesPicture = point[0] * scaleX > -reach && point[0] * scaleX < courtStill.width + reach
+      && point[1] * scaleY > -reach && point[1] * scaleY < courtStill.height + reach;
+    loupe.hidden = !seesPicture;
+    if (loupe.hidden) return;
+    // Up and to the left of the pointer, so the hand doesn't cover it; on its other side where the stage has no room.
+    const stage = player.getBoundingClientRect();
+    const outer = loupe.offsetWidth;
+    const hasRoom = { left: clientX - LOUPE_GAP - outer >= stage.left, top: clientY - LOUPE_GAP - outer >= stage.top };
+    const lowest = Math.max(stage.top, stage.bottom - outer);
+    loupe.style.left = `${hasRoom.left ? clientX - LOUPE_GAP - outer : clientX + LOUPE_GAP}px`;
+    // Beside the pointer, it may move up to stay on the stage without covering the point.
+    loupe.style.top = `${hasRoom.top ? clientY - LOUPE_GAP - outer : Math.min(clientY + LOUPE_GAP, lowest)}px`;
   }
 
   function hideLoupe() {
@@ -2250,18 +2266,24 @@
   let cameraFound = null;
   let cameraTimer = null;
 
+  function isWorthShowing({ used, trust, lines }) {
+    return lines.length > 0 && (used || trust !== "poor");
+  }
+
   function drawCameraLines() {
-    for (const line of cameraFound?.lines ?? []) {
+    if (!cameraFound || !isWorthShowing(cameraFound)) return;
+    for (const line of cameraFound.lines) {
       courtLayer.appendChild(svgElement("polyline", { points: line.map((point) => point.join(",")).join(" "), fill: "none",
         stroke: CAMERA_COLOUR, "stroke-width": 8, "pointer-events": "none", class: "cameraLine" }));
     }
   }
 
-  function cameraMessage({ state, used, trust, lines }) {
+  function cameraMessage(found) {
+    const { state, used, trust } = found;
     if (state === "running") return "Looking for the painted lines. This takes about a minute, and you can carry on.";
     if (used) return "The green court was worked out from the painted lines, and is used to tell who touched the ball.";
-    if (lines.length && trust === "good") return "The green court was worked out from the painted lines. It is turned off, so your court is used.";
-    if (lines.length) return "The painted lines are too weak to trust by themselves, so your court is used. If the green court sits on the painted lines, use it instead.";
+    if (isWorthShowing(found) && trust === "good") return "The green court was worked out from the painted lines. It is turned off, so your court is used.";
+    if (isWorthShowing(found)) return "The painted lines are too weak to trust by themselves, so your court is used. If the green court sits on the painted lines, use it instead.";
     if (state === "failed") return "The painted lines couldn't be worked out, so your court is used.";
     return "";
   }
@@ -2272,7 +2294,7 @@
     document.getElementById("cameraNote").hidden = !message;
     document.getElementById("cameraText").textContent = message;
     const use = document.getElementById("cameraUse");
-    use.hidden = found.state === "running" || !found.lines.length;
+    use.hidden = found.state === "running" || !isWorthShowing(found);
     use.textContent = found.used ? "Use my court instead" : "Use the green court";
     if (courtShown) {
       drawCourt();
@@ -2402,7 +2424,7 @@
   document.getElementById("courtToggle").addEventListener("click", toggleCourt);
   document.getElementById("courtSave").addEventListener("click", saveCourt);
   document.getElementById("undoCourt").addEventListener("click", undoAnything);
-  document.getElementById("courtLines").addEventListener("click", loadFloorLines);
+  document.getElementById("courtLines").addEventListener("click", () => { askedForLines = true; loadFloorLines(); });
   const courtSnapBox = document.getElementById("courtSnap");
   courtSnapBox.checked = localStorage.getItem(COURT_SNAP_KEY) !== "off";
   courtSnapBox.addEventListener("change", () => {

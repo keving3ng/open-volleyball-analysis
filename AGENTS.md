@@ -25,6 +25,7 @@ work is done here.
 - `src/vball_footage/` is the package. One concept per module: `ball.py` (ball tracking, rally rule),
   `tracking.py` (player detection and tracks), `dead_time.py` (`Span`, span maths), `review.py` (review
   files), `rally_report.py` (compare clips with ground truth), `benchmark.py` (the scoring command),
+  `compare_versions.py` (is a new way of guessing touches better than today's, or luck?),
   `editor.py` (local HTTP server), `library.py` / `add_video.py` (library page), `export.py` (Export dialog).
 - `src/vball_footage/static/editor.html` and `library.html` are single-file pages, no build step.
 - `tests/` has one test file per module. Tests use small synthetic inputs, never real footage.

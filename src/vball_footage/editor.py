@@ -16,6 +16,7 @@ from urllib.parse import SplitResult, parse_qs, quote, unquote, urlsplit
 
 import numpy as np
 
+from vball_footage.app_version import app_version
 from vball_footage.ball import (
     BallSample,
     last_fast_ball_times,
@@ -305,7 +306,7 @@ def make_handler(session: EditorSession, port: int) -> type[BaseHTTPRequestHandl
                 return
             route = urlsplit(self.path)
             if route.path == "/" and session.has_library:
-                self._send_bytes((STATIC_DIR / "library.html").read_bytes(), "text/html; charset=utf-8")
+                self._send_page("library.html")
             elif route.path == "/edit" and session.has_library:
                 self._edit_library_video(parse_qs(route.query).get("video", [""])[0])
             elif route.path in ("/outcomes", "/touches"):  # two pages before they became one
@@ -314,16 +315,18 @@ def make_handler(session: EditorSession, port: int) -> type[BaseHTTPRequestHandl
                 self.end_headers()
             elif route.path in ("/rallies", "/check", "/stats", "/people"):
                 self._send_step_page(route)
-            elif route.path == "/guide.js":
-                self._send_bytes((STATIC_DIR / "guide.js").read_bytes(), "text/javascript; charset=utf-8")
+            elif route.path in ("/guide.js", "/newer_version.js"):
+                self._send_bytes((STATIC_DIR / route.path.removeprefix("/")).read_bytes(), "text/javascript; charset=utf-8")
+            elif route.path == "/api/version":
+                self._send_bytes(json.dumps({"version": app_version(), "video": session.current_video_id()}).encode(), "application/json")
             elif route.path in ("/", "/edit"):  # the editor keeps its view in the query string
-                self._send_bytes((STATIC_DIR / "editor.html").read_bytes(), "text/html; charset=utf-8")
+                self._send_page("editor.html")
             elif self.path.startswith("/api/thumb/"):
                 self._send_thumbnail(self.path.removeprefix("/api/thumb/").split("?")[0])
             elif route.path == "/collections" and session.has_library:
-                self._send_bytes((STATIC_DIR / "collections.html").read_bytes(), "text/html; charset=utf-8")
+                self._send_page("collections.html")
             elif route.path in ("/players", "/player"):
-                self._send_bytes((STATIC_DIR / "players.html").read_bytes(), "text/html; charset=utf-8")
+                self._send_page("players.html")
             elif self.path == "/api/players":
                 self._send_bytes(json.dumps({"players": session.players()}).encode(), "application/json")
             elif self.path == "/api/collections":
@@ -352,8 +355,8 @@ def make_handler(session: EditorSession, port: int) -> type[BaseHTTPRequestHandl
             elif self.path.startswith("/api/person_picture"):
                 self._send_person_picture(files, parse_qs(urlsplit(self.path).query))
             elif self.path == "/api/people":
-                body = _people_state(files) | {"names": known_names(session.roster_paths()), "video": session.id_of(files)}
-                self._send_bytes(json.dumps(body).encode(), "application/json")
+                self._send_saved([files.spans_json.parent / ROSTER_FILE_NAME], lambda: _people_state(files)
+                                 | {"names": known_names(session.roster_paths()), "video": session.id_of(files)})
             elif self.path == "/api/roster":
                 path = files.spans_json.parent / ROSTER_FILE_NAME
                 self._send_saved([path], lambda: _roster_page(files))
@@ -424,10 +427,10 @@ def make_handler(session: EditorSession, port: int) -> type[BaseHTTPRequestHandl
                 self._put_card_answer(files)
                 return
             if self.path == "/api/people/fill" and files is not None:
-                self._send_bytes(json.dumps({"filled": _fill_in_names(files)}).encode(), "application/json")
+                self._change_names(files, lambda: {"filled": _fill_in_names(files)})
                 return
             if self.path == "/api/people/fill/undo" and files is not None:
-                self._undo_fill(files)
+                self._change_names(files, lambda: _change_roster(files, undo_fill))
                 return
             if self.path == "/api/touches" and files is not None:
                 self._put_touches(files)
@@ -634,20 +637,12 @@ def make_handler(session: EditorSession, port: int) -> type[BaseHTTPRequestHandl
             if answer is None:
                 self.send_error(400, "Bad answer")
                 return
-            review = files.spans_json.parent
-            with _ROSTER_LOCK:
-                roster = apply_answer(read_roster(review / ROSTER_FILE_NAME), answer, _players_touching(review))
-                write_roster(roster, review / ROSTER_FILE_NAME)
-                write_named_boxes(review / TRACKS_FILE_NAME, roster, review / BOXES_FILE_NAME)
-            self._send_bytes(b'{"saved": true}', "application/json")
+            touching = _players_touching(files.spans_json.parent)
+            self._change_names(files, lambda: _change_roster(files, lambda roster: apply_answer(roster, answer, touching)))
 
-        def _undo_fill(self, files: EditorFiles) -> None:
-            review = files.spans_json.parent
+        def _change_names(self, files: EditorFiles, change: Callable[[], dict[str, object] | None]) -> None:
             with _ROSTER_LOCK:
-                roster = undo_fill(read_roster(review / ROSTER_FILE_NAME))
-                write_roster(roster, review / ROSTER_FILE_NAME)
-                write_named_boxes(review / TRACKS_FILE_NAME, roster, review / BOXES_FILE_NAME)
-            self._send_bytes(b'{"saved": true}', "application/json")
+                self._save_labels([files.spans_json.parent / ROSTER_FILE_NAME], change)
 
         def _put_touches(self, files: EditorFiles) -> None:
             touches = touches_from(self._read_json()) if self._is_json() else None
@@ -662,18 +657,17 @@ def make_handler(session: EditorSession, port: int) -> type[BaseHTTPRequestHandl
             version = version_of(*paths)  # first: a save landing in between must make this one out of date
             self._send_bytes(json.dumps(read()).encode(), "application/json", version)
 
-        def _save_labels(self, paths: list[Path], write: Callable[[], None]) -> None:
-            """A page saves all of a kind at once, so one that read them before another tab's save would undo that save."""
+        def _save_labels(self, paths: list[Path], write: Callable[[], dict[str, object] | None]) -> None:
+            """What writing returns is the answer. A page saves all of a kind at once, so one that read them before another tab's save would undo that save."""
             read = self.headers.get(VERSION_HEADER)
             with _LABELS_LOCK:
                 is_stale = read is not None and read != version_of(*paths)
-                if not is_stale:
-                    write()
+                answer = None if is_stale else write()
                 version = version_of(*paths)
             if is_stale:
                 self.send_error(STALE, "Changed in another tab")
                 return
-            self._send_bytes(b'{"saved": true}', "application/json", version)
+            self._send_bytes(json.dumps(answer or {"saved": True}).encode(), "application/json", version)
 
         def _put_doubt_answer(self, files: EditorFiles) -> None:
             """{"key", "is_right"} says a doubt is right as it is, or not after all; {"start", "how"} changes how a rally ended."""
@@ -823,9 +817,11 @@ def make_handler(session: EditorSession, port: int) -> type[BaseHTTPRequestHandl
         def _send_video_page(self, name: str, video_id: str | None = None) -> None:
             """A page of one video, told which, so its saves can say which video they are for (see guide.js)."""
             shown = video_id or session.current_video_id()
-            page = (STATIC_DIR / name).read_text()
-            if shown:
-                page = page.replace("<html ", f'<html data-video="{escape(shown)}" ', 1)
+            self._send_page(name, f'data-video="{escape(shown)}" ' if shown else "")
+
+        def _send_page(self, name: str, about_video: str = "") -> None:
+            version = app_version()  # first: an update landing in between must make this page out of date
+            page = (STATIC_DIR / name).read_text().replace("<html ", f'<html data-version="{version}" {about_video}', 1)
             self._send_bytes(page.encode(), "text/html; charset=utf-8")
 
         def _is_for_another_video(self) -> bool:
@@ -1047,15 +1043,19 @@ def _players_touching(review: Path) -> frozenset[str]:
 def _fill_in_names(files: EditorFiles) -> int:
     """Name the clips that surely show someone already named, and save them. Returns how many."""
     review = files.spans_json.parent
-    with _ROSTER_LOCK:
-        found = _people_found(files)
-        if found is None:
-            return 0
-        roster = read_roster(review / ROSTER_FILE_NAME)
-        filled = fill_in(roster, names_to_fill(found.clips, found.names, found.aside))
-        write_roster(filled, review / ROSTER_FILE_NAME)
-        write_named_boxes(review / TRACKS_FILE_NAME, filled, review / BOXES_FILE_NAME)
-    return len(filled.filled) - len(roster.filled)
+    found = _people_found(files)
+    if found is None:
+        return 0
+    before = len(read_roster(review / ROSTER_FILE_NAME).filled)
+    _change_roster(files, lambda roster: fill_in(roster, names_to_fill(found.clips, found.names, found.aside)))
+    return len(read_roster(review / ROSTER_FILE_NAME).filled) - before
+
+
+def _change_roster(files: EditorFiles, change: Callable[[Roster], Roster]) -> None:
+    review = files.spans_json.parent
+    roster = change(read_roster(review / ROSTER_FILE_NAME))
+    write_roster(roster, review / ROSTER_FILE_NAME)
+    write_named_boxes(review / TRACKS_FILE_NAME, roster, review / BOXES_FILE_NAME)
 
 
 def _stretch_key(track: dict) -> tuple[int, float, float, int]:

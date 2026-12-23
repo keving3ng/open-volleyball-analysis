@@ -254,11 +254,30 @@
     const asked = Number(address.get("rally"));  // from the stats page or Final check, counted from 1
     showRally(asked >= 1 ? asked - 1 : Math.max(firstOpen, 0));
     const touch = Number(address.get("touch"));  // the one in doubt, also from 1, among the named ones
+    if (address.has("at")) comeBackTo(address);
     if (touch >= 1) focusOn(items.indexOf(items.filter((item) => item.player !== undefined)[touch - 1]));
     const backToCheck = document.getElementById("backToCheck");
     backToCheck.href = `/check?video=${encodeURIComponent(document.documentElement.dataset.video || "")}&step=check`;
     document.getElementById("fixNote").hidden = !cameFromCheck();
     if (cameFromCheck()) await showWhetherFixed();
+  }
+
+  // ---- For newer_version.js, which opens this page again after an update.
+  window.playsByItself = true;  // touches and rallies loop until answered
+  window.hasWorkInHand = () => dragging || finishing || (cameFromCheck() && rallies.length > 0)  // whether that was fixed would be forgotten
+    || (choosingResult && (pickedWinner || "") !== (rallies[current].winner || ""));
+  window.placeNow = () => (rallies.length ? { rally: current + 1, touch: null, at: items[focus] ? items[focus].t : 0, result: choosingResult ? 1 : null } : {});
+
+  function comeBackTo(address) {
+    // Once only: a later reload goes to the first rally left, as ever.
+    const at = Number(address.get("at"));
+    const isResult = address.has("result");
+    if (items.length) {
+      focusOn(items.reduce((best, item, index) => (Math.abs(item.t - at) < Math.abs(items[best].t - at) ? index : best), 0));
+      if (isResult) chooseResult();
+    }
+    for (const name of ["rally", "at", "result"]) address.delete(name);
+    history.replaceState(null, "", `${window.location.pathname}?${address}`);
   }
 
   // ---- A problem opened from Final check: said to be fixed as soon as a save has fixed it.
@@ -1378,5 +1397,6 @@
   load();
 </script>
 <script src="/guide.js"></script>
+<script src="/newer_version.js"></script>
 </body>
 </html>

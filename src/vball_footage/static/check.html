@@ -118,6 +118,11 @@
     return true;
   }
 
+  // For newer_version.js, which opens this page again after an update.
+  window.playsByItself = true;
+  window.hasWorkInHand = () => isSaving;
+  window.placeNow = () => ({ doubt: doubts[current] ? doubts[current].key : null });
+
   function nextOpen(from) {
     const later = doubts.findIndex((doubt, index) => index >= from && !doubt.is_right);
     return later >= 0 ? later : doubts.findIndex((doubt) => !doubt.is_right);
@@ -339,9 +344,22 @@
 
   // The Back button can show the page as it was left, before what other pages have saved since.
 
-  load().then((loaded) => { if (loaded) show(nextOpen(0)); });
+  function placeComeBackTo() {
+    const address = new URL(window.location.href);
+    const key = address.searchParams.get("doubt");
+    address.searchParams.delete("doubt");
+    history.replaceState(null, "", address);
+    return doubts.findIndex((doubt) => doubt.key === key);
+  }
+
+  load().then((loaded) => {
+    if (!loaded) return;
+    const place = placeComeBackTo();
+    show(place >= 0 ? place : nextOpen(0));
+  });
   drawRing();
 </script>
 <script src="/guide.js"></script>
+<script src="/newer_version.js"></script>
 </body>
 </html>

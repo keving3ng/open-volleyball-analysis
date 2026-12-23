@@ -1163,7 +1163,7 @@
     return response;
   }
 
-  window.savesUnderWay = () => Promise.allSettled([courtSaving, clipsSaving, latestSave]);
+  window.savesUnderWay = () => Promise.allSettled([courtSaving, clipsSaving, cutQueue, latestSave]);
   let namesLeft = 0;  // saves of the names not answered yet: leaving now would lose them
   let namesUnsaved = false;  // the last save of the names failed: they are only on this page
   window.addEventListener("beforeunload", (event) => { if (namesLeft > 0 || namesUnsaved) event.preventDefault(); });
@@ -1205,12 +1205,19 @@
   let clipsSaving = Promise.resolve();  // saves go one after another, so an older one can never land last
 
   let clipsProblem = "";  // why the last save failed, if it did
+  let clipsUnsaved = false;  // the last save of the clips failed
 
   async function sendClips(body) {
     const response = await putSaved("/api/spans", body);
     clipsProblem = response?.status === CHANGED_ELSEWHERE ? changedElsewhereNote("clips were") : "Save failed. Your change is not saved.";
-    return Boolean(response?.ok);
+    clipsUnsaved = !response?.ok;
+    return !clipsUnsaved;
   }
+
+  // For newer_version.js, which opens this page again after an update. The address already says where it is.
+  window.hasWorkInHand = () => clipsUnsaved || courtProblem !== "" || adjusting || drawing !== null || pendingDrawn !== null
+    || document.querySelector("#reviewTiles :is(.notThem, .other, .opponent, .bad)") !== null
+    || !document.getElementById("reviewZoom").hidden || choosingPhotoFor.size > 0 || fixingPicturesOf.size > 0;
 
   function dropClipsOutsideTrim() {
     // Clips wholly outside the trim go to "not a clip"; ones crossing its ends are cut at them.
@@ -4821,5 +4828,6 @@
 <div id="snackbar" popover="manual"></div>
 <div id="namesUnsaved" popover="manual" role="alert"><span></span><button type="button"></button></div>
 <script src="/guide.js"></script>
+<script src="/newer_version.js"></script>
 </body>
 </html>

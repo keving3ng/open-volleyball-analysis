@@ -233,7 +233,7 @@ def test_a_failed_fill_keeps_the_cards_and_what_was_typed(page: Page, match: Mat
     page.route("**/api/people", lambda route: route.fulfill(status=500))
     page.get_by_placeholder("Name").fill("Sam")
     page.get_by_role("button", name="Fill in the rest").click()
-    page.get_by_text("Try that card again").wait_for()
+    page.get_by_text("Not saved:").wait_for()
     assert page.get_by_placeholder("Name").input_value() == "Sam"
 
 

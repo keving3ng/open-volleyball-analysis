@@ -93,6 +93,13 @@ class Suggester:
                 self._owner[track_id] = owner
             if owner is not None and is_verified(track_id, roster):
                 self._gallery[track_id] = owner
+        self._times_named = Counter(self._owner.values())
+        self._named_ids = np.array(list(self._owner), dtype=int)
+        self._named_starts = np.array([self._spans[track_id].start for track_id in self._owner])
+        self._named_ends = np.array([self._spans[track_id].end for track_id in self._owner])
+        # Kept once worked out: the guesses for a whole video ask for each stretch's several times.
+        self._busy_players: dict[int, set[str]] = {}
+        self._scores: dict[int, dict[str, float]] = {}
         self._names = {player.id: player.name for player in roster.players}
         # Left unnamed on purpose, following several people, nobody at all, not playing, or the other team: never guessed.
         self._skipped = {*roster.skipped, *roster.mixed, *roster.not_person, *roster.not_player,
@@ -117,13 +124,15 @@ class Suggester:
         if projection is not None:
             self._vectors = {track_id: project(vector, projection) for track_id, vector in self._vectors.items()}
 
-
     def _busy(self, span: TrackSpan) -> set[str]:
         """Players named on another stretch seen at the same moments as this one, so not this person."""
-        apart = self._apart.get(span.track_id, set())
-        return {owner for track_id, owner in self._owner.items()
-                if track_id != span.track_id and track_id not in apart and overlaps(self._spans[track_id], span)
-                and self._mostly_together(track_id, span.track_id)}
+        if span.track_id not in self._busy_players:
+            not_counted = self._apart.get(span.track_id, set()) | {span.track_id}
+            overlapping = self._named_ids[(self._named_starts <= span.end) & (span.start <= self._named_ends)].tolist()
+            self._busy_players[span.track_id] = {
+                self._owner[track_id] for track_id in overlapping
+                if track_id not in not_counted and self._mostly_together(track_id, span.track_id)}
+        return self._busy_players[span.track_id]
 
     def _mostly_together(self, first: int, second: int) -> bool:
         # Two stretches of one person can share a few moments where the tracker briefly followed them twice, or
@@ -134,6 +143,11 @@ class Suggester:
     def scores(self, track_id: int) -> dict[str, float]:
         """Every free player's similarity to this track (best match, or to their average look until the learned
         view is on); empty without a vector for it."""
+        if track_id not in self._scores:
+            self._scores[track_id] = self._compare(track_id)
+        return self._scores[track_id]
+
+    def _compare(self, track_id: int) -> dict[str, float]:
         vector = self._vectors.get(track_id)
         if vector is None:
             return {}
@@ -160,10 +174,9 @@ class Suggester:
         ranked = self.ranked(track_id)[:MAX_CHOICES]
         offered = {choice.player_id for choice in ranked}
         busy = self._busy(self._spans[track_id]) if track_id in self._spans else set()
-        seen = Counter(self._owner.values())
         ruled_out = self._ruled_out.get(track_id, set())
         others = sorted((owner for owner in self._names if owner not in offered),
-                        key=lambda owner: (owner in ruled_out, owner in busy, -seen[owner]))
+                        key=lambda owner: (owner in ruled_out, owner in busy, -self._times_named[owner]))
         return ranked + [Choice(owner, self._names[owner], None) for owner in others[:MAX_CHOICES - len(ranked)]]
 
     def unnamed_between(self, start: float, end: float) -> list[int]:

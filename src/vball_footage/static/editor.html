@@ -2907,8 +2907,11 @@
   const SUGGESTIONS_RETRY_MS = 2000;
   let prefilledGuess = "";  // what selectTrack put in the name box, to tell it from typing
 
+  let suggestionsNames = null;  // the names the guesses for the clip on screen were asked for with
+
   async function loadSuggestions() {
     const span = currentRally();
+    suggestionsNames = savedRoster;
     suggestionsSpan = span;
     if (!span) { suggestions = { ready: false, choices: {}, assign: {} }; drawPlayers(); return; }
     let response = null;
@@ -3060,15 +3063,29 @@
     document.getElementById("reviewTitle").textContent = "Loading the guesses for the whole video…";
     document.getElementById("reviewTiles").replaceChildren();
     if (!dialog.open) { if (onGuessPage()) dialog.show(); else dialog.showModal(); }
-    const response = await fetch(`/api/suggestions?start=0&end=${video.duration || Number.MAX_SAFE_INTEGER}`).catch(() => null);
-    if (!response || !response.ok) {
+    const choices = await wholeVideoGuesses();
+    if (!choices) {
       if (onGuessPage()) document.getElementById("reviewTitle").textContent = "Guesses not loaded: reload the page to try again.";
       else dialog.close();
       showSnackbar("Guesses not loaded: try again in a moment");
       return;
     }
-    const choices = (await response.json()).choices;
     showReviewPlayer(reviewCandidates(choices), preferredPlayerId);
+    if (onGuessPage() && suggestionsNames !== savedRoster) loadSuggestions();
+  }
+
+  let guessesFrom = null;  // the names the guesses below were worked out from
+  let guessesKept = null;
+
+  async function wholeVideoGuesses() {
+    // Going on to another player changes no name, so the guesses already here still hold. null when not loaded.
+    const names = namesLeft === 0 ? savedRoster : null;
+    if (names !== null && names === guessesFrom) return guessesKept;
+    const response = await fetch(`/api/suggestions?start=0&end=${video.duration || Number.MAX_SAFE_INTEGER}`).catch(() => null);
+    if (!response || !response.ok) return null;
+    guessesKept = (await response.json()).choices;
+    guessesFrom = names;
+    return guessesKept;
   }
 
   function likeliestGuess(trackId, choices) {
@@ -3431,7 +3448,8 @@
       .then(() => putSaved("/api/roster", current))
       .then((response) => {
         namesLeft -= 1;
-        if (response?.ok) loadSuggestions(); else showSnackbar(whyNamesNotSaved(response));
+        if (!response?.ok) showSnackbar(whyNamesNotSaved(response));
+        else if (!onGuessPage()) loadSuggestions();  // there, the next player's guesses come first
       });
     return latestSave;
   }

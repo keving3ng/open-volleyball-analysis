@@ -3,9 +3,16 @@ from pathlib import Path
 import pytest
 
 from vball_footage import editor
-from vball_footage.card_answers import CardAnswer, apply_answer, undo_fill
+from vball_footage.card_answers import CardAnswer, apply_answer, fill_in, undo_fill
 from vball_footage.editor import EditorFiles
-from vball_footage.roster import ROSTER_FILE_NAME, NotThem, Player, Roster, write_roster
+from vball_footage.roster import (
+    ROSTER_FILE_NAME,
+    NotThem,
+    Player,
+    Roster,
+    player_for,
+    write_roster,
+)
 
 
 def test_filling_in_tells_of_every_clip_it_named(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -31,3 +38,17 @@ def test_a_new_player_never_gets_the_id_of_one_joined_away() -> None:
     roster = Roster([Player("p1", "Sam", tracks=[1])], [], not_them=[NotThem(5, "p2")])
     named = apply_answer(roster, CardAnswer([2], [2], "Alex", None), frozenset({"p3"}))
     assert named.players[-1].id == "p4"
+
+
+def test_undoing_a_fill_takes_the_names_off_someone_joined_into_another_player() -> None:
+    joined = Roster([Player("p1", "Sam", tracks=[1, 5, 6])], [], accepted=[5])  # 5 and 6 were p2's; 6 is confirmed since
+    assert undo_fill(joined, {"p2": [5, 6]}).players[0].tracks == [1, 6]
+
+
+def test_undoing_a_fill_does_not_give_a_clip_its_groups_name() -> None:
+    # Bug: a clip taken out of a named group, filled in as someone else and then undone, got the group's name.
+    roster = Roster([Player("p1", "Sam", groups=[4]), Player("p2", "Alex", tracks=[2])], [], not_named=[3])
+    filled = fill_in(roster, {3: "Alex"})
+    clip = {"id": 3, "group": 4, "samples": []}
+    assert player_for(clip, filled) == "p2"
+    assert player_for(clip, undo_fill(filled, {"p2": [3]})) is None

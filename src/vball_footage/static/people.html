@@ -110,12 +110,12 @@
   }
 
   async function fillIn() {
-    const button = document.getElementById("fill");
-    button.disabled = true;
+    const button = document.getElementById("fill"), undo = document.getElementById("undoFill");
+    button.disabled = undo.disabled = true;  // an undo meanwhile would miss what this names
     button.textContent = "Filling in…";
     await typedNameSaving;  // pressing this left the name being typed: it is one to fill in from
     const result = await putPeople("/api/people/fill", {});
-    button.disabled = false;
+    button.disabled = undo.disabled = false;
     button.textContent = "Fill in the rest";
     if (!result) { document.getElementById("progress").textContent = "Not filled in: the editor server didn't answer. Try again."; return; }
     const count = keepFilled(result.filled);
@@ -127,12 +127,16 @@
   }
 
   async function undoFill() {
-    if (!await putPeople("/api/people/fill/undo", { filled })) {
+    const button = document.getElementById("undoFill"), fill = document.getElementById("fill");
+    button.disabled = fill.disabled = true;
+    const isUndone = await putPeople("/api/people/fill/undo", { filled });
+    button.disabled = fill.disabled = false;
+    if (!isUndone) {
       document.getElementById("progress").textContent = "Not undone: the editor server didn't answer. Try again.";
       return;
     }
     for (const player of Object.keys(filled)) delete filled[player];
-    document.getElementById("undoFill").hidden = true;
+    button.hidden = true;
     await load();
     window.refreshGuide();
   }

@@ -64,8 +64,8 @@ def fill_in(roster: Roster, names: dict[int, str]) -> Roster:
     given = {track: name for track, name in names.items() if (track, ids[name]) not in ruled_out}
     players = [replace(player, tracks=[*player.tracks, *(track for track, name in given.items() if name == player.name)])
                for player in roster.players]
-    return replace(roster, players=players, accepted=[*roster.accepted, *given],
-                   not_named=[track for track in roster.not_named if track not in given])
+    # not_named stays: it only says not to take the name of the clip's group, and must still say so after an undo.
+    return replace(roster, players=players, accepted=[*roster.accepted, *given])
 
 
 def filled_from(payload: object) -> dict[str, list[int]] | None:
@@ -79,7 +79,11 @@ def filled_from(payload: object) -> dict[str, list[int]] | None:
 def undo_fill(roster: Roster, filled: dict[str, list[int]]) -> Roster:
     """The roster without the names a fill gave, less those a person has since confirmed or changed."""
     guessed = set(roster.accepted)
-    taken_off = {player.id: guessed & set(player.tracks) & set(filled.get(player.id, [])) for player in roster.players}
+    still_here = {player.id for player in roster.players}
+    # Of someone joined into another player since, the clips are the other's now.
+    moved = {track for player, tracks in filled.items() if player not in still_here for track in tracks}
+    taken_off = {player.id: guessed & set(player.tracks) & (moved | set(filled.get(player.id, [])))
+                 for player in roster.players}
     every = set().union(*taken_off.values())
     players = [replace(player, tracks=[track for track in player.tracks if track not in taken_off[player.id]])
                for player in roster.players]

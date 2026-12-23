@@ -8,6 +8,7 @@ files can't show (nothing to trim, no guesses left to check) is kept in guide.js
 import json
 import zipfile
 from dataclasses import asdict, dataclass
+from functools import lru_cache
 from pathlib import Path
 
 from vball_footage.ball import fast_ball_seconds, read_ball_track
@@ -104,7 +105,22 @@ def _is_trimmed(trim_json: Path) -> bool:
     return saved["trim_start"] >= TRIMMED_SECONDS or saved["duration"] - saved["trim_end"] >= TRIMMED_SECONDS
 
 
+def _version_of(file: Path) -> tuple[str, int, int] | None:
+    try:
+        told = file.stat()
+    except FileNotFoundError:  # a half-written copy that has just taken the real file's place
+        return None
+    return file.name, told.st_mtime_ns, told.st_size
+
+
 def read_progress(review: Path, ball_track: Path | None) -> Progress:
+    """Worked out again only when a file beside the video changes: the home page asks for every video at once."""
+    files = [*review.glob("*"), *([ball_track] if ball_track is not None else [])]
+    return _progress_as_of(review, ball_track, frozenset(_version_of(file) for file in files))
+
+
+@lru_cache(maxsize=128)
+def _progress_as_of(review: Path, ball_track: Path | None, changed: frozenset[tuple[str, int, int] | None]) -> Progress:  # noqa: ARG001 - only tells versions apart
     spans_json, tracks_json = review / "spans.json", review / TRACKS_FILE_NAME
     saved = json.loads(spans_json.read_text()) if spans_json.exists() else {}
     spans = saved.get("spans", [])

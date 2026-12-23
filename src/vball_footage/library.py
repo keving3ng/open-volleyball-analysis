@@ -4,6 +4,7 @@ import json
 import subprocess
 import uuid
 from dataclasses import asdict, dataclass
+from functools import lru_cache
 from pathlib import Path
 
 from vball_footage.add_video import ProcessingJob, folder_name_for, unused_folder
@@ -76,6 +77,11 @@ def _title_for(review_dir: Path, root: Path) -> str:
 
 def container_seconds(video: Path) -> float:
     """Length from the file's container. More reliable than OpenCV's frame count for stream-copied cuts."""
+    return _container_seconds_as_of(video, video.stat().st_mtime_ns)
+
+
+@lru_cache(maxsize=128)
+def _container_seconds_as_of(video: Path, changed: int) -> float:  # noqa: ARG001 - only tells versions apart
     result = subprocess.run(
         ["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(video)],
         check=True, capture_output=True, text=True,

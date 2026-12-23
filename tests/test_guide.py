@@ -76,3 +76,13 @@ def test_a_rally_counts_once_it_has_both_its_touches_and_a_winner(tmp_path: Path
     (tmp_path / "rally_outcomes.json").write_text(json.dumps({"rallies": won}))
     (tmp_path / "touches.json").write_text(json.dumps({"touches": [], "checked": spans[1:]}))
     assert read_progress(tmp_path, None).rallies == 1
+
+
+def test_progress_is_read_again_once_a_file_changes(tmp_path: Path) -> None:
+    def save(count: int) -> None:
+        (tmp_path / "spans.json").write_text(json.dumps({"spans": [{"start": 10.0 * n, "end": 10.0 * n + 5} for n in range(count)]}))
+
+    save(1)
+    assert read_progress(tmp_path, None).clips == 1
+    save(2)
+    assert read_progress(tmp_path, None).clips == 2

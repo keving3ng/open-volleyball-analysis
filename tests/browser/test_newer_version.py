@@ -139,7 +139,8 @@ def test_a_name_being_typed_is_kept(page: Page, match: Match, monkeypatch: pytes
 
 @pytest.mark.parametrize("path", ["/", "/players", "/collections", "/stats?step=stats", "/check?step=check"])
 def test_every_page_opens_again(page: Page, match: Match, monkeypatch: pytest.MonkeyPatch, path: str) -> None:
-    page.goto(match.rallies_page)  # opens the video
+    with urlopen(f"{match.address}/edit?video={VIDEO_ID}") as response:
+        response.read()
     _open(page, match.address + path, "document.readyState === 'complete'")
     _update(monkeypatch)
     page.clock.fast_forward(UNUSED)

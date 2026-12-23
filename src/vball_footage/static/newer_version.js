@@ -30,7 +30,8 @@
   note.style.cssText = "position: fixed; right: 12px; bottom: 12px; z-index: 50; padding: 6px 8px 6px 12px; border-radius: 6px;"
     + " background: #2a2f38; border: 1px solid #5a5f67; color: #e8e8e8; font: 13px system-ui, sans-serif;";
   const reload = Object.assign(document.createElement("button"), { textContent: "Reload" });
-  reload.style.marginLeft = "10px";
+  reload.style.cssText = "margin-left: 10px; padding: 4px 10px; border-radius: 6px; border: 1px solid #5a5f67; background: #1e222a;"
+    + " color: #e8e8e8; font: inherit; cursor: pointer;";
   reload.addEventListener("click", async () => { await savesAnswered(); openAgain(); });
   note.append("The app was updated.", reload);
 
@@ -51,7 +52,7 @@
     const unusedFor = Date.now() - lastUsed;
     return unusedFor < (document.hidden ? UNUSED_HIDDEN_MS : UNUSED_MS)
       || (typedIn !== null && typedIn === document.activeElement)
-      || document.querySelector("dialog:modal, :popover-open") !== null
+      || document.querySelector("dialog:modal, :popover-open:not(#snackbar)") !== null
       || isWatching()
       || Boolean(window.hasWorkInHand && window.hasWorkInHand())
       || wouldAskBeforeLeaving();

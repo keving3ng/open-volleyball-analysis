@@ -4692,6 +4692,7 @@
   // Every view that matters belongs in the address: add a parameter here rather than keeping it only in memory.
   const ADDRESS_WRITE_SECONDS = 1;
   const ADDRESS_SETTLE_MS = 250;
+  const ADDRESS_ROUNDING = 0.01;
   const VIEW_SAME_SECONDS = 0.5;
   // Dialogs and sheets the address can reopen, by the name it uses for them.
   const DIALOGS = { export: "exportDialog", guesses: "guessDialog", keys: "keysOverlay", unknown: "unknownDialog" };
@@ -4776,7 +4777,8 @@
       const panel = params.get("panel");
       if (step === "trim") { showPanel(true); setActive(panel === "trim-end" ? "end" : "start"); }
       if (Number.isFinite(time) && time > 0) {
-        const index = autoSpans.findIndex((span) => span.start <= time && time <= span.end);
+        // The address has the time to a hundredth, which can fall just before the clip it was at the start of.
+        const index = autoSpans.findIndex((span) => span.start <= time + ADDRESS_ROUNDING && time <= span.end);
         if (index >= 0) selectClip(index, false);
         await seekAndWait(time);
       } else if (step === "clips" && autoSpans.some(needsCheck)) {

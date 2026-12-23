@@ -146,6 +146,32 @@ def test_a_name_typed_without_enter_is_saved_on_leaving_it(page: Page, match: Ma
     assert [answer["name"] for answer in saved] == ["Sam"]
 
 
+def test_the_next_name_can_be_typed_while_the_last_is_saved(page: Page, match: Match) -> None:
+    # Bug: until the save was back, what was typed next was added to the name before.
+    match.forget("guide.json", "roster.json")
+    two = _one_unnamed_card()
+    two["cards"].append({"shirt": None, "name": None, "pictures": [{**two["cards"][0]["pictures"][0], "track": 2, "clips": [2]}]})
+    saved = []
+
+    def answer(route: Route) -> None:
+        if route.request.method == "GET":
+            route.fulfill(json=two)
+            return
+        saved.append(route.request.post_data_json["name"])
+        page.wait_for_timeout(500)
+        route.fulfill(json={"saved": True})
+
+    page.route("**/api/people", answer)
+    page.goto(match.rallies_page)
+    page.wait_for_function("window.nobodyLeftToName && cards.length === 2")
+    page.keyboard.type("Ann")
+    page.keyboard.press("Enter")
+    page.keyboard.type("Bea")
+    page.keyboard.press("Enter")
+    expect(page.locator(".card.done")).to_have_count(2)
+    assert saved == ["Ann", "Bea"]
+
+
 def _one_unnamed_card() -> dict:
     picture = {"track": 1, "t": 6.0, "box": [500, 500, 620, 900], "clips": [1], "seconds": 57}
     return {"ready": True, "named": 0, "names": [], "cards": [{"shirt": None, "name": None, "pictures": [picture]}]}

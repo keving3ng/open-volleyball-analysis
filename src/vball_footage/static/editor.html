@@ -1564,10 +1564,13 @@
     video.play();
   }
 
+  let adjustedToCheck = false;  // whether the clip being adjusted was one to check
+
   function openAdjust() {
     if (selected < 0) return;
     const span = autoSpans[selected];
     adjustBackup = { ...span };
+    adjustedToCheck = needsCheck(span);
     adjusting = true;
     playRange = span;
     const pad = Math.min(ADJUST_MAX_PAD, Math.max(ADJUST_MIN_PAD, span.end - span.start));
@@ -1601,7 +1604,7 @@
     showUsualView();
     if (save) {
       saveAll(`Clip ${selected + 1} adjusted. Saved.`);
-      goToNextCheck();
+      if (adjustedToCheck) goToNextCheck();
     } else showSnackbar("Changes cancelled.");
   }
 

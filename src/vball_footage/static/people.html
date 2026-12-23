@@ -86,7 +86,8 @@
   }
 
   async function putPeople(path, body) {
-    const response = await fetch(path, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })
+    const response = await fetch(path, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+      keepalive: true })  // goes through even when the page is left at once
       .catch(() => null);
     return response && response.ok ? response.json() : null;
   }
@@ -97,6 +98,7 @@
     const button = document.getElementById("fill");
     button.disabled = true;
     button.textContent = "Filling in…";
+    await typedNameSaving;  // pressing this left the name being typed: it is one to fill in from
     const result = await putPeople("/api/people/fill", {});
     button.disabled = false;
     button.textContent = "Fill in the rest";
@@ -148,17 +150,22 @@
 
   async function nameCard(card, name) {
     if (!name) { focusNext(card); return; }
-    if (await saveAnswer(card, { name })) focusNext(card);
+    card.entered = name;
+    focusNext(card);  // at once: the next name can be typed while this one is saved
+    await saveAnswer(card, { name });
+    card.entered = null;
     if (![...document.getElementById("names").options].some((option) => option.value === name)) {
       document.getElementById("names").append(new Option(name));
     }
   }
 
+  let typedNameSaving = Promise.resolve();
+
   function saveTypedName(card, input, goingTo) {
     // Leaving the card with a new name typed saves it, as Enter does. Its own buttons say something else instead.
     const name = input.value.trim();
-    if (!name || name === (card.answer?.name ?? card.name) || card.element.contains(goingTo) || !document.hasFocus()) return;
-    saveAnswer(card, { name });
+    if (!name || name === (card.entered ?? card.answer?.name ?? card.name) || card.element.contains(goingTo) || !document.hasFocus()) return;
+    typedNameSaving = saveAnswer(card, { name });
   }
 
   async function setAside(card, aside) {

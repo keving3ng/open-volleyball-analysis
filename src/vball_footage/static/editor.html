@@ -1161,6 +1161,8 @@
     return response;
   }
 
+  window.savesUnderWay = () => Promise.allSettled([courtSaving, clipsSaving, latestSave]);
+
   function changedElsewhereNote(what) {
     return `Not saved: the ${what} changed in another tab. Reload this page, then make this change again.`;
   }

@@ -85,7 +85,16 @@
     return new Set(cards.filter((card) => card.answer && card.answer.name).map((card) => card.answer.name.toLowerCase())).size;
   }
 
-  async function putPeople(path, body) {
+  const underWay = new Set();
+  window.savesUnderWay = () => Promise.allSettled([...underWay]);
+
+  function putPeople(path, body) {
+    const saving = sendPeople(path, body);
+    underWay.add(saving);
+    return saving.finally(() => underWay.delete(saving));
+  }
+
+  async function sendPeople(path, body) {
     const response = await fetch(path, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
       keepalive: true })  // goes through even when the page is left at once
       .catch(() => null);

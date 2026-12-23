@@ -1,6 +1,13 @@
 import numpy as np
 
-from vball_footage.people import Card, Clip, _most_overlaps, card_json, cards_left, people_cards
+from vball_footage.people import (
+    Card,
+    Clip,
+    _most_overlaps,
+    card_json,
+    cards_left,
+    people_cards,
+)
 from vball_footage.person_change import most_overlap
 from vball_footage.tracking import APPEARANCE_BINS, Detection
 

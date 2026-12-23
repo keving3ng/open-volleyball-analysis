@@ -153,7 +153,9 @@
     return Boolean(window.isTrimUnsaved && window.isTrimUnsaved());
   }
 
-  function goTo(name) {
+  async function goTo(name) {
+    // The next page must not load before what this one is still saving has landed.
+    if (window.savesUnderWay) await window.savesUnderWay();
     window.location.href = PLACES[name](editorAddress());
   }
 

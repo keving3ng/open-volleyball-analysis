@@ -172,6 +172,28 @@ def test_the_next_name_can_be_typed_while_the_last_is_saved(page: Page, match: M
     assert saved == ["Ann", "Bea"]
 
 
+def test_the_next_step_waits_for_a_name_still_being_saved(page: Page, match: Match) -> None:
+    # Otherwise it loads the names without that one, and its first save is refused as made from older names.
+    match.forget("guide.json", "roster.json")
+    landed = []
+
+    def answer(route: Route) -> None:
+        if route.request.method == "GET":
+            route.fulfill(json=_one_unnamed_card())
+            return
+        page.wait_for_timeout(800)
+        landed.append(page.url)
+        route.fulfill(json={"saved": True})
+
+    page.route("**/api/people", answer)
+    page.goto(match.rallies_page)
+    page.wait_for_function("window.nobodyLeftToName && cards.length === 1")
+    page.get_by_placeholder("Name").press_sequentially("Sam")
+    page.get_by_role("button", name="Fit the court").click()
+    page.wait_for_url("**step=court**")
+    assert "step=names" in landed[0]
+
+
 def _one_unnamed_card() -> dict:
     picture = {"track": 1, "t": 6.0, "box": [500, 500, 620, 900], "clips": [1], "seconds": 57}
     return {"ready": True, "named": 0, "names": [], "cards": [{"shirt": None, "name": None, "pictures": [picture]}]}

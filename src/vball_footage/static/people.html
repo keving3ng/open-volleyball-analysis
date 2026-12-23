@@ -206,6 +206,7 @@
   async function setAside(card, aside) {
     // Pressing the picked one again takes it back.
     const undoing = card.answer && card.answer.aside === aside;
+    card.element.querySelector("input").value = "";  // a name typed there before is not the answer any more
     if (!await saveAnswer(card, undoing ? {} : { aside })) return;
     if (undoing) return;
     if (aside === "other_team" && card.shirt !== null) {

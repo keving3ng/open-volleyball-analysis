@@ -3,7 +3,12 @@ from pathlib import Path
 
 import pytest
 
-from vball_footage.weights import ChecksumError, download_weights
+from vball_footage.weights import (
+    POSE_MODEL_SHA256,
+    ChecksumError,
+    download_weights,
+    has_pose_model,
+)
 
 
 def _source(tmp_path: Path) -> tuple[str, str]:
@@ -27,3 +32,10 @@ def test_download_with_wrong_hash_keeps_nothing(tmp_path: Path) -> None:
         download_weights(dest, url, "0" * 64)
     assert not dest.exists()
     assert not dest.with_suffix(".pt.partial").exists()
+
+
+def test_the_pose_model_is_ready_only_with_all_its_files(tmp_path: Path) -> None:
+    for name in POSE_MODEL_SHA256:
+        assert not has_pose_model(tmp_path)
+        (tmp_path / name).write_bytes(b"")
+    assert has_pose_model(tmp_path)

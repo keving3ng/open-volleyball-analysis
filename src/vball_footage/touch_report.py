@@ -18,6 +18,7 @@ from pathlib import Path
 
 from vball_footage.ball import read_ball_track
 from vball_footage.ball_path import without_misreads
+from vball_footage.body_poses import POSES_FILE_NAME, read_body_poses
 from vball_footage.camera_file import CAMERA_FILE_NAME, read_camera
 from vball_footage.court import COURT_FILE_NAME, read_court_maps
 from vball_footage.rally_outcomes import OUTCOMES_FILE_NAME, read_outcomes
@@ -34,7 +35,7 @@ from vball_footage.turn_rules import shown_guesses
 
 HASH_LENGTH = 12
 SCORED_FILES = (TOUCHES_FILE_NAME, ROSTER_FILE_NAME, OUTCOMES_FILE_NAME, "spans.json", BALL_TRACK_FILE_NAME, TRACKS_FILE_NAME,
-                COURT_FILE_NAME, CAMERA_FILE_NAME)
+                COURT_FILE_NAME, CAMERA_FILE_NAME, POSES_FILE_NAME)
 
 
 @dataclass
@@ -132,7 +133,7 @@ def report_for(review: Path, first: int = 1, last: int | None = None) -> TouchRe
     roster = read_roster(review / ROSTER_FILE_NAME)
     ball = without_misreads(read_ball_track(review / BALL_TRACK_FILE_NAME))
     guesser = TouchGuesser(spans, ball, tracks, roster, read_court_maps(review / COURT_FILE_NAME),
-                           read_camera(review / CAMERA_FILE_NAME))
+                           read_camera(review / CAMERA_FILE_NAME), read_body_poses(review / POSES_FILE_NAME))
     state = touches_state(
         spans, guesser, roster, read_touches(review / TOUCHES_FILE_NAME), read_outcomes(review / OUTCOMES_FILE_NAME))
     return score_touches({"rallies": state["rallies"][first - 1:last]})

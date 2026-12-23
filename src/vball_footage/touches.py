@@ -42,6 +42,7 @@ AWAY_COST = 0.1  # and for each box height from where that was
 CHANCE_BY_LEAD = ((0.3, 0.58), (0.15, 0.41), (-math.inf, 0.29))
 CHANCE_BY_LEAD_WITH_DEPTH = ((1.0, 0.92), (0.6, 0.76), (0.3, 0.41), (-math.inf, 0.32))  # when ball_depth.py had its say
 CHANCE_BY_LEAD_WITH_CAMERA = ((1.0, 0.93), (0.6, 0.63), (0.3, 0.46), (-math.inf, 0.22))  # and knew the camera from the lines
+CHANCE_BY_LEAD_WITH_HANDS = ((1.5, 0.95), (1.0, 0.68), (-math.inf, 0.3))  # when body_poses.py saw their hands, on 65 of those rallies
 CHANCE_WITH_NO_FLIGHT = ((-math.inf, 0.1),)  # when it usually has, but no falling ball fits this moment: most often it was no touch
 REACH = 0.5  # box heights: a ball further than this from everyone wasn't touched
 KNEES = 0.3  # of a person's height: a ball turning lower than this hit the floor; 1 of 192 labelled touches was lower

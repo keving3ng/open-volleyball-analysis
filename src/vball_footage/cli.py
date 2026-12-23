@@ -219,6 +219,17 @@ def _embed_players(video: Path, work_dir: Path) -> None:
     print(f"appearance vectors written for {count} tracks", flush=True)
 
 
+def _find_poses(video: Path, work_dir: Path) -> None:
+    """Left out when the pose model isn't installed: guesses at who touched the ball then do without the hands."""
+    from vball_footage.find_body_poses import can_find_poses, run_find_poses
+
+    if not can_find_poses():
+        print("no body pose model, so guesses won't use hands (see the README)", flush=True)
+        return
+    count = run_find_poses(video, _review_dir(work_dir))
+    print(f"arms looked at in {count} frames around the proposed touches", flush=True)
+
+
 def _render_saved_clips(work_dir: Path) -> None:
     """Render the clip list as saved by the editor, so hand edits are kept."""
     review_dir = _review_dir(work_dir)
@@ -255,6 +266,7 @@ def main(argv: list[str] | None = None) -> int:
         video = _review_dir(args.work_dir) / PROXY_FILE_NAME
         _run_tracking(video, args.work_dir)
         _embed_players(video, args.work_dir)
+        _find_poses(video, args.work_dir)
         return 0
     if args.names_from:
         return _name_from_earlier(_review_dir(args.work_dir), _review_dir(args.names_from))

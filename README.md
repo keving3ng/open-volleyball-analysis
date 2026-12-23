@@ -50,6 +50,17 @@ uv run open-volleyball-weights
 They go in `work/models/tracknet_best.pt`; pass `--ball-weights PATH` to use another file. Weights are loaded with PyTorch's
 `weights_only` mode, so a checkpoint cannot run code. Without weights, use `--cutter motion`.
 
+### Body poses (optional)
+
+With a pose model, the guess at who touched the ball also looks at whose hand was nearest it:
+
+```bash
+uv sync --extra dev --extra tracking --extra poses
+uv run open-volleyball-weights --poses
+```
+
+Finding players then takes several minutes longer for each match. Everything works without it.
+
 ## Run
 
 ```bash

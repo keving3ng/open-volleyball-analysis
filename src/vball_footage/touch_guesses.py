@@ -1,7 +1,10 @@
 """What the Label rallies page shows: each clip's proposed and labelled touches, with likely touchers for each."""
 
+from collections.abc import Iterable
+
 from vball_footage.ball import BallSample
 from vball_footage.ball_depth import BallDepth
+from vball_footage.body_poses import BodyPoses, hand_distances
 from vball_footage.camera_file import SolvedCamera
 from vball_footage.court import CourtMap
 from vball_footage.rally_outcomes import RallyOutcome, label_for
@@ -17,9 +20,11 @@ from vball_footage.touches import (
     CHANCE_BY_LEAD,
     CHANCE_BY_LEAD_WITH_CAMERA,
     CHANCE_BY_LEAD_WITH_DEPTH,
+    CHANCE_BY_LEAD_WITH_HANDS,
     CHANCE_WITH_NO_FLIGHT,
     SAME_CLIP_SECONDS,
     TOUCHER_CHOICES,
+    Box,
     Sightings,
     Touch,
     TouchLabels,
@@ -37,6 +42,8 @@ from vball_footage.touches import (
 )
 
 DEPTH_WEIGHT = 0.4  # box heights in the picture that one metre on the floor counts for
+HAND_WEIGHT = 2.0  # box heights that one body height between hand and ball counts for
+JUMP_SECONDS = 0.3  # a jumper is placed where they stood this long before or after
 MID_RALLY_SECONDS = 1.0  # a clip starting this near the video's start may have missed the serve
 
 
@@ -69,10 +76,12 @@ class TouchGuesser:
     """Who of ours likely touched the ball at any moment of one video."""
 
     def __init__(self, spans: list[tuple[float, float]], ball: list[BallSample], tracks: list[dict], roster: Roster,
-                 maps: list[CourtMap] | None, solved: SolvedCamera | None = None) -> None:
+                 maps: list[CourtMap] | None, solved: SolvedCamera | None = None,
+                 poses: BodyPoses | None = None) -> None:
         """`ball` has had its misreads taken out."""
         everyone = boxes_by_tenth(tracks)
         self._ball = ball
+        self._poses = poses
         self.sightings = sightings_of(tracks, roster)
         self._unnamed = unnamed_boxes(tracks, roster)
         self.proposed = [beside_someone(propose_touches(ball, *span), ball, everyone) for span in spans]
@@ -93,13 +102,18 @@ class TouchGuesser:
         costs = toucher_distances(self.sightings, place, time, boxes_near(self._unnamed, time)) if place else {}
         found = {player: box_near(self.sightings[player], time) for player in costs}
         boxes = {player: None if seen is None else seen[0] for player, seen in found.items()}
-        far = self._depth.far_from(boxes, time) if self._depth is not None and costs else None
+        far = self._depth.far_from(boxes, time, self._lately(costs, time)) if self._depth is not None and costs else None
         if far is not None:
             costs = {player: cost + DEPTH_WEIGHT * far[player] for player, cost in costs.items()}
+        hands = hand_distances(self._poses, self._ball, boxes, time) if self._poses is not None else {}
+        costs = {player: cost + HAND_WEIGHT * hands.get(player, 0.0) for player, cost in costs.items()}
         ordered = sorted(costs.values())
-        chances = self._chances(time, far is not None)
+        chances = CHANCE_BY_LEAD_WITH_HANDS if hands else self._chances(time, far is not None)
         return {"choices": nearest_first(costs), "chance": chance_of_nearest(ordered, chances),
                 "chance_of_second": chance_of_nearest(ordered[1:], chances)}
+
+    def _lately(self, players: Iterable[str], time: float) -> dict[str, list[Box]]:
+        return {player: [box for at, box in self.sightings[player] if abs(at - time) <= JUMP_SECONDS] for player in players}
 
     def _chances(self, time: float, has_place: bool) -> tuple[tuple[float, float], ...]:
         """How often guesses were right when as much was known about the ball's place as at this moment."""

@@ -43,3 +43,9 @@ are Torchreid's multi-source OSNet-AIN checkpoint as converted to a plain state 
 https://huggingface.co/LibreYOLO/LibreReID-osnet (MIT). They are downloaded on first use, not shipped
 here. The upstream checkpoints were trained on research re-identification datasets (MSMT17,
 DukeMTMC-reID, CUHK03), which carry their own research-oriented terms.
+
+## ViTPose (body poses, optional)
+
+Joints are found with ViTPose, https://github.com/ViTAE-Transformer/ViTPose (Apache-2.0), run through Hugging Face
+Transformers (Apache-2.0). The weights are https://huggingface.co/usyd-community/vitpose-base-simple (Apache-2.0, per that
+page), checked by SHA-256 and downloaded only on request, not shipped here.

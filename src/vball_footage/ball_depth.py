@@ -47,6 +47,7 @@ CORRECTIONS = np.arange(0.6, 1.61, 0.02)
 FEWEST_TO_CORRECT = 20
 MOST_SPREAD = 2.0  # metres: the places can't be trusted when people at the ball are usually further off than this
 FARTHEST = 3.0  # metres: further off than this says no more
+FARTHEST_JUMP = 4.0  # metres a jump can seem to move someone
 ROUNDS = 8
 NEAREST_BALL = 2.0  # metres in front of the camera: a fitted ball nearer than this is the fit failing, not the ball
 WORST_FIT_PIXELS = 2 * BALL_PIXELS  # a falling ball fitted to a flight passes about this near its sightings, usually
@@ -194,6 +195,14 @@ def _is_falling_ball(where: np.ndarray, seen: np.ndarray, matrix: np.ndarray) ->
     return float(np.median(misses)) <= WORST_FIT_PIXELS
 
 
+def _stood_at(view: _View, box: Box, lately: list[Box]) -> Vector:
+    """Where someone stood on the floor. In a jump their feet are higher in the picture, as if they were further away, so
+    the nearest place around then is the true one, unless it is too far off to be the same person."""
+    now = view.feet(box)
+    nearest = min([now, *(view.feet(other) for other in lately)], key=lambda feet: float(feet[1]))
+    return nearest if np.linalg.norm(nearest - now) < FARTHEST_JUMP else now
+
+
 @dataclass(frozen=True)
 class _Correction:
     scale: float  # of the ball's distance from the camera
@@ -266,9 +275,11 @@ class BallDepth:
         court = map_at(self._maps, time)
         return court is not None and self._views[court].is_solved
 
-    def far_from(self, boxes: dict[str, Box | None], time: float) -> dict[str, float] | None:
+    def far_from(self, boxes: dict[str, Box | None], time: float,
+                 lately: dict[str, list[Box]] | None = None) -> dict[str, float] | None:
         """How far each person stood from under the ball: 0 right there, more the further, up to a limit, and less the
-        less this video's places can be trusted. Someone not seen counts as far. None when the ball's place can't be told."""
+        less this video's places can be trusted. Someone not seen counts as far. None when the ball's place can't be told.
+        `lately` has each person's other boxes just before and after, for where a jumper stood."""
         court = map_at(self._maps, time)
         correction = self._corrections.get(court) if court is not None else None
         if court is None or correction is None:
@@ -279,5 +290,5 @@ class BallDepth:
             return None
         centre = view.camera.centre[:2]
         under = centre + (spot - centre) * correction.scale
-        return {person: (FARTHEST if box is None else min(float(np.linalg.norm(view.feet(box) - under)), FARTHEST)) / correction.spread**2
+        return {person: (FARTHEST if box is None else min(float(np.linalg.norm(_stood_at(view, box, (lately or {}).get(person, [])) - under)), FARTHEST)) / correction.spread**2
                 for person, box in boxes.items()}

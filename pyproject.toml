@@ -15,6 +15,10 @@ tracking = [
     "torch>=2.3",
     "torchvision>=0.18",
 ]
+poses = [
+    "scipy>=1.11",
+    "transformers>=5.0",
+]
 
 [project.scripts]
 open-volleyball = "vball_footage.cli:main"

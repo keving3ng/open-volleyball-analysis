@@ -109,3 +109,13 @@ def test_a_solved_camera_is_used_instead_of_corners_nobody_could_see() -> None:
     far = BallDepth(_rally(), [guessed], HITS[:-1], everyone, solved).far_from(seen, HITS[3])
     assert far is not None
     assert far["toucher"] < 0.1 * far["two metres off"]
+
+
+def test_a_jumper_is_placed_where_they_stood() -> None:
+    # Seen in S2: blockers in the air were put over the net, since their feet were higher in the picture.
+    depth = _depth([COURT], [_person(NEAR), _person(FAR)])
+    standing = _person(NEAR)
+    in_the_air = [standing[0], standing[1] - 60, standing[2], standing[3] - 60]
+    far = depth.far_from({"alone": in_the_air, "jumper": in_the_air}, HITS[2], {"jumper": [standing]})
+    assert far is not None
+    assert far["jumper"] < 0.2 * far["alone"]

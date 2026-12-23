@@ -1,8 +1,10 @@
 """Label rallies: adding, moving, dragging and naming touches, the timeline, and what a reload keeps."""
 
+import json
+
 import pytest
-from conftest import BLOCKED, HITS, LONG, SHORT, Match
-from playwright.sync_api import Locator, Page, expect
+from conftest import BLOCKED, HITS, LONG, SHORT, Match, open_other_video
+from playwright.sync_api import Locator, Page, Route, expect
 
 NUDGE = 0.05
 FRAME = 1 / 30
@@ -49,6 +51,20 @@ def _seek(page: Page, time: float) -> None:
 def _press_and_save(page: Page, key: str) -> None:
     with page.expect_response(lambda response: response.request.method == "PUT"):
         page.keyboard.press(key)
+
+
+def _hold_first(page: Page, path: str, method: str) -> list[Route]:
+    """Keep back the first such request until the test lets it go on; later ones go straight through."""
+    held: list[Route] = []
+
+    def keep_back(route: Route) -> None:
+        if route.request.method == method and not held:
+            held.append(route)
+        else:
+            route.continue_()
+
+    page.route(path, keep_back)
+    return held
 
 
 def _markers(page: Page) -> Locator:
@@ -142,6 +158,24 @@ def test_a_dragged_touch_stays_between_its_neighbours(rally: Page) -> None:
     rally.mouse.move(x + 6 * PIXELS_PER_SECOND, y, steps=5)
     rally.mouse.up()
     assert _times(rally)[1] == pytest.approx(before[2] - NUDGE, abs=0.002)
+
+
+def test_a_touch_dragged_to_the_very_start_of_a_rally_is_kept(rally: Page) -> None:
+    # Bug: rounding put it a hair before the rally, so a reload dropped it.
+    _show(rally, 1)
+    _settle(rally)
+    box = _markers(rally).nth(0).bounding_box()
+    x, y = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
+    rally.mouse.move(x, y)
+    rally.mouse.down()
+    rally.mouse.move(x - 4 * PIXELS_PER_SECOND, y, steps=5)
+    with rally.expect_response(lambda response: response.request.method == "PUT"):
+        rally.mouse.up()
+    dragged = _times(rally)
+    assert dragged[0] == BLOCKED[0]
+    _reload(rally)
+    _show(rally, 1)
+    assert _times(rally) == dragged
 
 
 # ---- What a reload keeps
@@ -292,6 +326,30 @@ def test_enter_names_nobody_when_there_is_no_suggestion(rally: Page) -> None:
     assert not rally.evaluate("choosingResult")
 
 
+def test_holding_a_key_down_changes_one_touch(rally: Page) -> None:
+    # Bug: holding X took out touch after touch, and holding a number named them.
+    before = _times(rally)
+    for _ in range(3):
+        rally.keyboard.down("x")
+        rally.wait_for_timeout(100)
+    rally.keyboard.up("x")
+    assert _times(rally) == before[1:]
+
+
+def test_a_number_key_does_nothing_to_a_replayed_rally(rally: Page) -> None:
+    # Bug: it tried to save an ending for a point nobody won, and said the editor wasn't running.
+    rally.keyboard.press("d")
+    rally.keyboard.press("r")
+    rally.wait_for_function("current === 1 && !finishing")
+    _show(rally, 0)
+    puts = []
+    rally.on("request", lambda request: puts.append(request) if request.method == "PUT" else None)
+    rally.keyboard.press("1")
+    rally.wait_for_timeout(300)
+    assert puts == []
+    expect(rally.locator("#guessNote")).to_have_text("Enter keeps this and goes on.")
+
+
 def test_d_is_done_with_the_touches(rally: Page) -> None:
     rally.keyboard.press("d")
     assert rally.evaluate("choosingResult")
@@ -338,6 +396,135 @@ def test_a_touch_added_while_moving_to_another_rally_stays_in_its_own(rally: Pag
     _show(rally, 0)
     assert set(before) <= set(_times(rally))
     assert all(LONG[0] <= time <= LONG[1] for time in _times(rally))
+
+
+def test_picking_another_rally_while_one_is_saved_finishes_only_the_first(rally: Page, match: Match) -> None:
+    # Bug: the rally clicked meanwhile was the one marked done, and its unnamed touches were dropped.
+    held = _hold_first(rally, "**/api/outcomes", "PUT")
+    rally.keyboard.press("d")
+    rally.keyboard.press("n")
+    rally.keyboard.press("1")
+    rally.wait_for_timeout(100)
+    rally.locator("#rallyList li", has_text="Rally 3").click()
+    held[0].continue_()
+    rally.wait_for_function("!finishing")
+    assert [clip["start"] for clip in match.saved_touches()["checked"]] == [LONG[0]]
+    assert rally.evaluate("current") == 2
+    assert len(_times(rally)) == len(HITS[SHORT])
+
+
+def test_a_rally_that_could_not_be_saved_is_not_counted_as_done(rally: Page) -> None:
+    # Bug: the list went on showing it under Done.
+    rally.route("**/api/touches", lambda route: route.abort() if route.request.method == "PUT" else route.continue_())
+    rally.keyboard.press("d")
+    rally.keyboard.press("n")
+    rally.keyboard.press("1")
+    expect(rally.locator("#touchTitle")).to_contain_text("Not saved")
+    expect(rally.locator("#progress")).to_have_text("Rally 1 of 3 · 0 done")
+
+
+def test_a_slow_save_does_not_undo_a_newer_one(rally: Page, match: Match) -> None:
+    # Bug: each save holds every label, so an older one landing last took the newer labels out of the file.
+    held = _hold_first(rally, "**/api/touches", "PUT")
+    rally.keyboard.press("1")
+    rally.evaluate("focusOn(1)")
+    rally.keyboard.press("2")
+    rally.wait_for_timeout(300)
+    held[0].continue_()
+    rally.wait_for_timeout(500)
+    assert [touch["player"] for touch in match.saved_touches()["touches"]] == ["p1", "p2"]
+
+
+@pytest.mark.parametrize("key", ["1", "x"])
+def test_a_touch_that_could_not_be_saved_says_so_until_one_is(rally: Page, key: str) -> None:
+    # Bug: moving on to the next touch wrote over the message at once, so labelling went on unsaved.
+    title = rally.locator("#touchTitle")
+    rally.route("**/api/touches", lambda route: route.abort() if route.request.method == "PUT" else route.continue_())
+    rally.keyboard.press(key)
+    rally.wait_for_timeout(300)
+    expect(title).to_contain_text("Not saved")
+    rally.unroute("**/api/touches")
+    rally.keyboard.press("o")
+    expect(title).to_contain_text("who touched it?")
+
+
+def test_a_key_pressed_during_a_slow_save_names_the_next_touch(rally: Page) -> None:
+    # Bug: it renamed the touch still being saved.
+    held = _hold_first(rally, "**/api/touches", "PUT")
+    rally.keyboard.press("1")
+    rally.keyboard.press("o")
+    held[0].continue_()
+    rally.wait_for_timeout(300)
+    assert _named(rally)[:3] == ["p1", "other_team", "unnamed"]
+
+
+def test_a_slow_save_after_taking_a_touch_out_leaves_the_next_rally_alone(rally: Page) -> None:
+    # Bug: once saved, it went to the first unnamed touch of whichever rally was open by then.
+    held = _hold_first(rally, "**/api/touches", "PUT")
+    rally.keyboard.press("x")
+    _show(rally, 1)
+    rally.evaluate("focusOn(2)")
+    held[0].continue_()
+    rally.wait_for_timeout(300)
+    assert rally.evaluate("[current, focus]") == [1, 2]
+
+
+def test_a_touch_taken_out_while_the_guesses_refresh_stays_out(rally: Page) -> None:
+    # Bug: the answer, asked for before the change, put back what was left to name then.
+    held = _hold_first(rally, "**/api/touches", "GET")
+    rally.keyboard.press("d")
+    rally.keyboard.press("n")
+    rally.keyboard.press("1")
+    rally.wait_for_timeout(500)
+    asked_before = held[0].fetch()
+    rally.locator("#rallyList li", has_text="Rally 3").click()
+    with rally.expect_response(lambda response: response.request.method == "PUT"):
+        rally.evaluate("removeTouch()")
+    held[0].fulfill(response=asked_before)
+    rally.wait_for_function("!finishing")
+    _show(rally, 1)
+    _show(rally, 2)
+    assert len(_times(rally)) == len(HITS[SHORT]) - 1
+
+
+@pytest.mark.parametrize("is_slow", [True, False])
+def test_leaving_with_labels_not_saved_asks_first(rally: Page, is_slow: bool) -> None:
+    # Bug: closing or reloading while a save was waiting, or after it failed, lost the labels without a word.
+    rally.route("**/api/touches", lambda route: None if is_slow else route.abort())
+    rally.keyboard.press("1")
+    rally.wait_for_timeout(300)
+    asked = []
+    rally.on("dialog", lambda dialog: (asked.append(dialog.type), dialog.accept()))
+    rally.goto("about:blank")
+    assert asked == ["beforeunload"]
+
+
+def test_labels_are_not_saved_over_another_video_opened_since(rally: Page, match: Match) -> None:
+    # Bug: opening another video in a second tab sent this one's labels into that one's files.
+    other = open_other_video(match)
+    _press_and_save(rally, "1")
+    expect(rally.locator("#touchTitle")).to_contain_text("another video")
+    assert not (other / "touches.json").exists()
+    rally.keyboard.press("d")
+    rally.keyboard.press("n")
+    _press_and_save(rally, "1")
+    expect(rally.locator("#guessNote")).to_contain_text("another video")
+    assert not (other / "rally_outcomes.json").exists()
+    rally.request.get(match.rallies_page)  # opened again: everything named meanwhile goes in
+    _press_and_save(rally, "1")
+    rally.wait_for_function("!finishing")
+    assert [touch["player"] for touch in match.saved_touches()["touches"]] == ["p1"]
+
+
+def test_guesses_for_another_video_opened_since_are_left_alone(rally: Page, match: Match) -> None:
+    # Bug: the touches proposed for the other video replaced this one's.
+    other = open_other_video(match)
+    (other / "spans.json").write_text(json.dumps({"spans": [{"start": SHORT[0], "end": SHORT[1]}]}))
+    _show(rally, 0)
+    before = _times(rally)
+    rally.evaluate("Promise.all([refreshGuesses(), refreshTouchers()])")
+    _show(rally, 0)
+    assert _times(rally) == before
 
 
 # ---- The timeline

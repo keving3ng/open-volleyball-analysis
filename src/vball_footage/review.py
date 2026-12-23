@@ -5,6 +5,7 @@ import subprocess
 from pathlib import Path
 
 from vball_footage.dead_time import Span
+from vball_footage.whole_file import write_whole
 
 REVIEW_WIDTH = 1920
 VIDEO_CRF = "30"
@@ -15,7 +16,7 @@ def write_spans_csv(spans: list[Span], out_path: Path) -> None:
     for number, span in enumerate(spans, start=1):
         duration = span.end - span.start
         lines.append(f"{number},{span.start:.1f},{span.end:.1f},{duration:.1f}")
-    out_path.write_text("\n".join(lines) + "\n")
+    write_whole(out_path, "\n".join(lines) + "\n")
 
 
 def render_kept_video(video: Path, spans: list[Span], out_path: Path) -> None:
@@ -46,7 +47,7 @@ def write_spans_json(spans: list[Span], total_seconds: float, out_path: Path,
         "rejected": [{"start": span.start, "end": span.end} for span in rejected or []],
         "reviewed": [{"start": span.start, "end": span.end} for span in reviewed or []],
     }
-    out_path.write_text(json.dumps(payload, indent=2) + "\n")
+    write_whole(out_path, json.dumps(payload, indent=2) + "\n")
 
 
 SCRUB_WIDTH = 1920
@@ -71,7 +72,7 @@ SOURCE_FILE_NAME = "source.txt"
 
 def write_trim_json(duration: float, trim_start: float, trim_end: float, out_path: Path) -> None:
     payload = {"duration": duration, "trim_start": trim_start, "trim_end": trim_end}
-    out_path.write_text(json.dumps(payload, indent=2) + "\n")
+    write_whole(out_path, json.dumps(payload, indent=2) + "\n")
 
 
 def read_trim(path: Path) -> tuple[float, float] | None:

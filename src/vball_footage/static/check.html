@@ -96,6 +96,7 @@
   let rallies = [];
   let names = {};
   let endingNames = {};
+  const VIDEO_CHANGED = 409;  // another tab has opened another video since (see guide.js)
   let current = 0;
   let clipIndex = 0;
   let ballPath = [];
@@ -263,7 +264,9 @@
     try {
       const response = await fetch("/api/doubts", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).catch(() => null);
       const saved = Boolean(response && response.ok);
-      document.getElementById("problem").textContent = saved ? "" : "Not saved: is the editor still running?";
+      document.getElementById("problem").textContent = saved ? "" : response && response.status === VIDEO_CHANGED
+        ? "Not saved: another video was opened since. Press Come back to this video, then go on."
+        : "Not saved: is the editor still running?";
       if (!saved) return;
       const from = undo ? current : 0;
       const wasUndone = lastAnswer;
@@ -333,6 +336,9 @@
   });
   video.addEventListener("play", () => { document.getElementById("play").firstChild.textContent = "Pause "; });
   video.addEventListener("pause", () => { document.getElementById("play").firstChild.textContent = "Play "; });
+
+  // The Back button can show the page as it was left, before what other pages have saved since.
+  window.addEventListener("pageshow", (event) => { if (event.persisted) window.location.reload(); });
 
   load().then((loaded) => { if (loaded) show(nextOpen(0)); });
   drawRing();

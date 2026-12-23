@@ -38,6 +38,8 @@ from collections import Counter
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
+from vball_footage.whole_file import write_whole
+
 ROSTER_FILE_NAME = "roster.json"
 TRACKS_FILE_NAME = "tracks.json"
 BOXES_FILE_NAME = "player_boxes.json"
@@ -301,7 +303,7 @@ def read_roster(path: Path) -> Roster:
 
 
 def write_roster(roster: Roster, out_path: Path) -> None:
-    out_path.write_text(json.dumps(asdict(roster), indent=2) + "\n")
+    write_whole(out_path, json.dumps(asdict(roster), indent=2) + "\n")
 
 
 def apply_splits(tracks: list[dict], splits: list[Split]) -> list[dict]:
@@ -373,7 +375,7 @@ def named_boxes(tracks: list[dict], roster: Roster) -> list[dict]:
 
 def write_named_boxes(tracks_path: Path, roster: Roster, out_path: Path) -> None:
     tracks = json.loads(tracks_path.read_text())["tracks"] if tracks_path.exists() else []
-    out_path.write_text(json.dumps({"boxes": named_boxes(tracks, roster)}) + "\n")
+    write_whole(out_path, json.dumps({"boxes": named_boxes(tracks, roster)}) + "\n")
 
 
 def known_names(roster_paths: list[Path]) -> list[str]:

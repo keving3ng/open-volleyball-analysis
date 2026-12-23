@@ -188,13 +188,19 @@
     fitPage();
   }
 
+  async function comeBack() {
+    // Without leaving the page: it may hold changes that are not saved yet.
+    await sendRequest(`/edit?video=${encodeURIComponent(pageVideo)}`).catch(() => null);
+    await refresh();
+  }
+
   function showOtherVideoIsOpen() {
     state = null;  // so everything is drawn again once this video is back
     const now = document.createElement("div");
     now.className = "now";
     now.append(Object.assign(document.createElement("span"), { className: "left",
       textContent: "Another video was opened in another tab. Nothing you change here is saved until you come back to this one." }),
-    button("Come back to this video", () => { window.location.href = `/edit?video=${encodeURIComponent(pageVideo)}`; }, "main"));
+    button("Come back to this video", comeBack, "main"));
     bar.replaceChildren(now);
     fitPage();
   }

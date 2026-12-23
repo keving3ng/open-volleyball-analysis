@@ -55,6 +55,12 @@ def test_a_court_is_never_saved_into_a_video_opened_in_another_tab(page: Page, m
         _drag_first_corner(page)
     expect(page.locator("#courtNote")).to_contain_text("Not saved")
     assert (other / "court.json").read_text() == before
+    page.evaluate("window.refreshGuide()")
+    page.get_by_role("button", name="Come back to this video").click()
+    expect(page.get_by_role("button", name="Next: Trim start and end")).to_be_visible()
+    page.click("#courtSave")
+    expect(page.locator("#courtNote")).to_contain_text("Court saved")
+    assert (match.review / "court.json").read_text() != before
 
 
 def test_a_court_that_could_not_be_saved_keeps_saying_so(page: Page, match: Match) -> None:

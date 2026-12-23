@@ -1,16 +1,21 @@
 """Final check: odd rallies are described and shown, and fixed, called right or opened from there."""
 
 import json
+from collections.abc import Iterator
 
 import pytest
-from conftest import BLOCKED, HITS, LONG, SHORT, VIDEO_ID, Match
-from playwright.sync_api import Page, expect
+from conftest import BLOCKED, HITS, LONG, SHORT, VIDEO_ID, Match, open_other_video
+from playwright.sync_api import Browser, Page, expect
 
 SPANS = [{"start": start, "end": end} for start, end in (LONG, BLOCKED, SHORT)]
 
 
 @pytest.fixture
 def check(page: Page, match: Match) -> Page:
+    return _open_check(page, match)
+
+
+def _open_check(page: Page, match: Match) -> Page:
     """Two endings that do not fit: a kill on a serve the receiver never controlled, and an ace the server lost."""
     players = ["p1", "other_team", "p2", "other_team", "other_team", "p3"]  # we attack last and win
     touches = [{"t": time, "player": player} for time, player in zip(HITS[LONG], players, strict=True)]
@@ -22,6 +27,14 @@ def check(page: Page, match: Match) -> Page:
     page.goto(f"{match.address}/edit?video={VIDEO_ID}")
     page.wait_for_url("**/check?step=check")  # the first step left to do
     return page
+
+
+@pytest.fixture
+def going_back(browser: Browser) -> Iterator[Page]:
+    """A tab whose Back button shows a page as it was left, as Chrome does unless Playwright turns that off."""
+    chrome = browser.browser_type.launch(channel="chrome", ignore_default_args=["--disable-back-forward-cache"])
+    yield chrome.new_page()
+    chrome.close()
 
 
 def _answer(page: Page, key: str) -> None:
@@ -76,3 +89,56 @@ def test_a_rally_opens_at_the_doubtful_touch_and_comes_back(check: Page) -> None
     check.keyboard.press("n")
     check.keyboard.press("1")  # the same ending again: back without going on to another rally
     check.wait_for_url("**/check?step=check")
+
+
+def test_the_doubtful_touch_is_opened_when_another_is_still_unnamed(check: Page, match: Match) -> None:
+    # Bug: Final check counts only named touches, so an unnamed one before it opened the wrong touch.
+    labels = match.saved_touches() | {"unfinished": [{**SPANS[1], "left": [50.0]}]}
+    (match.review / "touches.json").write_text(json.dumps(labels))
+    _open(check, "“Kill” doesn’t fit")
+    check.keyboard.press("f")
+    check.wait_for_url("**/rallies?*from=check*")
+    check.wait_for_function("items.length === 3")
+    assert check.evaluate("items[focus].t") == 51.0
+
+
+def test_the_back_button_does_not_bring_back_labels_changed_since(going_back: Page, match: Match) -> None:
+    # Bug: Label rallies came back as it was left, and its next save undid the ending fixed on Final check.
+    page = _open_check(going_back, match)
+    _open(page, "“Kill” doesn’t fit")
+    page.keyboard.press("f")
+    page.wait_for_url("**/rallies?*from=check*")
+    page.wait_for_function("rallies.length === 3 && rallies[1].how === 'kill'")
+    page.click("#backToCheck")
+    page.wait_for_url("**/check?step=check")
+    _open(page, "“Kill” doesn’t fit")
+    _answer(page, "1")
+    page.evaluate("history.back()")
+    page.wait_for_url("**/rallies?*from=check*", wait_until="commit")
+    page.wait_for_function("rallies.length === 3 && rallies[1].how === 'ace'")
+
+
+def test_the_back_button_does_not_bring_back_a_doubt_already_fixed(going_back: Page, match: Match) -> None:
+    # Bug: Final check came back as it was left, still listing what had just been fixed.
+    page = _open_check(going_back, match)
+    _open(page, "“Kill” doesn’t fit")
+    page.keyboard.press("f")
+    page.wait_for_url("**/rallies?*from=check*")
+    page.wait_for_function("rallies.length === 3")
+    page.keyboard.press("d")
+    with page.expect_response(lambda response: response.request.method == "PUT"):
+        page.evaluate("Object.assign(rallies[1], { how: 'ace' }); saveResults()")
+    page.evaluate("history.back()")
+    page.wait_for_url("**/check?step=check", wait_until="commit")
+    expect(page.locator("#list button").first).to_be_visible()
+    expect(page.locator("#list button", has_text="“Kill” doesn’t fit")).to_have_count(0)
+
+
+def test_an_ending_is_not_changed_in_another_video_opened_since(check: Page, match: Match) -> None:
+    # Bug: opening another video in a second tab made this page change that one's rally.
+    _open(check, "“Kill” doesn’t fit")
+    other = open_other_video(match)
+    before = (other / "rally_outcomes.json").read_text()
+    _answer(check, "1")
+    expect(check.locator("#problem")).to_contain_text("another video")
+    assert (other / "rally_outcomes.json").read_text() == before

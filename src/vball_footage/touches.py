@@ -22,6 +22,7 @@ from pathlib import Path
 from vball_footage.ball import BallSample
 from vball_footage.ball_path import bend_times, gentle_bends, serve_time
 from vball_footage.roster import Roster, player_for, stretches_of
+from vball_footage.whole_file import write_whole
 
 TOUCHES_FILE_NAME = "touches.json"
 # Untuned first values, chosen so the home gym gets about one proposal every two seconds of clip (live play has
@@ -133,7 +134,7 @@ def write_touches(labels: TouchLabels, path: Path) -> None:
     payload = {"touches": [asdict(touch) for touch in labels.touches],
                "checked": [{"start": start, "end": end} for start, end in labels.checked],
                "unfinished": [asdict(clip) for clip in labels.unfinished]}
-    path.write_text(json.dumps(payload, indent=2) + "\n")
+    write_whole(path, json.dumps(payload, indent=2) + "\n")
 
 
 def propose_touches(ball: list[BallSample], start: float, end: float) -> list[float]:

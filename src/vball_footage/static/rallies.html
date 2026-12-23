@@ -230,8 +230,8 @@
     const address = new URLSearchParams(window.location.search);
     const asked = Number(address.get("rally"));  // from the stats page or Final check, counted from 1
     showRally(asked >= 1 ? asked - 1 : Math.max(firstOpen, 0));
-    const touch = Number(address.get("touch"));  // the one in doubt, also from 1
-    if (touch >= 1) focusOn(touch - 1);
+    const touch = Number(address.get("touch"));  // the one in doubt, also from 1, among the named ones
+    if (touch >= 1) focusOn(items.indexOf(items.filter((item) => item.player !== undefined)[touch - 1]));
     document.getElementById("backToCheck").hidden = !cameFromCheck();
   }
 
@@ -252,6 +252,8 @@
       return button;
     }));
   }
+
+  let resultProblem = "";  // why this rally's result was not saved, until it is tried again
 
   function drawResult() {
     const rally = rallies[current];
@@ -274,7 +276,7 @@
     if (choosingResult && isSettled()) note = "Enter keeps this and goes on.";
     else if (guessedHow()) note = `Our guess: ${HOW_LABELS[guessedHow()].toLowerCase()}, from the touches. Enter takes it.`;
     else if (!pickedWinner && rally.guess) note = `Our guess: ${rally.guess} side, from who serves next. Enter takes it.`;
-    document.getElementById("guessNote").textContent = leftOut + note;
+    document.getElementById("guessNote").textContent = resultProblem || leftOut + note;
     if (!choosingResult) slideTo("touchStep");
   }
 
@@ -296,11 +298,12 @@
     const item = items[focus];
     const unnamed = items.filter((each) => each.player === undefined).length;
     choosingResult = true;
+    resultProblem = "";
     rally.howGuess = null;  // made before the last touches were named
     showBallMark(false);
-    document.getElementById("touchTitle").textContent = unnamed
+    showTitle(unnamed
       ? `${unnamed} unnamed ${unnamed === 1 ? "touch" : "touches"} will be left out. Click one on the timeline to name it.`
-      : "Touches named. Press T at any that was missed.";
+      : "Touches named. Press T at any that was missed.");
     drawResult();
     slideTo("resultStep");
     touchAt = null;
@@ -315,6 +318,7 @@
   function pickWinner(side) {
     if (!choosingResult) return;
     pickedWinner = side;
+    resultProblem = "";
     drawResult();
     slideTo("howStep");
   }
@@ -334,8 +338,7 @@
 
   const FADE_MS = 180;  // as the CSS: the panel never changes before it has faded back
 
-  async function moveOnToNextRally() {
-    const from = current;
+  async function moveOnToNextRally(from) {
     const main = document.querySelector("main");
     const side = document.querySelector(".side");
     main.style.setProperty("--sideLeft", `${side.offsetLeft}px`);
@@ -343,7 +346,7 @@
     main.classList.add("movingOn");
     try {
       await Promise.all([refreshGuesses(), refreshTouchers(), new Promise((resolve) => setTimeout(resolve, FADE_MS))]);
-      if (current === from) {  // unless the person has picked another rally meanwhile
+      if (rallies[current] === from) {  // unless the person has picked another rally meanwhile
         await jumpToTouches();
         const next = rallies.findIndex((other, index) => index > current && !isDone(other));
         const earlier = rallies.findIndex((other) => !isDone(other));
@@ -370,18 +373,21 @@
 
   async function pickHow(how) {
     if (!choosingResult || !pickedWinner || finishing) return;
+    if ((pickedWinner === noPoint) !== (how === replayed)) return;  // nobody won a replayed point, so there is no how
     finishing = true;
     const rally = rallies[current];
     const before = { winner: rally.winner, how: rally.how, checked: rally.checked, left: rally.left };
     Object.assign(rally, { winner: pickedWinner, how });
-    // Anything still unnamed was not a touch: only the named ones are kept.
+    // Anything still unnamed was not a touch: only the named ones are kept. Set before saving, as another rally can be picked meanwhile.
+    keepItems(true);
     markHow(how);  // at once, before it's saved
     try {
-      const saved = await saveResults() && await save(true);
+      const saved = await saveResults() && await saveTouches();
       if (saved && cameFromCheck()) { window.location.href = document.getElementById("backToCheck").href; return; }
-      if (saved) { await moveOnToNextRally(); return; }
+      if (saved) { await moveOnToNextRally(rally); return; }
       Object.assign(rally, before);
       markHow(null);
+      drawStrip();
     } finally {
       finishing = false;
     }
@@ -391,29 +397,54 @@
     for (const button of document.querySelectorAll("#howChoices button")) button.classList.toggle("picked", button.dataset.how === how);
   }
 
+  let lastSave = Promise.resolve();
+  let savesLeft = 0;
+
+  function put(path, labels) {
+    // One save at a time: each holds every rally, so one landing late would undo a newer one. Resolves to whether it was saved.
+    const body = JSON.stringify(labels);
+    savesLeft += 1;
+    lastSave = lastSave.then(async () => {
+      const response = await fetch(path, { method: "PUT", headers: { "Content-Type": "application/json" }, body }).catch(() => null);
+      savesLeft -= 1;
+      notSaved = response && response.status === VIDEO_CHANGED ? OTHER_VIDEO_OPEN : EDITOR_GONE;
+      return Boolean(response && response.ok);
+    });
+    return lastSave;
+  }
+
   async function saveResults() {
     const labelled = rallies.filter((rally) => rally.winner && rally.how)
       .map(({ start, end, winner, how }) => ({ start, end, winner, how }));
-    const response = await fetch("/api/outcomes", { method: "PUT", headers: { "Content-Type": "application/json" },
-                                                     body: JSON.stringify({ rallies: labelled }) }).catch(() => null);
-    if (response && response.ok) return true;
-    document.getElementById("guessNote").textContent = "Not saved: is the editor still running?";
+    if (await put("/api/outcomes", { rallies: labelled })) return true;
+    resultProblem = notSaved;
+    drawResult();
     slideTo("resultStep");
     return false;
   }
 
+  function rallyAt(fresh) {
+    // By its clip, not its place in the list: another tab may have changed the clips, or opened another video.
+    return rallies.find((rally) => rally.start === fresh.start && rally.end === fresh.end);
+  }
+
   async function refreshGuesses() {
     // Each result tells which end of the court means which side, so the guesses improve as you go.
+    await lastSave;  // they are made from what is saved
     const response = await fetch("/api/outcomes").catch(() => null);
     if (!response || !response.ok) return;
-    (await response.json()).rallies.forEach((fresh, index) => Object.assign(rallies[index], { guess: fresh.guess, howGuess: fresh.how_guess }));
+    for (const fresh of (await response.json()).rallies) Object.assign(rallyAt(fresh) || {}, { guess: fresh.guess, howGuess: fresh.how_guess });
   }
 
   async function refreshTouchers() {
-    // Who served and who won this rally say who likely serves the next ones.
+    // Who served and who won this rally say who likely serves the next ones. A rally changed meanwhile keeps its own touches.
+    const leftBefore = new Map(rallies.map((rally) => [rally, rally.left]));
     const response = await fetch("/api/touches").catch(() => null);
     if (!response || !response.ok) return;
-    (await response.json()).rallies.forEach((fresh, index) => { if (!rallies[index].checked) Object.assign(rallies[index], { proposed: fresh.proposed, left: fresh.left }); });
+    for (const fresh of (await response.json()).rallies) {
+      const rally = rallyAt(fresh);
+      if (rally && !rally.checked && rally.left === leftBefore.get(rally)) Object.assign(rally, { proposed: fresh.proposed, left: fresh.left });
+    }
   }
 
   function enter() {
@@ -426,16 +457,17 @@
 
   function takeSuggestedToucher() {
     const item = items[focus];
-    if (!item) return;
+    if (!item || savesLeft > 0) return;  // a quick second Enter must not take a suggestion nobody has seen yet
     if (item.player !== undefined) { moveOn(); return; }  // it has a name already: keep that and go on
     const suggested = guessesFor(item)[0];
     if (suggested) name(suggested);
-    else document.getElementById("touchTitle").textContent = `No suggestion for touch ${focus + 1}: pick who touched it.`;
+    else showTitle(`No suggestion for touch ${focus + 1}: pick who touched it.`);
   }
 
   function markReplayed() {
     if (!choosingResult) return;
     pickedWinner = noPoint;
+    resultProblem = "";
     drawResult();
     pickHow(replayed);
   }
@@ -468,17 +500,29 @@
     playTouch();
   }
 
+  const EDITOR_GONE = "Not saved: is the editor still running?";
+  const OTHER_VIDEO_OPEN = "Not saved: another video was opened since. Press Come back to this video, then go on.";
+  const VIDEO_CHANGED = 409;  // see guide.js
+  let notSaved = EDITOR_GONE;  // why the last save failed, if it did
+  let isUnsaved = false;  // the last save of the touches failed; the next one holds them all again
+  let wantedTitle = "";
+
+  function showTitle(title) {
+    // Labelling can go on after a failed save, so that stays shown until one gets through.
+    wantedTitle = title;
+    document.getElementById("touchTitle").textContent = isUnsaved ? notSaved : title;
+  }
+
   function drawTouch() {
     const item = items[focus];
-    const title = document.getElementById("touchTitle");
     if (!item) {
-      title.textContent = "No touches found in this rally: add any with T, then press D";
+      showTitle("No touches found in this rally: add any with T, then press D");
       drawTouchers({ choices: [] });
       return;
     }
-    title.textContent = focus === 0
+    showTitle(focus === 0
       ? `Touch 1 of ${items.length}, the serve: who served?`
-      : `Touch ${focus + 1} of ${items.length}: who touched it?`;
+      : `Touch ${focus + 1} of ${items.length}: who touched it?`);
     drawTouchers(item);
   }
 
@@ -896,7 +940,8 @@
       const moved = move.clientX - barLeft() - grabbedAt;  // along the bar, which can scroll meanwhile
       if (!dragging && Math.abs(moved) < DRAG_PX) return;
       if (!dragging) startDrag(marker, index);
-      item.t = Math.round(Math.min(latest, Math.max(earliest, from + moved * secondsPerPixel)) * 1000) / 1000;
+      const wanted = Math.round((from + moved * secondsPerPixel) * 1000) / 1000;
+      item.t = Math.min(latest, Math.max(earliest, wanted));  // rounding must not put it outside the rally
       marker.style.left = `${((item.t - rally.start) / (rally.end - rally.start)) * 100}%`;
       stackMarkers();
       showMoment(item.t);
@@ -926,7 +971,7 @@
 
   async function putDown(item, index) {
     focusOn(index);
-    await save(false);
+    await save();
     if (index > 0) await guessToucher(item);  // who serves is guessed from who is missing, not from the exact moment
   }
 
@@ -963,19 +1008,18 @@
     chooseResult();
   }
 
-  async function name(playerId) {
+  function name(playerId) {
     const item = items[focus];
     if (!item) return;
     item.player = playerId;
-    await save(false);
-    if (items[focus] === item) moveOn();  // a second key while it saved may have gone on already
+    save();
+    moveOn();  // without waiting for the save: the next key is for the next touch
   }
 
-  async function removeTouch() {
+  function removeTouch() {
     if (!items[focus]) return;
     items.splice(focus, 1);
-    await save(false);
-    focus = Math.min(focus, items.length - 1);
+    save();
     const next = items.findIndex((item) => item.player === undefined);
     focusOn(next >= 0 ? next : focus);
   }
@@ -1114,28 +1158,34 @@
     drawResult();
     drawTouch();
     drawBar();
-    await save(false);
+    await save();
     await guessToucher(added);
   }
 
-  async function save(rallyFinished) {
+  async function save() {
+    keepItems(false);
+    return saveTouches();
+  }
+
+  function keepItems(rallyFinished) {
+    // Puts what shows now into this rally's labels.
     const rally = rallies[current];
     rally.touches = items.filter((item) => item.player !== undefined)
       .map((item) => ({ t: item.t, player: item.player, choices: item.choices, chance: item.chance, chance_of_second: item.chance_of_second }));
     // Once anything here has changed, what is left to name is what shows now, not what was first proposed.
     rally.left = rallyFinished ? null : items.filter((item) => item.player === undefined).map(({ t, choices, chance, chance_of_second }) => ({ t, choices, chance, chance_of_second }));
     if (rallyFinished) rally.checked = true;
+  }
+
+  async function saveTouches() {
     const touches = rallies.flatMap((each) => each.touches.map(({ t, player }) => ({ t, player })));
     const checked = rallies.filter((each) => each.checked).map(({ start, end }) => ({ start, end }));
     const unfinished = rallies.filter((each) => each.left)
       .map(({ start, end, left }) => ({ start, end, left: left.map(({ t }) => t) }));
-    const response = await fetch("/api/touches", { method: "PUT", headers: { "Content-Type": "application/json" },
-                                                    body: JSON.stringify({ touches, checked, unfinished }) }).catch(() => null);
-    const saved = Boolean(response && response.ok);
-    if (!saved) {
-      document.getElementById("touchTitle").textContent = "Not saved: is the editor still running?";
-      slideTo("touchStep");
-    }
+    const saved = await put("/api/touches", { touches, checked, unfinished });
+    isUnsaved = !saved;
+    showTitle(wantedTitle);
+    if (!saved) slideTo("touchStep");
     drawStrip();
     return saved;
   }
@@ -1153,11 +1203,13 @@
   document.getElementById("replayed").addEventListener("click", markReplayed);
   document.getElementById("otherTeam").addEventListener("click", () => name(OTHER_TEAM));
 
+  const CHANGING_KEYS = /^([0-9oxtmdnfr]|enter|backspace|delete)$/;  // held down, these must not go on to change the next touch
+
   document.addEventListener("keydown", (event) => {
     if (event.metaKey || event.ctrlKey || event.altKey || dragging || finishing) return;
     const key = event.key.toLowerCase();
     const item = items[focus];
-    if (!rallies.length) return;
+    if (!rallies.length || (event.repeat && CHANGING_KEYS.test(key))) return;
     if (event.target.closest("button, summary") && [" ", "enter"].includes(key)) event.target.blur();
     if (choosingResult && /^[1-9]$/.test(key)) { if (howList[Number(key) - 1]) pickHow(howList[Number(key) - 1]); }
     else if (choosingResult && ["o", "0", "x", "backspace", "delete"].includes(key)) return;  // these change a touch: pick one first
@@ -1173,7 +1225,7 @@
     else if (key === "t") addTouch();
     else if (key === "m") moveTouch();
     else if (key === "d") { if (!choosingResult) chooseResult(); }
-    else if (key === "enter") { if (!event.repeat) enter(); }
+    else if (key === "enter") enter();
     else if (key === " ") playOrPause();
     else if (key === "w") playWhole();
     else if (key === "b") toggleTail();
@@ -1186,6 +1238,11 @@
     else return;
     event.preventDefault();
   });
+
+  window.addEventListener("beforeunload", (event) => { if (savesLeft > 0 || isUnsaved) event.preventDefault(); });
+
+  // The Back button can show the page as it was left, before what other pages have saved since.
+  window.addEventListener("pageshow", (event) => { if (event.persisted) window.location.reload(); });
 
   load();
 </script>

@@ -24,6 +24,7 @@ import numpy as np
 
 from vball_footage.ball import BallSample, read_ball_track
 from vball_footage.court import CourtMap, read_court_maps
+from vball_footage.whole_file import write_whole
 
 OUTCOMES_FILE_NAME = "rally_outcomes.json"
 SIDES = ("near", "far")
@@ -81,7 +82,7 @@ def read_outcomes(path: Path) -> list[RallyOutcome]:
 
 
 def write_outcomes(outcomes: list[RallyOutcome], path: Path) -> None:
-    path.write_text(json.dumps({"rallies": [asdict(outcome) for outcome in outcomes]}, indent=2) + "\n")
+    write_whole(path, json.dumps({"rallies": [asdict(outcome) for outcome in outcomes]}, indent=2) + "\n")
 
 
 def set_ending(path: Path, start: float, how: object) -> bool:

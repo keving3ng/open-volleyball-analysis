@@ -22,6 +22,8 @@ from pathlib import Path
 import cv2
 import numpy as np
 
+from vball_footage.whole_file import write_whole
+
 COURT_FILE_NAME = "court.json"
 GUESS_FILE_NAME = "court_guess.json"
 FRAME_WIDTH = 1920
@@ -164,7 +166,7 @@ def court_maps_from(payload: object) -> list[CourtMap] | None:
 
 def write_court_maps(maps: list[CourtMap], out_path: Path) -> None:
     payload = court_payload(maps, saved=True)
-    out_path.write_text(json.dumps({"maps": payload["maps"]}, indent=2) + "\n")
+    write_whole(out_path, json.dumps({"maps": payload["maps"]}, indent=2) + "\n")
 
 
 def read_court_maps(path: Path) -> list[CourtMap] | None:

@@ -52,9 +52,12 @@
   }
 
   function splitCard(card, marked) {
+    if (card.answer || card.entered) return;  // named meanwhile: its pictures stay together
+    const typed = card.element.querySelector("input").value;
     // The marked pictures, with the clips most like each, become a card of their own right after this one.
     const parts = [card.pictures.filter((picture) => !marked.has(picture)), card.pictures.filter((picture) => marked.has(picture))]
       .map((pictures, index) => makeCard({ pictures, shirt: card.shirt, name: index === 0 ? card.name : null }));
+    parts[0].element.querySelector("input").value = typed;
     cards.splice(cards.indexOf(card), 1, ...parts);
     card.element.replaceWith(...parts.map((part) => part.element));
     showProgress();
@@ -103,7 +106,7 @@
     const response = await fetch(path, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
       keepalive: true })  // goes through even when the page is left at once
       .catch(() => null);
-    return response && response.ok ? response.json() : null;
+    return response && response.ok ? response.json().catch(() => null) : null;  // null too when the answer was cut off
   }
 
   function setBusy(isBusy) {
@@ -159,6 +162,7 @@
   function drawAnswer(card) {
     const aside = card.answer ? card.answer.aside : null;
     card.element.classList.toggle("done", Boolean(card.answer));
+    card.showSplit();
     card.element.classList.toggle("aside", Boolean(aside));
     for (const button of card.element.querySelectorAll("button[data-aside]")) button.classList.toggle("picked", button.dataset.aside === aside);
     if (aside) card.element.querySelector("input").value = "";
@@ -211,9 +215,14 @@
     if (undoing) return;
     if (aside === "other_team" && card.shirt !== null) {
       // A team in one bright colour: the other cards in it are the same team.
-      for (const other of cards.filter((item) => !item.answer && item.shirt === card.shirt)) await saveAnswer(other, { aside });
+      for (const other of cards.filter((item) => !item.answer && item.shirt === card.shirt)) {
+        const isAnsweredMeanwhile = other.answer || other.unsaved || isNameUnsaved(other);
+        if (!isAnsweredMeanwhile) await saveAnswer(other, { aside });
+      }
     }
-    focusNext(card);
+    // Not when they went on to another card meanwhile: leaving it would save a half-typed name.
+    const active = document.activeElement;
+    if (active === document.body || card.element.contains(active)) focusNext(card);
   }
 
   function cardElement(card) {
@@ -222,6 +231,7 @@
     const marked = new Set();
     const split = Object.assign(document.createElement("button"), { textContent: "Split", hidden: true });
     split.addEventListener("click", () => splitCard(card, marked));
+    card.showSplit = () => { split.hidden = Boolean(card.answer) || marked.size === 0 || marked.size === card.pictures.length; };
     pictures.append(...card.pictures.map((picture) => {
       const image = Object.assign(document.createElement("img"),
         { src: `/api/person_picture?t=${picture.t}&box=${picture.box.join(",")}`, alt: "", loading: "lazy", title: "Click if this is someone else" });
@@ -229,7 +239,7 @@
         if (card.answer) return;  // named already: its pictures stay together
         if (marked.has(picture)) marked.delete(picture); else marked.add(picture);
         image.classList.toggle("someoneElse", marked.has(picture));
-        split.hidden = marked.size === 0 || marked.size === card.pictures.length;
+        card.showSplit();
       });
       return image;
     }));
@@ -259,7 +269,7 @@
   async function readPeople() {
     // Null too when another video is open by now: its clips on these cards would name people in the wrong video.
     const response = await fetch("/api/people").catch(() => null);
-    const state = response && response.ok ? await response.json() : null;
+    const state = response && response.ok ? await response.json().catch(() => null) : null;
     const pageVideo = document.documentElement.dataset.video;
     return state && (!pageVideo || state.video === pageVideo) ? state : null;
   }

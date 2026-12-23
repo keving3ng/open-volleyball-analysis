@@ -289,6 +289,57 @@ def test_a_name_entered_just_before_a_fill_is_saved_again_when_its_save_fails(pa
     assert [(kind, body.get("name")) for kind, body in sent] == [("answer", "Newbie"), ("answer", "Newbie"), ("fill", None)]
 
 
+def _two_cards(page: Page, match: Match, shirt: str | None = None) -> tuple[list[dict], list[Route]]:
+    """Open Name everyone with two cards. Answers are listed; those that set someone aside wait in the second list."""
+    sent: list[dict] = []
+    held: list[Route] = []
+    card = _one_unnamed_card()["cards"][0] | {"shirt": shirt}
+    pictures = [{**card["pictures"][0], "track": track, "clips": [track]} for track in (1, 2, 3)]
+    cards = [card | {"pictures": pictures[:2]}, card | {"pictures": pictures[2:]}]
+
+    def answer(route: Route) -> None:
+        if route.request.method == "GET":
+            route.fulfill(json=_one_unnamed_card() | {"cards": cards})
+            return
+        sent.append(route.request.post_data_json)
+        if "aside" in sent[-1]:
+            held.append(route)
+        else:
+            route.fulfill(json={"saved": True})
+
+    match.forget("guide.json", "roster.json")
+    page.route("**/api/people", answer)
+    page.goto(match.rallies_page)
+    page.wait_for_function("window.nobodyLeftToName && cards.length === 2")
+    return sent, held
+
+
+@pytest.mark.parametrize("shirt", [None, "blue"])
+def test_setting_a_card_aside_leaves_what_is_typed_on_the_next_one(page: Page, match: Match, shirt: str | None) -> None:
+    # Bug: the cursor moved on when the save came back, so half a name was saved; or Other team took the card too.
+    sent, held = _two_cards(page, match, shirt)
+    with page.expect_request("**/api/people"):
+        page.get_by_role("button", name="Other team").first.click()
+    box = page.get_by_placeholder("Name").nth(1)
+    box.click()
+    box.press_sequentially("Rob")
+    held.pop().fulfill(json={"saved": True})
+    page.wait_for_function("cards[0].answer !== null")
+    box.press_sequentially("erto")
+    box.press("Enter")
+    page.wait_for_function("cards[1].answer !== null")
+    assert [body.get("name") for body in sent] == [None, "Roberto"]
+
+
+def test_splitting_a_card_keeps_the_name_typed_on_it(page: Page, match: Match) -> None:
+    # Bug: the name was gone, unsaved.
+    _two_cards(page, match)
+    page.locator(".pictures img").nth(1).click()
+    page.get_by_placeholder("Name").first.fill("Una")
+    page.get_by_role("button", name="Split").first.click()
+    assert [page.get_by_placeholder("Name").nth(index).input_value() for index in range(3)] == ["Una", "", ""]
+
+
 def _one_unnamed_card() -> dict:
     picture = {"track": 1, "t": 6.0, "box": [500, 500, 620, 900], "clips": [1], "seconds": 57}
     return {"ready": True, "named": 0, "filled": 0, "names": [], "video": VIDEO_ID, "cards": [{"shirt": None, "name": None, "pictures": [picture]}]}

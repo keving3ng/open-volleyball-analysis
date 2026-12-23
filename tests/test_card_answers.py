@@ -18,6 +18,15 @@ def test_changing_an_answer_moves_the_clips() -> None:
     assert aside.accepted == aside.batch_checked == []
 
 
+def test_a_corrected_name_does_not_leave_the_first_one_behind() -> None:
+    # Bug: a typo fixed on its card stayed in the players to pick from, with nobody under it.
+    typo = apply_answer(Roster([Player("p1", "Not here")], []), CardAnswer([2], [2], "Smam", None))
+    fixed = apply_answer(typo, CardAnswer([2], [2], "Sam", None))
+    assert [player.name for player in fixed.players] == ["Not here", "Sam"]
+    kept = apply_answer(typo, CardAnswer([2], [2], "Sam", None), frozenset({typo.players[1].id}))
+    assert [player.name for player in kept.players] == ["Not here", "Smam", "Sam"]
+
+
 @pytest.mark.parametrize("payload", [
     {"tracks": [], "pictured": [], "name": "Sam"},
     {"tracks": [1], "pictured": [1], "name": " "},

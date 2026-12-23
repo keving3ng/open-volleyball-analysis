@@ -132,6 +132,20 @@ def test_names_step_waits_until_people_are_named(page: Page, match: Match) -> No
     expect(page.get_by_role("button", name="Next: Check guesses")).to_be_disabled()
 
 
+def test_a_name_typed_without_enter_is_saved_on_leaving_it(page: Page, match: Match) -> None:
+    # Bug: it stayed in the box looking saved, and was gone after a reload.
+    match.forget("guide.json", "roster.json")
+    saved = []
+    page.route("**/api/people", lambda route: route.fulfill(json=_one_unnamed_card()) if route.request.method == "GET"
+               else (saved.append(route.request.post_data_json), route.fulfill(json={"saved": True})))
+    page.goto(match.rallies_page)
+    page.wait_for_function("window.nobodyLeftToName && cards.length === 1")
+    page.get_by_placeholder("Name").press_sequentially("Sam")
+    page.get_by_role("heading", name="Who's playing").click()
+    expect(page.locator(".card.done")).to_have_count(1)
+    assert [answer["name"] for answer in saved] == ["Sam"]
+
+
 def _one_unnamed_card() -> dict:
     picture = {"track": 1, "t": 6.0, "box": [500, 500, 620, 900], "clips": [1], "seconds": 57}
     return {"ready": True, "named": 0, "names": [], "cards": [{"shirt": None, "name": None, "pictures": [picture]}]}

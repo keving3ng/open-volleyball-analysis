@@ -39,6 +39,7 @@
 <div class="cards" id="cards"></div>
 <script>
   let canFill = false;  // two people named before the page opened: one isn't enough to tell people apart
+  let namedBefore = 0;  // people named before the page opened: their cards aren't shown again
   let cards = [];  // { pictures, shirt, element, answer }: a picture carries the clips it stands for
 
   function tracksOf(card) {
@@ -70,11 +71,10 @@
   }
 
   function showProgress() {
-    const answered = cards.filter((card) => card.answer).length;
-    const total = cards.reduce((sum, card) => sum + secondsOf(card), 0);
-    const done = cards.filter((card) => card.answer).reduce((sum, card) => sum + secondsOf(card), 0);
-    const share = total ? Math.round((100 * done) / total) : 0;
-    document.getElementById("progress").textContent = `${answered} of ${cards.length} people done · ${share}% of time on court`;
+    // The cards are only those still without a name: the step bar has the share of the whole video.
+    const left = cards.filter((card) => !card.answer).length;
+    const before = namedBefore ? `${namedBefore} ${namedBefore === 1 ? "person" : "people"} named already · ` : "";
+    document.getElementById("progress").textContent = `${before}${left} of these ${cards.length} cards left`;
     document.getElementById("fill").hidden = !canFill && namedPeople() < 2;
   }
 
@@ -154,6 +154,13 @@
     }
   }
 
+  function saveTypedName(card, input, goingTo) {
+    // Leaving the card with a new name typed saves it, as Enter does. Its own buttons say something else instead.
+    const name = input.value.trim();
+    if (!name || name === (card.answer?.name ?? card.name) || card.element.contains(goingTo) || !document.hasFocus()) return;
+    saveAnswer(card, { name });
+  }
+
   async function setAside(card, aside) {
     // Pressing the picked one again takes it back.
     const undoing = card.answer && card.answer.aside === aside;
@@ -191,6 +198,7 @@
       event.preventDefault();
       nameCard(card, input.value.trim());
     });
+    input.addEventListener("blur", (event) => saveTypedName(card, input, event.relatedTarget));
     const buttons = [["other_team", "Other team"], ["not_player", "Not playing"]].map(([aside, label]) => {
       const button = Object.assign(document.createElement("button"), { textContent: label });
       button.dataset.aside = aside;
@@ -214,6 +222,7 @@
       return;
     }
     canFill = state.named >= 2;
+    namedBefore = state.named;
     cards = state.cards.map(makeCard);
     document.getElementById("cards").replaceChildren(...cards.map((card) => card.element));
     loaded = true;

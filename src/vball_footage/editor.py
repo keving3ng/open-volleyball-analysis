@@ -4,9 +4,10 @@ import json
 import logging
 import re
 import threading
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass
-from functools import lru_cache
+from functools import lru_cache, partial
 from html import escape
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -114,8 +115,11 @@ from vball_footage.touches import (
     write_touches,
 )
 from vball_footage.tracking import DETECTIONS_FILE_NAME
+from vball_footage.whole_file import version_of
 
 STATIC_DIR = Path(__file__).parent / "static"
+VERSION_HEADER = "X-Version"  # which version of the labels a page changed: see version_of
+STALE = 412
 VIDEO_HEADER = "X-Video"  # the id of the video a page is saving for
 CHUNK_BYTES = 1024 * 1024
 RANGE_PATTERN = re.compile(r"bytes=(\d*)-(\d*)")
@@ -363,7 +367,7 @@ def make_handler(session: EditorSession, port: int) -> type[BaseHTTPRequestHandl
             elif self.path == "/api/doubts":
                 self._send_bytes(json.dumps(doubts_state(files.spans_json.parent, _saved_spans(files))).encode(), "application/json")
             elif self.path == "/api/touches":
-                self._send_bytes(json.dumps(_touches_page(files)).encode(), "application/json")
+                self._send_bytes(json.dumps(_touches_page(files) | {"version": version_of(files.spans_json.parent / TOUCHES_FILE_NAME)}).encode(), "application/json")
             elif self.path.startswith("/api/touches/choices"):
                 time = _float_or_none(parse_qs(urlsplit(self.path).query).get("t", [""])[0])
                 guess = _touchers_at(files, time) if time is not None else {"choices": [], "chance": None}
@@ -375,7 +379,7 @@ def make_handler(session: EditorSession, port: int) -> type[BaseHTTPRequestHandl
                 path = _ball_path(files, start, end) if start is not None and end is not None else []
                 self._send_bytes(json.dumps({"path": path}).encode(), "application/json")
             elif self.path == "/api/outcomes":
-                state = _outcomes_page(files)
+                state = _outcomes_page(files) | {"version": version_of(files.spans_json.parent / OUTCOMES_FILE_NAME)}
                 self._send_bytes(json.dumps(state).encode(), "application/json")
             elif self.path == "/api/court/frame":
                 self._send_bytes(json.dumps(_court_frame(files)).encode(), "application/json")
@@ -618,7 +622,8 @@ def make_handler(session: EditorSession, port: int) -> type[BaseHTTPRequestHandl
                 return
             review = files.spans_json.parent
             with _ROSTER_LOCK:
-                roster = apply_answer(read_roster(review / ROSTER_FILE_NAME), answer)
+                labelled = frozenset(touch.player for touch in read_touches(review / TOUCHES_FILE_NAME).touches if touch.player)
+                roster = apply_answer(read_roster(review / ROSTER_FILE_NAME), answer, labelled)
                 write_roster(roster, review / ROSTER_FILE_NAME)
                 write_named_boxes(review / TRACKS_FILE_NAME, roster, review / BOXES_FILE_NAME)
             self._send_bytes(b'{"saved": true}', "application/json")
@@ -628,8 +633,20 @@ def make_handler(session: EditorSession, port: int) -> type[BaseHTTPRequestHandl
             if touches is None:
                 self.send_error(400, "Bad touches")
                 return
-            write_touches(touches, files.spans_json.parent / TOUCHES_FILE_NAME)
-            self._send_bytes(b'{"saved": true}', "application/json")
+            self._save_labels(files.spans_json.parent / TOUCHES_FILE_NAME, partial(write_touches, touches))
+
+        def _save_labels(self, path: Path, write: Callable[[Path], None]) -> None:
+            """A page saves every rally at once, so one that read them before another tab's save would undo that save."""
+            read = self.headers.get(VERSION_HEADER)
+            with _LABELS_LOCK:
+                is_stale = read is not None and read != version_of(path)
+                if not is_stale:
+                    write(path)
+                version = version_of(path)
+            if is_stale:
+                self.send_error(STALE, "Changed in another tab")
+                return
+            self._send_bytes(json.dumps({"saved": True, "version": version}).encode(), "application/json")
 
         def _put_doubt_answer(self, files: EditorFiles) -> None:
             """{"key", "is_right"} says a doubt is right as it is, or not after all; {"start", "how"} changes how a rally ended."""
@@ -638,7 +655,7 @@ def make_handler(session: EditorSession, port: int) -> type[BaseHTTPRequestHandl
             review = files.spans_json.parent
             if isinstance(answer.get("key"), str) and isinstance(answer.get("is_right"), bool):
                 answer_doubt(review, answer["key"], answer["is_right"])
-            elif not _is_number(answer.get("start")) or not set_ending(review / OUTCOMES_FILE_NAME, float(answer["start"]), answer.get("how")):
+            elif not _is_number(answer.get("start")) or not _change_ending(review, float(answer["start"]), answer.get("how")):
                 self.send_error(400, "Bad answer")
                 return
             self._send_bytes(b'{"saved": true}', "application/json")
@@ -648,8 +665,7 @@ def make_handler(session: EditorSession, port: int) -> type[BaseHTTPRequestHandl
             if outcomes is None:
                 self.send_error(400, "Bad rally outcomes")
                 return
-            write_outcomes(outcomes, files.spans_json.parent / OUTCOMES_FILE_NAME)
-            self._send_bytes(b'{"saved": true}', "application/json")
+            self._save_labels(files.spans_json.parent / OUTCOMES_FILE_NAME, partial(write_outcomes, outcomes))
 
         def _send_file_json(self, path: Path) -> None:
             if not path.exists():
@@ -882,6 +898,7 @@ _SPLIT_VECTORS: dict[tuple[Path, str], dict[StretchKey, np.ndarray]] = {}
 _SPLIT_LOCK = threading.Lock()
 BOX_EDGES = 4
 _SHIRT_LOCK = threading.Lock()
+_LABELS_LOCK = threading.Lock()  # labels are checked for changes made elsewhere, then written
 _ROSTER_LOCK = threading.Lock()  # a card's answer reads the roster and writes it back
 _REID_MODEL: list[ReidModel] = []
 OUTLINER = Outliner()
@@ -1065,6 +1082,11 @@ def _touch_inputs(files: EditorFiles) -> tuple[list[BallSample], list[dict], Ros
 def _saved_spans(files: EditorFiles) -> list[tuple[float, float]]:
     saved = json.loads(files.spans_json.read_text()) if files.spans_json.exists() else {}
     return [(float(span["start"]), float(span["end"])) for span in saved.get("spans", [])]
+
+
+def _change_ending(review: Path, start: float, how: object) -> bool:
+    with _LABELS_LOCK:
+        return set_ending(review / OUTCOMES_FILE_NAME, start, how)
 
 
 def _stats_page(files: EditorFiles) -> dict[str, object]:

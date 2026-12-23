@@ -1235,10 +1235,14 @@
   }
 
   function confirmSelected() {
-    if (selected < 0 || selected >= autoSpans.length) return;
+    if (selected < 0 || selected >= autoSpans.length) { showSnackbar("Pick a clip first."); return; }
     reviewedKeys.add(spanKey(autoSpans[selected]));
     const number = selected + 1;
     saveAll(`Clip ${number} marked reviewed.`);
+    goToNextCheck();
+  }
+
+  function goToNextCheck() {
     if (autoSpans.some(needsCheck)) selectNextCheck();
     else render();
   }
@@ -1512,7 +1516,7 @@
 
   // "Not a clip": remove it from the cut but keep it as a labelled non-gameplay example.
   function rejectSelected() {
-    if (selected < 0) return;
+    if (selected < 0) { showSnackbar("Pick a clip first."); return; }
     if (adjusting) closeAdjustWithoutMessage();
     const number = selected + 1;
     const [span] = autoSpans.splice(selected, 1);
@@ -1521,6 +1525,10 @@
     if (selected >= 0) requestSeek(autoSpans[selected].start);
     showSelectedClip();
     saveAll(`Clip ${number} marked not a clip. Undo brings it back.`);
+    if (!autoSpans.length) return;
+    selected -= 1;  // the clip after the one taken out can itself be next to check
+    if (autoSpans.some(needsCheck)) selectNextCheck();
+    else selected += 1;
   }
 
   function undoLast() {
@@ -1534,7 +1542,8 @@
     autoSpans = previous.spans;
     rejectedSpans = previous.rejected;
     reviewedKeys = new Set(previous.reviewed);
-    selected = Math.min(previous.selected, autoSpans.length - 1);
+    const wasSelected = previous.selected >= 0 ? previous.selected : selected;  // nothing is selected as the page opens
+    selected = Math.min(wasSelected, autoSpans.length - 1);
     if (selected >= 0) requestSeek(autoSpans[selected].start);
     showSelectedClip();
     saveAll(`Undone: ${previous.label}.`, false);
@@ -1582,8 +1591,10 @@
     document.getElementById("adjustPanel").style.display = "none";
     document.getElementById("clipBar").style.display = "block";
     showUsualView();
-    if (save) saveAll(`Clip ${selected + 1} adjusted. Saved.`);
-    else showSnackbar("Changes cancelled.");
+    if (save) {
+      saveAll(`Clip ${selected + 1} adjusted. Saved.`);
+      goToNextCheck();
+    } else showSnackbar("Changes cancelled.");
   }
 
   function nudge(which, delta) {
@@ -4454,11 +4465,11 @@
     checkKeys = new Set((data.check || []).map(spanKey));
     playWindows = data.play || [];
     reviewedKeys = new Set((data.reviewed || []).map(spanKey));
-    lastSaved = snapshot("");
     trim = {
       start: typeof data.trim_start === "number" ? data.trim_start : 0,
       end: typeof data.trim_end === "number" ? data.trim_end : duration,
     };
+    lastSaved = snapshot("");  // what the first undo goes back to, so only once everything is loaded
     showPanel(false);
     const savedTime = Number(new URLSearchParams(window.location.search).get("t"));
     if (autoSpans.length && !(savedTime > 0)) selectClip(0, true);

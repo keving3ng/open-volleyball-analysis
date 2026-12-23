@@ -62,9 +62,10 @@ def fill_in(roster: Roster, names: dict[int, str]) -> Roster:
                    not_named=[track for track in roster.not_named if track not in given])
 
 
-def apply_answer(roster: Roster, answer: CardAnswer) -> Roster:
+def apply_answer(roster: Roster, answer: CardAnswer, labelled: frozenset[str] = frozenset()) -> Roster:
     """The roster with this card's clips named or set aside, whatever they were before. Clips that were pictured
-    count as checked; the rest were only grouped with them, so they count as accepted guesses."""
+    count as checked; the rest were only grouped with them, so they count as accepted guesses.
+    A name corrected to another goes away once nothing has it, unless touches are labelled with it (`labelled`)."""
     moved = set(answer.tracks)
 
     def without(tracks: list[int]) -> list[int]:
@@ -74,7 +75,9 @@ def apply_answer(roster: Roster, answer: CardAnswer) -> Roster:
     accepted, checked = without(roster.accepted), without(roster.batch_checked)
     aside = {name: without(getattr(roster, name)) for name in ASIDE_LISTS}
     if answer.name is not None:
+        had_clips = {player.id for player in roster.players if player.tracks}
         players = _named(players, answer.name, answer.tracks)
+        players = [player for player in players if player.tracks or player.id not in had_clips or player.id in labelled]
         looked_at = set(answer.pictured)
         checked += [track for track in answer.tracks if track in looked_at]
         accepted += [track for track in answer.tracks if track not in looked_at]

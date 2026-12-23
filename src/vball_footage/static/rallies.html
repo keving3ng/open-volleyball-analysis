@@ -234,6 +234,8 @@
     rallies = state.rallies.map((rally, index) => ({ ...rally, winner: results.rallies[index].winner,
                                                      how: results.rallies[index].how, guess: results.rallies[index].guess,
                                                      howGuess: results.rallies[index].how_guess }));
+    versions["/api/touches"] = state.version;
+    versions["/api/outcomes"] = results.version;
     howList = results.how;
     noPoint = results.no_point;
     replayed = results.replayed;
@@ -259,6 +261,7 @@
 
   // ---- A problem opened from Final check: said to be fixed as soon as a save has fixed it.
   let doubtOpened = null;  // as it was when this page opened
+  let keysOpened = new Set();  // everything odd anywhere then
   let titlesOpened = [];  // everything odd about that rally then
   let fixLooks = 0;
 
@@ -272,6 +275,7 @@
     if (!doubtOpened) {
       const key = new URLSearchParams(window.location.search).get("doubt");
       doubtOpened = open.find((doubt) => doubt.key === key) || null;
+      keysOpened = new Set(open.map((doubt) => doubt.key));
       titlesOpened = open.filter((doubt) => doubtOpened && doubt.rally === doubtOpened.rally).map((doubt) => doubt.title);
     }
     if (doubtOpened) showFix(open);
@@ -281,12 +285,14 @@
     const name = `Rally ${doubtOpened.rally + 1}: ${doubtOpened.title}`;
     const inRally = open.filter((doubt) => doubt.rally === doubtOpened.rally);
     const isFixed = !inRally.some((doubt) => doubt.title === doubtOpened.title);
-    const added = isFixed ? inRally.find((doubt) => !titlesOpened.includes(doubt.title)) : null;
+    // Who served here can also make the rally before or after look odd.
+    const added = isFixed ? inRally.find((doubt) => !titlesOpened.includes(doubt.title))
+      || open.find((doubt) => doubt.rally !== doubtOpened.rally && !keysOpened.has(doubt.key)) : null;
     document.getElementById("fixNote").classList.toggle("fixed", isFixed && !added);
     const left = open.length ? `${open.length} left to look at.` : "Nothing else left to look at.";
     let text = `To fix. ${name}`;
     if (isFixed) text = `✓ Fixed. ${name}. ${left}`;
-    if (added) text = `That changed it, but now this looks odd: ${added.title}`;
+    if (added) text = `That changed it, but now this looks odd: ${added.rally === doubtOpened.rally ? "" : `Rally ${added.rally + 1}, `}${added.title}`;
     document.getElementById("fixText").textContent = text;
   }
 
@@ -325,13 +331,12 @@
       button.classList.toggle("picked", pickedWinner === rally.winner && button.dataset.how === rally.how);
       button.classList.toggle("guess", !isSettled() && button.dataset.how === guessedHow());
     }
-    const unnamed = items.filter((item) => item.player === undefined).length;
-    const leftOut = choosingResult && unnamed ? `${unnamed} unnamed ${unnamed === 1 ? "touch" : "touches"} will be left out. ` : "";
     let note = "";
     if (choosingResult && isSettled()) note = "Enter keeps this and goes on.";
     else if (guessedHow()) note = `Our guess: ${HOW_LABELS[guessedHow()].toLowerCase()}, from the touches. Enter takes it.`;
     else if (!pickedWinner && rally.guess) note = `Our guess: ${rally.guess} side, from who serves next. Enter takes it.`;
-    document.getElementById("guessNote").textContent = resultProblem || leftOut + note;
+    else if (!pickedWinner && choosingResult) note = "Who won? N for the near side, F for the far side.";
+    document.getElementById("guessNote").textContent = resultProblem || note;
     if (!choosingResult) slideTo("touchStep");
   }
 
@@ -421,6 +426,8 @@
     setTimeout(() => side.classList.remove("sliding"), SLIDE_MS);
   }
 
+  const SLOW_SAVE_MS = 600;
+
   async function pickHow(how) {
     if (!choosingResult || !pickedWinner || finishing) return;
     if ((pickedWinner === noPoint) !== (how === replayed)) return;  // nobody won a replayed point, so there is no how
@@ -431,6 +438,7 @@
     // Anything still unnamed was not a touch: only the named ones are kept. Set before saving, as another rally can be picked meanwhile.
     keepItems(true);
     markHow(how);  // at once, before it's saved
+    const slowly = setTimeout(() => { document.getElementById("guessNote").textContent = "Saving…"; }, SLOW_SAVE_MS);
     try {
       const saved = await saveResults() && await saveTouches();
       if (saved && cameFromCheck()) { drawStrip(); return; }  // stays, to say whether that fixed it
@@ -439,6 +447,9 @@
       markHow(null);
       drawStrip();
     } finally {
+      clearTimeout(slowly);
+      const note = document.getElementById("guessNote");
+      if (note.textContent === "Saving…") note.textContent = "";
       finishing = false;
     }
   }
@@ -447,6 +458,8 @@
     for (const button of document.querySelectorAll("#howChoices button")) button.classList.toggle("picked", button.dataset.how === how);
   }
 
+  // The labels this page last read or saved. The server refuses a save made from older ones than it has.
+  const versions = {};
   let lastSave = Promise.resolve();
   let savesLeft = 0;
 
@@ -455,10 +468,13 @@
     const body = JSON.stringify(labels);
     savesLeft += 1;
     lastSave = lastSave.then(async () => {
-      const response = await fetch(path, { method: "PUT", headers: { "Content-Type": "application/json" }, body }).catch(() => null);
+      const response = await fetch(path, { method: "PUT", headers: { "Content-Type": "application/json", "X-Version": versions[path] }, body })
+        .catch(() => null);
+      const saved = response && response.ok ? await response.json().catch(() => null) : null;
       savesLeft -= 1;
-      notSaved = response && response.status === VIDEO_CHANGED ? OTHER_VIDEO_OPEN : EDITOR_GONE;
-      return Boolean(response && response.ok);
+      notSaved = (response && WHY_NOT_SAVED[response.status]) || EDITOR_GONE;
+      if (saved) versions[path] = saved.version;
+      return Boolean(saved);
     });
     return lastSave;
   }
@@ -552,7 +568,8 @@
 
   const EDITOR_GONE = "Not saved: is the editor still running?";
   const OTHER_VIDEO_OPEN = "Not saved: another video was opened since. Press Come back to this video, then go on.";
-  const VIDEO_CHANGED = 409;  // see guide.js
+  const CHANGED_ELSEWHERE = "Not saved: these labels were changed in another tab. Reload this page, then make this change again.";
+  const WHY_NOT_SAVED = { 409: OTHER_VIDEO_OPEN, 412: CHANGED_ELSEWHERE };  // see guide.js and editor.py
   let notSaved = EDITOR_GONE;  // why the last save failed, if it did
   let isUnsaved = false;  // the last save of the touches failed; the next one holds them all again
   let wantedTitle = "";

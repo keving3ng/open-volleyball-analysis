@@ -154,3 +154,24 @@ def test_the_trim_step_stays_open_when_the_trim_cannot_be_saved(page: Page, matc
     page.get_by_role("button", name="Next: Check clips").click()
     expect(page.locator("#snackbar")).to_contain_text("not saved")
     assert "step=trim" in page.url
+
+
+def test_rallies_labelled_in_another_tab_are_not_undone(page: Page, match: Match) -> None:
+    # Bug: each save holds every rally, so the first one from a tab opened earlier wiped what the other tab had labelled.
+    page.goto(match.rallies_page)
+    expect(page.locator("#touchTitle")).not_to_be_empty()
+    page.wait_for_function("rallies.length > 0")
+    second = page.context.new_page()
+    second.goto(match.rallies_page)
+    second.wait_for_function("rallies.length > 0")
+    with second.expect_response("**/api/touches"):
+        second.keyboard.press("o")
+    with second.expect_response("**/api/touches"):
+        second.keyboard.press("o")  # this tab's own saves still follow one another
+    labelled = (match.review / "touches.json").read_text()
+    assert len(json.loads(labelled)["touches"]) >= 2
+    with page.expect_response("**/api/touches") as refused:
+        page.keyboard.press("o")
+    assert not refused.value.ok
+    expect(page.locator("#touchTitle")).to_contain_text("changed in another tab")
+    assert (match.review / "touches.json").read_text() == labelled

@@ -102,3 +102,26 @@ def test_the_clip_tools_are_only_on_the_clips_step(page: Page, match: Match) -> 
     expect(page.locator("#video")).to_be_visible()
     expect(page.locator("#zoomOut")).to_be_hidden()
     expect(page.locator("#wholeMatch")).to_be_hidden()
+
+
+def test_undoing_the_first_change_keeps_the_trim(clips: Page, match: Match) -> None:
+    # Bug: the state before it was noted before the trim had loaded, so undoing it saved a trim of nothing.
+    before = json.loads((match.review / "spans.json").read_text())
+    trim = clips.evaluate("({...trim})")
+    with clips.expect_response("**/api/spans"):
+        clips.keyboard.press("l")
+    with clips.expect_response("**/api/spans"):
+        clips.keyboard.press("z")
+    assert clips.evaluate("({...trim})") == trim
+    assert trim["end"] > trim["start"]
+    assert _spans(match) == before["spans"]
+    assert clips.evaluate("selected") >= 0
+
+
+def test_not_a_clip_goes_on_to_the_next_one_to_check(clips: Page) -> None:
+    # Bug: it stopped on the clip after, which needed nothing, and the next key changed that one.
+    clips.evaluate("checkKeys = new Set([autoSpans[0], autoSpans[2]].map(spanKey)); reviewedKeys.clear(); selectClip(0, true)")
+    third = clips.evaluate("spanKey(autoSpans[2])")
+    with clips.expect_response("**/api/spans"):
+        clips.keyboard.press("x")
+    assert clips.evaluate("spanKey(autoSpans[selected])") == third

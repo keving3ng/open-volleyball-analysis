@@ -69,6 +69,7 @@
   @media (prefers-reduced-motion: reduce) { .side, .barView { transition: none; } main.movingOn::before { animation: none; } }
   .side.sliding { pointer-events: none; }
   #touchStep h2, #resultStep h2 { min-height: 2.6em; line-height: 1.3; }
+  #touchCheck { color: #ffb74d; line-height: 1.35; margin: 0 0 8px; }
   #guessNote { min-height: 2.6em; line-height: 1.3; margin-top: 8px; }
   button, select { background: #2a2d32; color: #e8e8e8; border: 1px solid #44484f; border-radius: 6px;
     padding: 7px 11px; font: inherit; cursor: pointer; }
@@ -117,6 +118,7 @@
   <div class="side">
     <div id="touchStep">
       <h2 id="touchTitle">Who touched it?</h2>
+      <p id="touchCheck" role="status" hidden></p>
       <div id="toucher">
       <div class="choices" id="choices"></div>
       <div class="choices apart">
@@ -236,6 +238,7 @@
     noPoint = results.no_point;
     replayed = results.replayed;
     players = state.players;
+    touchChecks = state.checks;
     // Always the same order, so each player keeps their number key from touch to touch.
     team = Object.keys(players).sort((first, second) => players[first].localeCompare(players[second]));
     players[OTHER_TEAM] = "Other team";
@@ -607,6 +610,21 @@
   const THEIR_CHANCE = { receiving: 0.85, playingOn: 0.93, ballCameOver: 0.79 };
   const SURE = 0.75;  // from here on the name stands out: press Enter without looking further
 
+  let touchChecks = [];  // { t, note }: guesses another look at the video disagrees with
+
+  function checkFor(item) {
+    // Only while it isn't named: naming it settles the question.
+    if (!item || item.player !== undefined) return null;
+    return touchChecks.find((check) => Math.abs(check.t - item.t) < SAME_TOUCH_SECONDS) || null;
+  }
+
+  function drawCheck() {
+    const check = checkFor(items[focus]);
+    const note = document.getElementById("touchCheck");
+    note.hidden = !check;
+    note.textContent = check ? `Please check this one. ${check.note}` : "";
+  }
+
   function chanceOf(item) {
     // That the first guess is right, from 0 to 1; null when nothing before it says whose turn it is.
     const index = items.indexOf(item);
@@ -628,7 +646,7 @@
     const isNamed = Boolean(item && item.player);
     const suggested = item && item.player === undefined ? guessesFor(item)[0] : null;
     const chance = suggested ? chanceOf(item) : null;
-    const isSure = chance !== null && chance >= SURE;
+    const isSure = chance !== null && chance >= SURE && !checkFor(item);
     label.classList.toggle("named", isNamed);
     label.classList.toggle("unsure", Boolean(suggested) && !isSure);
     const percent = chance === null ? "" : ` ${Math.round(chance * 20) * 5}%`;  // to the nearest 5: it's no more exact than that
@@ -636,6 +654,7 @@
   }
 
   function drawTouchers(item) {
+    drawCheck();
     document.getElementById("toucher").classList.toggle("empty", !items.length);
     document.getElementById("toucher").classList.toggle("named", item.player !== undefined);
     const guesses = guessesFor(item);

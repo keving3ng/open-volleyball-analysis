@@ -1,6 +1,7 @@
 """Local timeline editor: serves a page on localhost where spans can be trimmed by hand."""
 
 import json
+import logging
 import re
 import threading
 from concurrent.futures import ThreadPoolExecutor
@@ -102,6 +103,7 @@ from vball_footage.stretch_vectors import (
     read_stretch_vectors,
     write_stretch_vectors,
 )
+from vball_footage.touch_checks import CHECKS_FILE_NAME, read_touch_checks
 from vball_footage.touch_guesses import TouchGuesser, touches_state
 from vball_footage.touches import (
     SAME_TOUCH_SECONDS,
@@ -1093,10 +1095,20 @@ def _guesser_as_of(files: EditorFiles, changed: tuple[int | None, ...]) -> Touch
                         read_body_poses(files.spans_json.parent / POSES_FILE_NAME))
 
 
+def _checks_beside(review: Path) -> list[dict[str, object]]:
+    """Touches to check, or none when their file is malformed: labelling must still work then."""
+    try:
+        return read_touch_checks(review / CHECKS_FILE_NAME)
+    except ValueError:
+        logging.getLogger(__name__).exception("Labelling without the touches to check")
+        return []
+
+
 def _touches_page(files: EditorFiles) -> dict[str, object]:
     review = files.spans_json.parent
     return touches_state(_saved_spans(files), _guesser(files), read_roster(review / ROSTER_FILE_NAME),
-                         read_touches(review / TOUCHES_FILE_NAME), read_outcomes(review / OUTCOMES_FILE_NAME))
+                         read_touches(review / TOUCHES_FILE_NAME), read_outcomes(review / OUTCOMES_FILE_NAME)) | {
+                             "checks": _checks_beside(review)}
 
 
 def _outcomes_page(files: EditorFiles) -> dict[str, object]:

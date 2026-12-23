@@ -1,11 +1,6 @@
 import pytest
 
-from vball_footage.body_outline import best_match, overlap
-
-
-def test_overlap_of_a_box_with_itself_is_one_and_with_a_far_box_zero() -> None:
-    assert overlap((0, 0, 10, 20), (0, 0, 10, 20)) == 1.0
-    assert overlap((0, 0, 10, 20), (50, 0, 60, 20)) == 0.0
+from vball_footage.body_outline import best_match
 
 
 @pytest.mark.parametrize(("found", "expected"), [

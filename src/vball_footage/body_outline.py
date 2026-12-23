@@ -12,6 +12,8 @@ import threading
 import cv2
 import numpy as np
 
+from vball_footage.tracking import iou
+
 PERSON_LABEL = 1
 MIN_SCORE = 0.5
 MIN_MATCH = 0.3  # least box overlap (intersection over union) to call a found person the tracked one
@@ -23,21 +25,9 @@ Box = tuple[float, float, float, float]
 Outline = list[tuple[int, int]]
 
 
-def overlap(first: Box, second: Box) -> float:
-    """Intersection over union of two boxes."""
-    width = min(first[2], second[2]) - max(first[0], second[0])
-    height = min(first[3], second[3]) - max(first[1], second[1])
-    if width <= 0 or height <= 0:
-        return 0.0
-    shared = width * height
-    area_first = (first[2] - first[0]) * (first[3] - first[1])
-    area_second = (second[2] - second[0]) * (second[3] - second[1])
-    return shared / (area_first + area_second - shared)
-
-
 def best_match(found: list[Box], target: Box) -> int | None:
     """Index of the found box that best matches the target, or None when none overlaps it enough."""
-    scores = [overlap(box, target) for box in found]
+    scores = [iou(box, target) for box in found]
     if not scores or max(scores) < MIN_MATCH:
         return None
     return scores.index(max(scores))

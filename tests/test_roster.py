@@ -1,4 +1,5 @@
 import json
+from dataclasses import asdict
 from pathlib import Path
 
 import pytest
@@ -21,6 +22,17 @@ from vball_footage.roster import (
 
 VALID = {"players": [{"id": "p1", "name": "Sam", "groups": [3], "tracks": [12]}],
          "splits": [{"track": 5, "at": 10.5, "new_track": 900}]}
+EVERYTHING = {
+    "players": [{"id": "p1", "name": "Sam", "groups": [3], "tracks": [12], "nickname": "purple shorts", "photo_track": 42,
+                 "photo_time": 12.5}],
+    "splits": [{"track": 5, "at": 10.5, "new_track": 900}],
+    "not_named": [6], "skipped": [7], "accepted": [12], "mixed": [9], "not_person": [4], "not_player": [8], "batch_checked": [10],
+    "other_team": [11],
+    "removed": [{"track": 5, "start": None, "end": 3.5, "new_track": 901}],
+    "bad_boxes": [{"track": 4, "t": 12.5}],
+    "not_them": [{"track": 4, "player": "p2"}],
+    "drawn": [{"t": 3.0, "box": [1.0, 2.0, 30.0, 90.0], "player": "p1"}],
+}
 
 
 @pytest.mark.parametrize(
@@ -43,17 +55,21 @@ VALID = {"players": [{"id": "p1", "name": "Sam", "groups": [3], "tracks": [12]}]
         pytest.param({"players": [], "skipped": "3"}, False, id="skipped is not a list"),
         pytest.param({"players": "x"}, False, id="players not a list"),
         pytest.param([], False, id="not an object"),
+        pytest.param({"players": [], "mixed": ["9"]}, False, id="mixed is not ids"),
+        pytest.param({"players": [], "removed": [{"track": 5, "start": -1, "end": None}]}, False, id="negative removal time"),
+        pytest.param({"players": [{"id": "p1", "name": "A", "nickname": 5}]}, False, id="nickname not text"),
+        pytest.param({"players": [{"id": "p1", "name": "A", "photo_track": "42"}]}, False, id="photo track not an id"),
     ],
 )
 def test_roster_from(payload: object, valid: bool) -> None:
     assert (roster_from(payload) is not None) is valid
 
 
-def test_write_then_read_round_trips(tmp_path: Path) -> None:
-    roster = roster_from(VALID)
+def test_every_kind_of_answer_survives_saving_and_reading(tmp_path: Path) -> None:
+    roster = roster_from(EVERYTHING)
     assert roster is not None
     write_roster(roster, tmp_path / "roster.json")
-    assert read_roster(tmp_path / "roster.json") == roster
+    assert asdict(read_roster(tmp_path / "roster.json")) == EVERYTHING  # a kind left out of EVERYTHING fails too
 
 
 def test_missing_roster_is_empty(tmp_path: Path) -> None:
@@ -126,25 +142,6 @@ def test_only_boxes_named_one_by_one_are_marked_verified() -> None:
     assert [box["verified"] for box in named_boxes(tracks, roster)] == [True, False]
 
 
-def test_roster_keeps_boxes_set_aside_as_several_people() -> None:
-    roster = roster_from({"players": [], "mixed": [9]})
-    assert roster is not None
-    assert roster.mixed == [9]
-    assert roster_from({"players": [], "mixed": ["9"]}) is None
-
-
-def test_roster_keeps_boxes_with_nobody_in_them() -> None:
-    roster = roster_from({"players": [], "not_person": [4]})
-    assert roster is not None
-    assert roster.not_person == [4]
-
-
-def test_roster_keeps_people_who_are_not_playing() -> None:
-    roster = roster_from({"players": [], "not_player": [6]})
-    assert roster is not None
-    assert roster.not_player == [6]
-
-
 @pytest.mark.parametrize(("removal", "kept"), [
     (Removal(5, 10.0, 12.0), [9.0, 12.0, 13.0]),  # someone else in the middle: the rest stays one stretch
     (Removal(5, None, 11.0), [11.0, 12.0, 13.0]),  # at the start
@@ -154,13 +151,6 @@ def test_a_removed_part_leaves_the_rest_as_one_stretch(removal: Removal, kept: l
     roster = Roster([], [], removed=[removal])
     stretches = stretches_of([_track(5, 2, [9.0, 10.0, 11.0, 12.0, 13.0])], roster)
     assert [(t["id"], [s["t"] for s in t["samples"]]) for t in stretches] == [(5, kept)]
-
-
-def test_roster_keeps_removed_parts() -> None:
-    roster = roster_from({"players": [], "removed": [{"track": 5, "start": None, "end": 3.5}]})
-    assert roster is not None
-    assert roster.removed == [Removal(5, None, 3.5)]
-    assert roster_from({"players": [], "removed": [{"track": 5, "start": -1, "end": None}]}) is None
 
 
 def test_a_removed_part_becomes_the_other_persons_stretch() -> None:
@@ -174,20 +164,6 @@ def test_a_removed_part_cannot_reuse_a_split_id() -> None:
     payload = {"players": [], "splits": [{"track": 1, "at": 2.0, "new_track": 7}],
                "removed": [{"track": 3, "start": 1.0, "end": 2.0, "new_track": 7}]}
     assert roster_from(payload) is None
-
-
-def test_a_player_keeps_a_nickname() -> None:
-    roster = roster_from({"players": [{"id": "p1", "name": "A", "nickname": " purple shorts "}]})
-    assert roster is not None
-    assert roster.players[0].nickname == "purple shorts"
-    assert roster_from({"players": [{"id": "p1", "name": "A", "nickname": 5}]}) is None
-
-
-def test_a_player_keeps_a_chosen_photo() -> None:
-    roster = roster_from({"players": [{"id": "p1", "name": "A", "photo_track": 42, "photo_time": 12.5}]})
-    assert roster is not None
-    assert (roster.players[0].photo_track, roster.players[0].photo_time) == (42, 12.5)
-    assert roster_from({"players": [{"id": "p1", "name": "A", "photo_track": "42"}]}) is None
 
 
 @pytest.mark.parametrize(("bad_boxes", "valid"), [

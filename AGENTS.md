@@ -105,4 +105,6 @@ Rules that follow from this:
   constants instead of magic numbers, absolute imports.
 - Tests go through public functions, one per behaviour, table-driven when only inputs differ. A new test
   must fail without its change.
+  First look for a test that would already catch the failure, and add a case to it when one is close. When
+  nothing new could break unnoticed, add no test and name the one that covers it. There is no target count.
 - Update the README when a user-visible command, key or file changes.

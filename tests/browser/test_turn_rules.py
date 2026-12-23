@@ -11,7 +11,7 @@ MOST_BEFORE = 5
 
 def test_the_page_and_the_benchmark_show_the_same_guesses(page: Page, match: Match) -> None:
     page.goto(match.rallies_page)
-    page.wait_for_function("items.length > 0")
+    page.wait_for_function("typeof items !== 'undefined' && items.length > 0")  # asked before the script ran, it is not there
     choices = ["p1", "p2"]
     befores = [list(before) for length in range(MOST_BEFORE + 1) for before in product(["p1", "p2", OTHER_TEAM, None], repeat=length)]
     on_the_page = page.evaluate("""([befores, choices]) => {

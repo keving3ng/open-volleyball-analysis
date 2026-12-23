@@ -167,7 +167,7 @@ class EditorSession:
         self._render_job = RenderJob()
         self.find_players_job = FindPlayersJob()
         self.camera_job = CameraJob()
-        self._current_index: int | None = None
+        self._current_id: str | None = None  # not its place in the list, which changes when videos are added or renamed
         # Reopen the video that was open when the server last stopped, so an editor page left open keeps
         # working across a restart instead of every request failing with "No video open".
         remembered = library.remembered_video() if library is not None else None
@@ -197,7 +197,9 @@ class EditorSession:
     def library_state(self) -> dict[str, object]:
         if self._library is None:
             return {"library": False, "current": None, "videos": [], "processing": []}
-        return {"library": True, "current": self._current_index, "videos": self._videos_with_steps(),
+        videos = self._videos_with_steps()
+        current = next((index for index, video in enumerate(videos) if video["id"] == self._current_id), None)
+        return {"library": True, "current": current, "videos": videos,
                 "processing": self._library.jobs()}
 
     def _videos_with_steps(self) -> list[dict[str, object]]:
@@ -236,10 +238,7 @@ class EditorSession:
         return self._library is not None and self._library.set_archived(video_id, archived)
 
     def current_video_id(self) -> str | None:
-        if self._library is None or self._current_index is None:
-            return None
-        videos = self._library.listing()
-        return videos[self._current_index].get("id") if self._current_index < len(videos) else None
+        return self._current_id
 
     def open_by_id(self, video_id: str) -> bool:
         """Switch to the library video with this id. True when it is open now, including when it already was."""
@@ -248,21 +247,20 @@ class EditorSession:
         ids = [video.get("id") for video in self._library.listing()]
         if video_id not in ids:
             return False
-        index = ids.index(video_id)
-        return index == self._current_index or self.open(index)
+        return video_id == self._current_id or self.open(ids.index(video_id))
 
     def open(self, index: int) -> bool:
         """Switch to library video `index`. Refused (False) while a render is running or the index is unknown."""
-        if self._library is None or not 0 <= index < len(self._library.listing()):
+        videos = self._library.listing() if self._library is not None else []
+        if self._library is None or not 0 <= index < len(videos):
             return False
+        video_id = str(videos[index]["id"])
         with self._lock:
             if self._render_job.status().state == "running":
                 return False
             self._files = self._library.files_for(index)
-            self._current_index = index
-        video_id = self._library.listing()[index].get("id")
-        if isinstance(video_id, str):
-            self._library.remember_video(video_id)
+            self._current_id = video_id
+        self._library.remember_video(video_id)
         return True
 
 

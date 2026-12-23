@@ -78,6 +78,18 @@ def test_session_opens_library_videos_by_lasting_id() -> None:
     assert not session.open_by_id("id-missing")
 
 
+def test_the_open_video_stays_open_when_the_list_changes_order() -> None:
+    # Regression: the place in the list was kept, so once a video was added before it, a page on the new one read and
+    # saved the files of the one that was open.
+    files = [_files("b"), _files("c")]
+    session = EditorSession(None, _FakeLibrary(files))
+    assert session.open_by_id("id-b")
+    files.insert(0, _files("a"))
+    assert (session.current_video_id(), session.library_state()["current"]) == ("id-b", 1)
+    assert session.open_by_id("id-a")
+    assert session.files == _files("a")
+
+
 def test_video_id_is_made_once_and_kept(tmp_path: Path) -> None:
     _processed(tmp_path / "game-a" / "review", [(1.0, 5.0)])
     first = find_videos(tmp_path)[0].video_id

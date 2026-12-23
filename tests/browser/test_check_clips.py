@@ -91,3 +91,14 @@ def test_a_reload_keeps_the_part_being_looked_at(clips: Page) -> None:
     clips.wait_for_url(f"**view={shown[0]:.1f}-{shown[1]:.1f}*")
     clips.reload()
     clips.wait_for_function(f"Math.abs(view.start - {shown[0]}) < 0.1 && Math.abs(view.end - {shown[1]}) < 0.1")
+
+
+def test_the_clip_tools_are_only_on_the_clips_step(page: Page, match: Match) -> None:
+    # Regression: they also showed while trimming, taking room from the video.
+    page.goto(f"{match.rallies_page}&step=clips")
+    expect(page.locator("#zoomOut")).to_be_visible()
+    expect(page.locator("#wholeMatch")).to_be_visible()
+    page.goto(f"{match.rallies_page}&step=trim")
+    expect(page.locator("#video")).to_be_visible()
+    expect(page.locator("#zoomOut")).to_be_hidden()
+    expect(page.locator("#wholeMatch")).to_be_hidden()

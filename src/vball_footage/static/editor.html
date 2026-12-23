@@ -102,9 +102,8 @@
   .clip.selected { background: #ffd166; opacity: 1; top: 8px; bottom: 8px; }
   .handle.clipHandle { background: #ffd166; }
   /* Checking clips: a close look at a minute or so, over a thin bar of the whole match that says where that is. */
-  .clipLook { display: none; }
-  body[data-step="clips"] .wholeMatch.clipLook { display: block; }
-  body[data-step="clips"] .zoomRow.clipLook { display: flex; }
+  body:not([data-step="clips"]) .clipLook { display: none; }
+  .wholeMatch.clipLook { display: block; }
   body[data-step="clips"] #fullView, body[data-step="clips"] .trimInfo { display: none; }
   body[data-step="clips"] .timeline { height: 76px; margin: 6px 0 0; border-radius: 4px 4px 0 0; }
   body[data-step="clips"] .timeline :is(.clip, .rejected) { top: 8px; bottom: 24px; }
@@ -2209,11 +2208,9 @@
     context.moveTo(size / 2, 0); context.lineTo(size / 2, size);
     context.moveTo(0, size / 2); context.lineTo(size, size / 2);
     context.stroke();
-    // Nothing to look at when the point is so far outside the picture that none of it shows.
-    const reach = source / 2;
-    const seesPicture = point[0] * scaleX > -reach && point[0] * scaleX < courtStill.width + reach
-      && point[1] * scaleY > -reach && point[1] * scaleY < courtStill.height + reach;
-    loupe.hidden = !seesPicture;
+    // Off the picture there is nothing to line the point up with.
+    const isOnPicture = point[0] >= 0 && point[0] <= FRAME_W && point[1] >= 0 && point[1] <= FRAME_H;
+    loupe.hidden = !isOnPicture;
     if (loupe.hidden) return;
     // Up and to the left of the pointer, so the hand doesn't cover it; on its other side where the stage has no room.
     const stage = player.getBoundingClientRect();

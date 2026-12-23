@@ -54,3 +54,16 @@ def test_painted_lines_show_only_while_a_corner_is_dragged(court: Page) -> None:
     assert lines.count() > 0
     court.mouse.up()
     expect(lines).to_have_count(0)
+
+
+def test_the_magnifier_is_only_shown_over_the_picture(court: Page) -> None:
+    picture = court.locator("#courtStill").bounding_box()
+    handle = court.locator("#courtLayer circle").nth(FIRST_NET_TOP).bounding_box()
+    court.mouse.move(handle["x"] + handle["width"] / 2, handle["y"] + handle["height"] / 2)
+    court.mouse.down()
+    middle = picture["x"] + picture["width"] / 2
+    court.mouse.move(middle, picture["y"] + picture["height"] / 2, steps=3)
+    expect(court.locator("#courtLoupe")).to_be_visible()
+    court.mouse.move(middle, picture["y"] + picture["height"] + 12, steps=3)
+    expect(court.locator("#courtLoupe")).to_be_hidden()
+    court.mouse.up()

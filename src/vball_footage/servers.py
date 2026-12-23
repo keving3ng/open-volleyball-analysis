@@ -2,20 +2,26 @@
 
 Three things are known without seeing them: the team that wins a rally serves the next one; a server keeps serving
 until their team loses a rally, and then doesn't serve again until the others have; and the one missing from the
-picture at the serve, who then walks into it, is likely the one who served.
+picture at the serve, who then walks into it, is likely the one who served. Someone seen well inside the court moments
+before or after was only hidden, and can't be the server.
 """
 
 from dataclasses import dataclass
 from itertools import pairwise
 
+from vball_footage.court import CourtMap, to_court
 from vball_footage.rally_outcomes import SIDES
-from vball_footage.touches import OTHER_TEAM, Sightings
+from vball_footage.touches import OTHER_TEAM, Box, Sightings
 
 MISSING_SECONDS = 0.5  # not seen from this long before the serve until it: not in the picture
 RETURNS_SECONDS = 6.0  # a server is back in the picture by about this long after
+NEAR_SERVE_SECONDS = 1.5  # nobody gets from the end line to well inside the court in this time
+# This far from both end lines isn't serving. A fitted court can be nearly 3 m out there; 3.5 to 5 m did equally well.
+WELL_INSIDE_METRES = 4.0
+COURT_LENGTH_METRES = 18.0
 SAME_SIDE_RALLIES = 10  # how far back to look for which side is ours
-SURE_CHANCE = 0.96  # how often the first of likely_servers was right when is_sure_server: 50 of 52 hand-labelled serves,
-UNSURE_CHANCE = 0.33  # and when it was not: 9 of 27
+SURE_CHANCE = 0.97  # how often the first of likely_servers was right when is_sure_server: 75 of 77 hand-labelled serves,
+UNSURE_CHANCE = 0.69  # and when it was not: 11 of 16
 OTHERS_IN_ROTATION = 5  # serve turns before a player's comes round again, with six on court
 
 
@@ -56,12 +62,24 @@ def _returns_after(sightings: Sightings, player: str, time: float) -> float | No
     return min((seen - time for seen in times if time < seen <= time + RETURNS_SECONDS), default=RETURNS_SECONDS)
 
 
-def _missing(sightings: Sightings, time: float) -> dict[str, float]:
-    """Our players not in the picture at the serve, with how long after it each is seen again."""
-    return {player: after for player in sightings if (after := _returns_after(sightings, player, time)) is not None}
+def _is_well_inside(box: Box, court: CourtMap) -> bool:
+    left, _, right, bottom = box
+    along = to_court(court, ((left + right) / 2, bottom))[1]
+    return min(along, 1 - along) * (court.length_m or COURT_LENGTH_METRES) > WELL_INSIDE_METRES
 
 
-def is_sure_server(past: list[PastRally], sightings: Sightings, time: float) -> bool:
+def _missing(sightings: Sightings, time: float, court: CourtMap | None) -> dict[str, float]:
+    """Our players not in the picture at the serve, with how long after it each is seen again. Without a fitted court,
+    or when it would leave nobody, those only hidden on it are among them."""
+    missing = {player: after for player in sightings if (after := _returns_after(sightings, player, time)) is not None}
+    if court is None:
+        return missing
+    could_serve = {player: after for player, after in missing.items() if not any(
+        abs(seen - time) <= NEAR_SERVE_SECONDS and _is_well_inside(box, court) for seen, box in sightings[player])}
+    return could_serve or missing
+
+
+def is_sure_server(past: list[PastRally], sightings: Sightings, time: float, court: CourtMap | None = None) -> bool:
     """Whether the first of likely_servers can be relied on (see SURE_CHANCE).
 
     It can when the rules say who it is: the other team won the last rally; or we did, and either its server is ours and
@@ -72,13 +90,13 @@ def is_sure_server(past: list[PastRally], sightings: Sightings, time: float) -> 
         return False
     if last.winner != side:
         return True
-    missing = _missing(sightings, time)
+    missing = _missing(sightings, time, court)
     return len(missing) == 1 if last.server == OTHER_TEAM else last.server in missing
 
 
-def likely_servers(past: list[PastRally], sightings: Sightings, time: float) -> list[str]:
+def likely_servers(past: list[PastRally], sightings: Sightings, time: float, court: CourtMap | None = None) -> list[str]:
     """Who likely served at this moment, likeliest first; OTHER_TEAM leads when the last rally says it is theirs."""
-    missing = _missing(sightings, time)
+    missing = _missing(sightings, time, court)
     recent = _recent_servers(past)
     due_later = set(recent[:OTHERS_IN_ROTATION])
     last = past[-1] if past else None

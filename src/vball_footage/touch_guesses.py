@@ -6,7 +6,7 @@ from vball_footage.ball import BallSample
 from vball_footage.ball_depth import BallDepth
 from vball_footage.body_poses import BodyPoses, hand_distances
 from vball_footage.camera_file import SolvedCamera
-from vball_footage.court import CourtMap
+from vball_footage.court import CourtMap, map_at
 from vball_footage.rally_outcomes import RallyOutcome, label_for
 from vball_footage.roster import Roster
 from vball_footage.servers import (
@@ -25,7 +25,6 @@ from vball_footage.touches import (
     SAME_CLIP_SECONDS,
     TOUCHER_CHOICES,
     Box,
-    Sightings,
     Touch,
     TouchLabels,
     ball_at,
@@ -81,6 +80,7 @@ class TouchGuesser:
         """`ball` has had its misreads taken out."""
         everyone = boxes_by_tenth(tracks)
         self._ball = ball
+        self._maps = maps or []
         self._poses = poses
         self.sightings = sightings_of(tracks, roster)
         self._unnamed = unnamed_boxes(tracks, roster)
@@ -88,6 +88,13 @@ class TouchGuesser:
         moments = [time for times in self.proposed for time in times]
         self._told: dict[float, dict[str, object]] = {}  # every rally's guesses are asked for again after each one labelled
         self._depth = BallDepth(ball, maps, moments, everyone, solved) if maps else None
+
+    def servers_at(self, past: list[PastRally], time: float) -> dict[str, object]:
+        """Who likely served at this moment, and the chance that the first did."""
+        court = map_at(self._maps, time)
+        is_sure = is_sure_server(past, self.sightings, time, court)
+        return {"choices": likely_servers(past, self.sightings, time, court)[:TOUCHER_CHOICES],
+                "chance": SURE_CHANCE if is_sure else UNSURE_CHANCE}
 
     def at(self, time: float) -> dict[str, object]:
         """What _guess says of this moment, worked out once."""
@@ -124,14 +131,10 @@ class TouchGuesser:
         return CHANCE_BY_LEAD_WITH_CAMERA if self._depth.is_solved(time) else CHANCE_BY_LEAD_WITH_DEPTH
 
 
-def server_choices(past: list[PastRally], sightings: Sightings, time: float) -> list[str]:
-    return likely_servers(past, sightings, time)[:TOUCHER_CHOICES]
-
-
 def touches_state(spans: list[tuple[float, float]], guesser: TouchGuesser, roster: Roster, labels: TouchLabels,
                   outcomes: list[RallyOutcome]) -> dict[str, object]:
     """`guesser` was made for these same clips."""
-    guess, sightings = guesser.at, guesser.sightings
+    guess = guesser.at
     past = past_rallies(spans, labels, outcomes)
     rallies = []
     for index, span in enumerate(spans):
@@ -142,9 +145,7 @@ def touches_state(spans: list[tuple[float, float]], guesser: TouchGuesser, roste
         serve_is_left = bool(left) and (not labelled or left[0]["t"] < labelled[0]["t"])
         for touches in (labelled, proposed, left if serve_is_left else None):
             if touches and span[0] >= MID_RALLY_SECONDS:
-                serve = float(touches[0]["t"])
-                touches[0]["choices"] = server_choices(past[:index], sightings, serve)
-                touches[0]["chance"] = SURE_CHANCE if is_sure_server(past[:index], sightings, serve) else UNSURE_CHANCE
+                touches[0].update(guesser.servers_at(past[:index], float(touches[0]["t"])))
         rallies.append({"start": span[0], "end": span[1], "touches": labelled, "proposed": proposed, "left": left,
                         "checked": _is_checked(span, labels)})
     return {"rallies": rallies, "players": {player.id: player.name for player in roster.players}}

@@ -147,6 +147,8 @@
   .sep { color: #555; }
   #snackbar { position: fixed; inset: auto auto 24px 50%; margin: 0; border: none; transform: translateX(-50%); background: #e8e8e8; color: #15171a; padding: 10px 18px; border-radius: 6px; opacity: 0; transition: opacity 0.2s; pointer-events: none; }
   #snackbar.visible { opacity: 1; }
+  #namesUnsaved { position: fixed; inset: 12px auto auto 50%; margin: 0; border: none; transform: translateX(-50%); background: #b3261e; color: #fff; padding: 10px 14px; border-radius: 6px; }
+  #namesUnsaved button { margin-left: 12px; }
   #exportDialog { background: #1d2024; color: #e8e8e8; border: 1px solid #3a3d42; border-radius: 10px; padding: 18px 22px; width: min(460px, 92vw); }
   #unknownDialog { background: #1d2024; color: #e8e8e8; border: 1px solid #3a3d42; border-radius: 10px; padding: 18px 22px; width: min(1100px, 96vw); }
   #unknownDialog::backdrop, #someoneDialog::backdrop { background: rgba(0,0,0,0.6); }
@@ -1163,7 +1165,26 @@
 
   window.savesUnderWay = () => Promise.allSettled([courtSaving, clipsSaving, latestSave]);
   let namesLeft = 0;  // saves of the names not answered yet: leaving now would lose them
-  window.addEventListener("beforeunload", (event) => { if (namesLeft > 0) event.preventDefault(); });
+  let namesUnsaved = false;  // the last save of the names failed: they are only on this page
+  window.addEventListener("beforeunload", (event) => { if (namesLeft > 0 || namesUnsaved) event.preventDefault(); });
+
+  function showNamesSaved(response) {
+    // A failed save stays on screen until one gets through: moving on would leave the names behind unnoticed.
+    namesUnsaved = !response?.ok;
+    const note = document.getElementById("namesUnsaved");
+    if (note.matches(":popover-open")) note.hidePopover();
+    if (!namesUnsaved) return;
+    const isOutOfDate = response?.status === CHANGED_ELSEWHERE;  // saving again would be refused again
+    note.querySelector("span").textContent = whyNamesNotSaved(response);
+    const button = note.querySelector("button");
+    button.textContent = isOutOfDate ? "Reload" : "Save again";
+    button.onclick = () => { if (isOutOfDate) window.location.reload(); else saveNamesAgain(); };
+    note.showPopover();
+  }
+
+  async function saveNamesAgain() {
+    if (await saveRoster(false) && onGuessPage()) acceptRally(reviewPlayerId);
+  }
 
   function changedElsewhereNote(what) {
     return `Not saved: the ${what} changed in another tab. Reload this page, then make this change again.`;
@@ -3056,6 +3077,7 @@
 
   async function acceptRally(preferredPlayerId = null) {
     findingNewFaces = false;
+    isConfirming = false;
     const dialog = document.getElementById("guessDialog");
     document.getElementById("reviewTitle").textContent = "Loading the guesses for the whole video…";
     document.getElementById("reviewTiles").replaceChildren();
@@ -3119,6 +3141,7 @@
   const PICTURES_AT_ONCE = 2;
   let picturesWaiting = [];
   let picturesLoading = 0;
+  const PICTURE_PATIENCE_MS = 30000;  // then the next ones go ahead: one never answered must not hold up the rest
 
   function loadPicture(image, url) {
     picturesWaiting.push([image, url]);
@@ -3129,7 +3152,16 @@
     while (picturesLoading < PICTURES_AT_ONCE && picturesWaiting.length) {
       const [image, url] = picturesWaiting.shift();
       picturesLoading += 1;
-      image.onload = image.onerror = () => { picturesLoading -= 1; loadNextPictures(); };
+      let isWaitedFor = true;
+      const goOn = () => {
+        if (!isWaitedFor) return;
+        isWaitedFor = false;
+        clearTimeout(patience);
+        picturesLoading -= 1;
+        loadNextPictures();
+      };
+      const patience = setTimeout(goOn, PICTURE_PATIENCE_MS);
+      image.onload = image.onerror = goOn;
       image.src = url;
     }
   }
@@ -3274,10 +3306,13 @@
     return button;
   }
 
+  let isConfirming = false;  // the pictures on screen are confirmed already, and their names being saved
+
   function commitGuesses() {
     // The ticked ones are named as checked: each was looked at beside the player's photo.
     const player = playerById(reviewPlayerId);
-    if (!player) return;
+    if (!player || isConfirming) return;
+    isConfirming = true;
     let named = 0;
     for (const tile of document.querySelectorAll("#reviewTiles .reviewTile")) {
       const track = trackById(Number(tile.dataset.track));
@@ -3303,7 +3338,7 @@
       named += 1;
     }
     showSnackbar(`Named ${named} as ${displayName(player)}`, PICKED_MS);
-    saveRoster().then(() => acceptRally());  // the next guesses learn from these names
+    saveRoster().then((isSaved) => { if (isSaved) acceptRally(); });  // the next guesses learn from these names
   }
 
   function closeReviewZoom() {
@@ -3431,7 +3466,9 @@
       .then(() => putSaved("/api/roster", current))
       .then((response) => {
         namesLeft -= 1;
-        if (response?.ok) loadSuggestions(); else showSnackbar(whyNamesNotSaved(response));
+        showNamesSaved(response);
+        if (response?.ok) loadSuggestions();
+        return Boolean(response?.ok);
       });
     return latestSave;
   }
@@ -4360,6 +4397,10 @@
   document.getElementById("guessCommit").addEventListener("click", commitGuesses);
   document.getElementById("reviewSkip").addEventListener("click", skipReviewPlayer);
   document.getElementById("reviewZoom").addEventListener("click", closeReviewZoom);
+  // A clicked button on a picture would keep the focus, and Enter would press it again instead of confirming.
+  document.getElementById("reviewTiles").addEventListener("click", (event) => {
+    if (event.detail > 0) document.getElementById("guessCommit").focus({ preventScroll: true });  // by mouse, not by key
+  }, { capture: true });
   document.addEventListener("keydown", (event) => {
     // Esc closes the bigger picture first, not the whole check: handled before the dialog sees the key.
     if (event.key !== "Escape" || document.getElementById("reviewZoom").hidden) return;
@@ -4723,6 +4764,7 @@
   load();
 </script>
 <div id="snackbar" popover="manual"></div>
+<div id="namesUnsaved" popover="manual" role="alert"><span></span><button type="button"></button></div>
 <script src="/guide.js"></script>
 </body>
 </html>

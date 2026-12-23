@@ -9,7 +9,9 @@ from playwright.sync_api import Page, expect
 def court(page: Page, match: Match) -> Page:
     page.goto(f"{match.rallies_page}&step=court&t=20")
     expect(page.locator("#courtNote")).to_contain_text("Court saved")
-    page.wait_for_timeout(500)
+    page.wait_for_function("floorLines.length > 0 || document.getElementById('snackbar').textContent.includes('painted lines')")
+    page.wait_for_function("cameraFound !== null")
+    page.wait_for_timeout(300)  # the bar settles its height, and the picture with it
     return page
 
 
@@ -20,6 +22,7 @@ def _maps(match: Match) -> list[dict[str, object]]:
 def _drag_first_corner(page: Page) -> None:
     place = page.locator("#courtLayer circle").first.bounding_box()
     page.mouse.move(place["x"] + place["width"] / 2, place["y"] + place["height"] / 2)
+    page.wait_for_function("document.querySelector('#courtLayer circle').matches(':hover')")
     page.mouse.down()
     page.mouse.move(place["x"] + 40, place["y"] + 30, steps=4)
     with page.expect_response("**/api/court"):

@@ -527,6 +527,50 @@ def test_guesses_for_another_video_opened_since_are_left_alone(rally: Page, matc
     assert _times(rally) == before
 
 
+# ---- The loop
+
+def _is_looping(page: Page) -> bool:
+    return page.evaluate("loopFrom !== null && !video.paused")
+
+
+@pytest.mark.parametrize("share", [0.002, 0.25, 0.999])
+def test_a_click_anywhere_on_the_timeline_stops_the_loop(rally: Page, share: float) -> None:
+    # Bug: a click in the room at either end of the timeline left it looping.
+    band = rally.locator("#loopBand")
+    expect(band).to_be_visible()
+    assert _is_looping(rally)
+    rally.wait_for_timeout(600)  # the timeline has scrolled to the touch
+    strip = rally.locator("#barView").bounding_box()
+    rally.mouse.click(strip["x"] + strip["width"] * share, strip["y"] + 5)
+    assert not _is_looping(rally)
+    expect(band).to_be_hidden()
+    expect(rally.locator("#loopToggle")).to_contain_text("Loop touch 1")
+
+
+def test_clicking_the_looping_touch_stops_it_and_another_loops_that_one(rally: Page) -> None:
+    rally.wait_for_timeout(600)
+    _markers(rally).nth(1).click()
+    assert _is_looping(rally)
+    expect(rally.locator("#loopToggle")).to_contain_text("Looping touch 2")
+    _markers(rally).nth(1).click()
+    assert not _is_looping(rally)
+    rally.wait_for_function("!video.seeking")
+    assert rally.evaluate("video.currentTime") == pytest.approx(_times(rally)[1], abs=FRAME)
+
+
+def test_l_stops_and_starts_the_loop_of_a_touch_and_of_the_rally(rally: Page) -> None:
+    rally.keyboard.press("l")
+    assert not _is_looping(rally)
+    rally.keyboard.press("l")
+    assert _is_looping(rally)
+    rally.keyboard.press("d")
+    expect(rally.locator("#loopToggle")).to_contain_text("Looping the rally")
+    rally.keyboard.press("l")
+    assert not _is_looping(rally)
+    rally.keyboard.press("l")
+    assert rally.evaluate("[loopFrom, stopAt]") == list(LONG)
+
+
 # ---- The timeline
 
 def test_a_long_rally_scrolls_and_a_short_one_fills_the_timeline(rally: Page) -> None:

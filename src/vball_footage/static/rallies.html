@@ -82,7 +82,7 @@
   .bar { position: relative; height: 64px; cursor: pointer; }
   .zoom { flex: none; display: flex; justify-content: flex-end; align-items: center; gap: 6px; color: #aaa; font-size: 13px; }
   .zoom button { padding: 3px 9px; }
-  #tailToggle { margin-right: auto; }
+  #loopToggle { margin-right: auto; }
   #tailToggle[aria-pressed="true"] { border-color: #ff5ce1; }
   .marker { position: absolute; top: 50%; min-width: 20px; height: 20px; padding: 0 3px; transform: translate(-50%, -50%); border-radius: 10px;
     border: 2px solid #ffdc3c; box-sizing: border-box; font-size: 9px; display: flex; align-items: center;
@@ -92,6 +92,11 @@
   .marker.serve { border-radius: 3px; border-color: #c792ea; }
   .marker.serve.labelled { background: #c792ea; }
   .marker.focus { outline: 3px solid #8ab4f8; outline-offset: 1px; z-index: 1; }
+  /* The stretch playing over and over. */
+  .loopBand { position: absolute; top: 0; bottom: 0; background: rgba(138,180,248,0.16); border: solid #8ab4f8; border-width: 0 2px;
+    box-sizing: border-box; pointer-events: none; }
+  #loopToggle { min-width: 190px; }
+  #loopToggle[aria-pressed="true"] { border-color: #8ab4f8; background: #26364f; color: #fff; }
   .playhead { position: absolute; top: 0; bottom: 0; width: 2px; background: #fff; pointer-events: none; }
   kbd { background: #2a2d32; border: 1px solid #44484f; border-radius: 3px; padding: 0 4px; font-size: 12px; }
 </style>
@@ -141,7 +146,8 @@
     <details>
       <summary>Help and more keys</summary>
       <p class="note">
-        Each touch plays slowly on a loop, slowest right around the touch, with the ball circled. Yellow rings are
+        Each touch plays slowly on a loop, slowest right around the touch, with the ball circled. The blue stretch of the
+        timeline is what loops: click anywhere on the timeline, or press <kbd>L</kbd>, to stop it, and <kbd>L</kbd> to loop again. Yellow rings are
         touches found from the ball's path, the purple square is the serve, and green ones are named. The player
         we think it was has a yellow border: the one nearest the ball, or the other team when it's their turn; for a serve, the one missing from the
         picture whose turn it likely is. The guess is on the ball too, with how often
@@ -163,9 +169,10 @@
       <canvas class="ballTail" id="ballTail"></canvas>
       <div class="ballMark" id="ballMark" hidden><span id="ballName"></span><span id="offScreen"></span></div>
     </div>
-    <div class="barView" id="barView"><div class="bar" id="bar"><div class="playhead" id="playhead"></div></div></div>
+    <div class="barView" id="barView"><div class="bar" id="bar"><div class="loopBand" id="loopBand" hidden></div><div class="playhead" id="playhead"></div></div></div>
     <div class="zoom">
       <button id="tailToggle" aria-pressed="true" title="Where we saw the ball over the last moments: a touch is guessed where this bends sharply">Ball tail <kbd>B</kbd></button>
+      <button id="loopToggle" aria-pressed="false" title="The blue stretch of the timeline plays over and over. Click anywhere on the timeline to stop it."></button>
       <button id="zoomOut" title="Show more of the rally">Zoom out <kbd>-</kbd></button>
       <button id="zoomIn" title="Spread the touches out (or pinch on the timeline)">Zoom in <kbd>=</kbd></button>
       <button id="zoomFit" title="The whole rally at once; press again for the usual zoom">Whole rally</button>
@@ -308,12 +315,7 @@
       : "Touches named. Press T at any that was missed.");
     drawResult();
     slideTo("resultStep");
-    touchAt = null;
-    loopFrom = rally.start;
-    stopAt = rally.end;
-    video.playbackRate = 1;
-    video.currentTime = item && !rally.checked ? item.t : rally.start;
-    video.play();
+    loopRallyFrom(item && !rally.checked ? item.t : rally.start);
     refreshGuesses().then(() => { if (choosingResult && rallies[current] === rally) drawResult(); });
   }
 
@@ -619,13 +621,13 @@
       if (index === 0) marker.title = "The serve";
       marker.style.left = `${((item.t - rally.start) / span) * 100}%`;
       marker.textContent = item.player ? (shortNames[item.player] || "?") : "";
-      marker.addEventListener("click", (event) => { event.stopPropagation(); if (!justDragged) focusOn(index); });
+      marker.addEventListener("click", (event) => { event.stopPropagation(); if (!justDragged) pickMarker(index); });
       marker.addEventListener("pointerdown", (event) => pickUp(event, marker, index));
       return marker;
     });
     layoutBar();
     const bar = document.getElementById("bar");
-    bar.replaceChildren(document.getElementById("playhead"), ...markers);
+    bar.replaceChildren(document.getElementById("loopBand"), document.getElementById("playhead"), ...markers);
     stackMarkers();
   }
 
@@ -814,6 +816,7 @@
     touchAt = touch;
     if (touch !== null) loadBallPlace(touch);
     stopAt = end;
+    showLoop();
     video.playbackRate = rate;
     video.currentTime = start;
     showPlayhead();
@@ -898,7 +901,47 @@
     stopAt = null;
     loopFrom = null;
     touchAt = null;
+    showLoop();
     video.pause();
+  }
+
+  function showLoop() {
+    const rally = rallies[current];
+    const isLooping = loopFrom !== null;
+    const band = document.getElementById("loopBand");
+    const share = (time) => ((time - rally.start) / (rally.end - rally.start)) * 100;
+    band.hidden = !isLooping;
+    if (isLooping) Object.assign(band.style, { left: `${share(loopFrom)}%`, width: `${share(stopAt) - share(loopFrom)}%` });
+    const what = choosingResult || !items.length ? "the rally" : `touch ${focus + 1}`;
+    const toggle = document.getElementById("loopToggle");
+    toggle.setAttribute("aria-pressed", String(isLooping));
+    toggle.replaceChildren(isLooping ? `↻ Looping ${what}: stop ` : `↻ Loop ${what} `, Object.assign(document.createElement("kbd"), { textContent: "L" }));
+  }
+
+  function toggleLoop() {
+    if (loopFrom !== null) stopPlaying();
+    else if (choosingResult) loopRallyFrom(rallies[current].start);
+    else playTouch();
+  }
+
+  document.getElementById("loopToggle").addEventListener("click", toggleLoop);
+
+  function loopRallyFrom(time) {
+    const rally = rallies[current];
+    touchAt = null;
+    loopFrom = rally.start;
+    stopAt = rally.end;
+    showLoop();
+    video.playbackRate = 1;
+    video.currentTime = time;
+    video.play();
+  }
+
+  function pickMarker(index) {
+    // Another touch is gone to and loops; the one looping already stops, like a click anywhere else on the timeline.
+    if (index !== focus || touchAt === null) { focusOn(index); return; }
+    stopPlaying();
+    video.currentTime = items[index].t;
   }
 
   // ---- Dragging a touch along the timeline: the picture follows, and letting go loops the touch where it now is.
@@ -990,14 +1033,16 @@
     if (items[focus] === item && !choosingResult) drawTouch();
   }
 
-  document.getElementById("bar").addEventListener("pointerdown", (event) => { if (event.target === event.currentTarget) justDragged = false; });
+  // The whole strip, with the room at its ends, so no click on the timeline leaves a loop playing.
+  document.getElementById("barView").addEventListener("pointerdown", (event) => { if (!event.target.closest(".marker")) justDragged = false; });
 
-  document.getElementById("bar").addEventListener("click", (event) => {
-    if (justDragged) return;
+  document.getElementById("barView").addEventListener("click", (event) => {
+    if (justDragged || !rallies.length) return;
     const rally = rallies[current];
-    const box = event.currentTarget.getBoundingClientRect();
+    const box = document.getElementById("bar").getBoundingClientRect();
+    const share = Math.min(1, Math.max(0, (event.clientX - box.left) / box.width));
     stopPlaying();
-    video.currentTime = rally.start + ((event.clientX - box.left) / box.width) * (rally.end - rally.start);
+    video.currentTime = rally.start + share * (rally.end - rally.start);
   });
 
   function moveOn() {
@@ -1231,6 +1276,7 @@
     else if (key === " ") playOrPause();
     else if (key === "w") playWhole();
     else if (key === "b") toggleTail();
+    else if (key === "l") { if (!event.repeat) toggleLoop(); }
     else if (key === "-") zoomTo(zoomNow() / ZOOM_STEP);
     else if (key === "=" || key === "+") zoomTo(zoomNow() * ZOOM_STEP);
     else if (key === "arrowleft") focusOn(focus - 1);

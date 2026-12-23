@@ -45,6 +45,7 @@ def _drag_first_corner(page: Page) -> None:
 def test_a_court_is_never_saved_into_a_video_opened_in_another_tab(page: Page, match: Match) -> None:
     # Bug: every save went to whichever video was opened last, over that video's own work.
     other = _add_other_video(match)
+    page.context.route("**/api/court/frame", lambda route: route.fulfill(json={"time": 10.0, "people": 0}))  # slow to find in two tabs
     page.goto(f"{match.rallies_page}&step=court")
     expect(page.locator("#courtNote")).to_contain_text("Court saved")
     second = page.context.new_page()

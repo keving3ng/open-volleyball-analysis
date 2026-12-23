@@ -253,6 +253,11 @@ class EditorSession:
     def current_video_id(self) -> str | None:
         return self._current_id
 
+    def id_of(self, files: EditorFiles) -> str | None:
+        """These files' video, or None when another was opened since they were looked up."""
+        video_id = self._current_id
+        return video_id if self.files == files else None
+
     def open_by_id(self, video_id: str) -> bool:
         """Switch to the library video with this id. True when it is open now, including when it already was."""
         if self._library is None:
@@ -347,7 +352,7 @@ def make_handler(session: EditorSession, port: int) -> type[BaseHTTPRequestHandl
             elif self.path.startswith("/api/person_picture"):
                 self._send_person_picture(files, parse_qs(urlsplit(self.path).query))
             elif self.path == "/api/people":
-                body = _people_state(files) | {"names": known_names(session.roster_paths())}
+                body = _people_state(files) | {"names": known_names(session.roster_paths()), "video": session.id_of(files)}
                 self._send_bytes(json.dumps(body).encode(), "application/json")
             elif self.path == "/api/roster":
                 path = files.spans_json.parent / ROSTER_FILE_NAME

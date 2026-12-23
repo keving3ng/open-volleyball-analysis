@@ -61,6 +61,13 @@ def test_people_off_the_court_are_not_named() -> None:
     assert _tracks_named(roster)["Sam"] == []
 
 
+def test_names_from_an_earlier_set_are_not_ones_filled_in() -> None:
+    # Bug: Undo of Fill in the rest took them all off too.
+    roster = names_from_earlier(_found([_track(1, 0)], {1: _look("p1", 108)}), _earlier_set())
+    assert _tracks_named(roster)["Sam"] == [1]
+    assert roster.filled == []
+
+
 def test_a_wrong_name_in_the_earlier_set_does_not_hide_a_player() -> None:
     # Bug: a few stretches of one player saved under another's name made the two look alike, so neither was named.
     earlier = _earlier_set()

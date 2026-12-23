@@ -218,9 +218,28 @@ def test_undo_of_filling_in_is_still_there_when_the_page_opens_again(page: Page,
     undo.wait_for(state="hidden")
 
 
+def test_a_failed_fill_keeps_the_cards_and_what_was_typed(page: Page, match: Match) -> None:
+    # Bug: the cards were drawn again, with another video's when a second tab had one open: a name then went to its clips.
+    match.forget("guide.json", "roster.json")
+    page.route("**/api/people", lambda route: route.fulfill(json=_one_unnamed_card() | {"named": 2}))
+    page.goto(match.rallies_page)
+    page.wait_for_function("window.nobodyLeftToName && cards.length === 1")
+    other = _one_unnamed_card() | {"video": "other-match", "cards": []}
+    page.route("**/api/people", lambda route: route.fulfill(json=other) if route.request.method == "GET" else route.fulfill(json={"saved": True}))
+    page.route("**/api/people/fill", lambda route: route.fulfill(status=409))
+    page.get_by_role("button", name="Fill in the rest").click()
+    page.get_by_text("may not have filled in everyone").wait_for()
+    assert page.evaluate("cards.length") == 1
+    page.route("**/api/people", lambda route: route.fulfill(status=500))
+    page.get_by_placeholder("Name").fill("Sam")
+    page.get_by_role("button", name="Fill in the rest").click()
+    page.get_by_text("Try that card again").wait_for()
+    assert page.get_by_placeholder("Name").input_value() == "Sam"
+
+
 def _one_unnamed_card() -> dict:
     picture = {"track": 1, "t": 6.0, "box": [500, 500, 620, 900], "clips": [1], "seconds": 57}
-    return {"ready": True, "named": 0, "filled": 0, "names": [], "cards": [{"shirt": None, "name": None, "pictures": [picture]}]}
+    return {"ready": True, "named": 0, "filled": 0, "names": [], "video": VIDEO_ID, "cards": [{"shirt": None, "name": None, "pictures": [picture]}]}
 
 
 def test_guesses_step_waits_until_no_pictures_are_left(page: Page, match: Match) -> None:

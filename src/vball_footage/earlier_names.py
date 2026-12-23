@@ -128,4 +128,5 @@ def names_from_earlier(found: People, earlier: People, on_court: Iterable[int] |
     names = {player.id: player.name for player in earlier.roster.players}
     players = [Player(player.id, player.name, nickname=player.nickname) for player in earlier.roster.players]
     roster = fill_in(Roster(players, []), {match.track: names[match.label] for match in matches if match.label in names})
-    return replace(roster, other_team=sorted(match.track for match in matches if match.label == OTHER_TEAM))
+    # filled is for Fill in the rest: these names were there before anyone pressed it, so its undo must leave them.
+    return replace(roster, filled=[], other_team=sorted(match.track for match in matches if match.label == OTHER_TEAM))

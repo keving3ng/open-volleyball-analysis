@@ -142,7 +142,12 @@
   // Whether everything in a step was gone through, where only its page can tell; the server is told on the way out.
   function canCallFinished(step) {
     if (step.name === "guesses") return !guessesPending() && picturesLeft() === 0;
+    if (step.name === "trim") return isTrimUnsaved();
     return step.name === "names" && Boolean(window.nobodyLeftToName && window.nobodyLeftToName());
+  }
+
+  function isTrimUnsaved() {
+    return Boolean(window.isTrimUnsaved && window.isTrimUnsaved());
   }
 
   function goTo(name) {
@@ -246,10 +251,11 @@
     const buttons = [];
     const action = ACTIONS[step.name];
     const busy = step.name === "find" && ["running", "busy"].includes(state.find_players.state);
-    if (action && !busy && (!step.done || step.name === "stats")) buttons.push(button(action.label, action.run, "main"));
+    const wouldLoseTrim = step.name === "trim" && isTrimUnsaved();  // "Nothing to trim", when something was
+    if (action && !busy && !wouldLoseTrim && (!step.done || step.name === "stats")) buttons.push(button(action.label, action.run, "main"));
     const next = state.steps[state.steps.indexOf(step) + 1];
     if (!next) return buttons;
-    const onward = button(`Next: ${next.title}`, () => leaveFor(step, next), step.done || !action ? "main" : "");
+    const onward = button(`Next: ${next.title}`, () => leaveFor(step, next), step.done || !action || wouldLoseTrim ? "main" : "");
     if (step.done) onward.title = whatBlocks(next);
     else if (!canCallFinished(step)) onward.title = `Finish “${step.title}” first`;
     onward.disabled = onward.title !== "";

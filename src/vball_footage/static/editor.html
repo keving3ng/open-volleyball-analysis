@@ -134,7 +134,9 @@
   #libraryLink { color: #9aa0a6; font-size: 13px; text-decoration: none; margin-right: 12px; }
   #libraryLink:hover { color: #e8e8e8; }
   #videoName { color: #9aa0a6; font-weight: 400; font-size: 0.7em; }
-  .handle { position: absolute; top: -6px; bottom: -6px; width: 12px; margin-left: -6px; background: #fff; border-radius: 3px; cursor: ew-resize; }
+  .courtTime { display: none; position: absolute; left: 10px; bottom: 8px; z-index: 5; padding: 2px 8px; border-radius: 4px; background: rgba(0, 0, 0, 0.7); font-variant-numeric: tabular-nums; pointer-events: none; }
+  body[data-step="court"] .courtTime { display: block; }
+  .handle { z-index: 2; position: absolute; top: -6px; bottom: -6px; width: 12px; margin-left: -6px; background: #fff; border-radius: 3px; cursor: ew-resize; }
   .playhead { position: absolute; top: -8px; bottom: -8px; width: 2px; background: #ffcc00; pointer-events: none; }
   .moreTools summary { cursor: pointer; color: #9aa0a6; padding: 6px 4px; }
   .moreTools[open] { flex-basis: 100%; }
@@ -372,6 +374,7 @@
 </div>
 <div class="courtBar" id="courtBar" hidden>
   <span id="courtNote">Drag the yellow court corners onto the court lines, and the blue net post tops and white post feet onto the posts. Corners can go off the edge of the video.</span>
+  <button id="goToMove" hidden>Go to where the camera moved</button>
   <span id="cameraNote" hidden><span id="cameraText"></span> <button id="cameraUse"></button></span>
   <label title="Optional: lets distances show in metres">Court length m <input type="number" id="courtLength" min="0" step="0.1"></label>
   <label>width m <input type="number" id="courtWidth" min="0" step="0.1"></label>
@@ -392,6 +395,7 @@
   <div class="gapBadge" id="gapBadge">Between clips</div>
   <div class="overlay"><span id="overlayIcon">&#9654;</span><span id="overlayTime">0:00 / 0:00</span></div>
   <canvas id="courtStill" class="courtStill" hidden></canvas>
+  <span id="courtTime" class="courtTime" title="Where you are in the video: ← and → move it"></span>
   <canvas id="courtLoupe" class="courtLoupe" width="220" height="220" hidden></canvas>
   <div id="courtShield" class="courtShield" hidden></div>
   <svg id="courtLayer" class="courtLayer" viewBox="0 0 1920 1080" hidden></svg>
@@ -971,7 +975,7 @@
         requestSeek(which === "start" ? trim.start : trim.end);
         render();
       };
-      handle.onpointerup = () => { handle.onpointermove = null; };
+      handle.onpointerup = () => { handle.onpointermove = null; window.refreshGuide(); };  // Next can now be pressed
     });
   }
   dragHandle("start", handles.start);
@@ -990,6 +994,7 @@
       trim.end = Math.max(video.currentTime, trim.start + MIN_TRIM_GAP);
       showEndZoom();
     }
+    window.refreshGuide();
     showSnackbar(`${activeTrim === "start" ? "Trim start" : "Trim end"} set to ${video.currentTime.toFixed(1)}s`);
   }
 
@@ -1161,6 +1166,9 @@
   }
 
   window.saveTrimForGuide = saveTrim;
+  // Set but not saved: Next saves it, and leaving any other way asks first.
+  window.isTrimUnsaved = () => inTrimMode && lastSaved !== null && (trim.start !== lastSaved.trim.start || trim.end !== lastSaved.trim.end);
+  window.addEventListener("beforeunload", (event) => { if (window.isTrimUnsaved()) event.preventDefault(); });
 
   document.getElementById("save").addEventListener("click", saveTrim);
 
@@ -2109,6 +2117,7 @@
         hideLoupe();
         isDraggingCorner = false;
         isDraggingCourt = false;
+        fitStageToBar();
         askedForLines = false;
         window.removeEventListener("pointermove", move);
         window.removeEventListener("pointerup", stop);
@@ -2133,7 +2142,8 @@
       ? ` This fit is for ${clock(courtMap.valid_from)} to ${courtMap.valid_to == null ? "the end" : clock(courtMap.valid_to)}.` : "";
     document.getElementById("courtNote").textContent = (courtSaved
       ? "Court saved. Drag any point to adjust it: changes save by themselves."
-      : "Not saved yet. Corners can go off the edge of the video.") + hiddenCornerNote() + which + unfittedMoveNote();
+      : "Not saved yet. Corners can go off the edge of the video.") + hiddenCornerNote() + which + stillGuessedNote() + unfittedMoveNote();
+    document.getElementById("goToMove").hidden = !unfittedMoves().length;
   }
 
   function hiddenCornerNote() {
@@ -2143,6 +2153,7 @@
 
   // Times the camera itself seems to move (found from the still parts of the picture); fetched once.
   let cameraMoves = [];
+  const AFTER_MOVE_SECONDS = 1;
   const FIT_NEAR_MOVE_SECONDS = 30;  // a fit starting this close after a move covers it
 
   async function loadCameraMoves() {
@@ -2150,10 +2161,25 @@
     showCourtNote();
   }
 
-  function unfittedMoveNote() {
+  function stillGuessedNote() {
+    const guessed = courtMaps.filter((map) => map !== courtMap && map.source === "guess");
+    return guessed.map((map) => ` The fit from ${clock(map.valid_from)} is still our first guess: look at it too.`).join("");
+  }
+
+  function goToMove() {
+    const [move] = unfittedMoves();
+    if (move) video.currentTime = Math.min(move.end + AFTER_MOVE_SECONDS, duration);
+  }
+  document.getElementById("goToMove").addEventListener("click", goToMove);
+
+  function unfittedMoves() {
     // A move with no fit starting near it leaves the court lines in the wrong place from then on.
-    const unfitted = cameraMoves.filter((move) => !courtMaps.some((map) =>
+    return cameraMoves.filter((move) => !courtMaps.some((map) =>
       map.valid_from >= move.start - FIT_NEAR_MOVE_SECONDS && map.valid_from <= move.end + FIT_NEAR_MOVE_SECONDS));
+  }
+
+  function unfittedMoveNote() {
+    const unfitted = unfittedMoves();
     if (!unfitted.length) return "";
     const times = unfitted.map((move) => clock(move.end)).join(", ");
     return ` The camera seems to move around ${times}: go just after it and press Camera moved here.`;
@@ -2267,8 +2293,23 @@
     }
   }
 
+  const LINES_SETTLE_MS = 400;
+  let linesTimer = null;
+
+  function floorLinesOutOfDate() {
+    // Lines from another moment can be in the wrong place, once the camera has moved.
+    document.getElementById("courtTime").textContent = clock(video.currentTime);
+    if (!courtShown) return;
+    floorLines = [];
+    lineCrossings = [];
+    clearTimeout(linesTimer);
+    linesTimer = setTimeout(loadFloorLines, LINES_SETTLE_MS);
+  }
+
   async function loadFloorLines() {
-    const response = await fetch(`/api/court/lines?t=${video.currentTime.toFixed(2)}`);
+    const time = video.currentTime;
+    const response = await fetch(`/api/court/lines?t=${time.toFixed(2)}`);
+    if (video.currentTime !== time) return;  // moved on since: that moment gets its own
     if (!response.ok) { showSnackbar("Couldn't look for lines in this frame"); return; }
     floorLines = (await response.json()).lines;
     findCrossings();
@@ -2485,7 +2526,6 @@
       return;
     }
     await showClearFrame();
-    video.addEventListener("seeked", loadFloorLines, { once: true });
   }
 
   async function showClearFrame() {
@@ -2540,14 +2580,16 @@
   });
   document.getElementById("courtDone").addEventListener("click", toggleCourt);
   // The bar's height changes with its note; keep the picture right above it.
-  new ResizeObserver(() => {
-    if (!courtShown) return;
+  function fitStageToBar() {
+    if (!courtShown || isDraggingCourt) return;  // the picture must not move under a point being dragged
     fitCourtBar();
     if (courtView) layoutCourtStage();
-  }).observe(courtBar);
+  }
+  new ResizeObserver(fitStageToBar).observe(courtBar);
   video.addEventListener("loadedmetadata", () => { if (courtShown) placeCourtLayer(); });
   video.addEventListener("seeked", drawCourtStill);
   video.addEventListener("seeked", showCourtMapForTime);
+  video.addEventListener("seeked", floorLinesOutOfDate);
   document.getElementById("cameraMoved").addEventListener("click", cameraMovedHere);
 
 

@@ -53,6 +53,9 @@
 
   // The video this page was opened for. Opening another in a second tab switches the server to that one, so every
   // save says which video it is for, and the server refuses one meant for another.
+  // Back can bring a page out of memory as it was, without what was changed since.
+  window.addEventListener("pageshow", (event) => { if (event.persisted) window.location.reload(); });
+
   const pageVideo = document.documentElement.dataset.video;
   const sendRequest = window.fetch.bind(window);
   if (pageVideo) {

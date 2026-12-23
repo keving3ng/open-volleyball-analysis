@@ -5,7 +5,7 @@ from vball_footage.fill_names import names_to_fill
 from vball_footage.people import Clip
 from vball_footage.roster import NotThem, Player, Roster
 from vball_footage.tracking import APPEARANCE_BINS
-from vball_footage.whole_video import solve
+from vball_footage.whole_video import WholeVideo
 
 PLAIN = np.eye(APPEARANCE_BINS)[-1]
 SIZE = 12
@@ -26,7 +26,7 @@ def _game(rallies: int = 6, people: int = 3) -> list[Clip]:
 
 
 def test_one_named_clip_each_names_everyone() -> None:
-    guesses = solve(_game(), {10: "Ann", 11: "Bo", 12: "Cy"})
+    guesses = WholeVideo(_game()).solve({10: "Ann", 11: "Bo", 12: "Cy"})
     assert {track: guess.who for track, guess in guesses.items()} == {
         10 * rally + person: name for rally in range(2, 7) for person, name in enumerate(("Ann", "Bo", "Cy"))}
 
@@ -34,11 +34,11 @@ def test_one_named_clip_each_names_everyone() -> None:
 def test_a_clip_like_two_people_is_whoever_is_not_already_there() -> None:
     clips = [clip for clip in _game() if clip.track != 60]
     unclear = _clip(60, 0, 600, towards=1, how_far=0.55)  # a little more like Bo, who is on screen then
-    assert solve([*clips, unclear], {10: "Ann", 11: "Bo", 12: "Cy"})[60].who == "Ann"
+    assert WholeVideo([*clips, unclear]).solve({10: "Ann", 11: "Bo", 12: "Cy"})[60].who == "Ann"
 
 
 def test_nobody_is_named_from_one_name() -> None:
-    assert solve(_game(), {10: "Ann"}) == {}
+    assert WholeVideo(_game()).solve({10: "Ann"}) == {}
 
 
 def test_someone_never_named_stays_unnamed() -> None:

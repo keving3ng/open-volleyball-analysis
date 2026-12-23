@@ -12,12 +12,11 @@ teammate's.
 """
 
 import heapq
-from collections import defaultdict
 from dataclasses import dataclass
 
 import numpy as np
 
-from vball_footage.people import Clip, by_team, seen_together
+from vball_footage.people import Clip, by_team, clips_together
 
 DIRECTIONS = 80  # main directions looks differ in: more adds noise when only a few clips are named
 ROUNDS = 6
@@ -42,6 +41,7 @@ class Guess:
 
 @dataclass(frozen=True)
 class _Team:
+    clips: list[Clip]
     looks: np.ndarray
     samples: np.ndarray
     together: list[np.ndarray]  # per clip, the clips on screen at the same moments
@@ -56,39 +56,32 @@ def _unit(rows: np.ndarray) -> np.ndarray:
     return rows / np.maximum(np.linalg.norm(rows, axis=-1, keepdims=True), TINY)
 
 
-def _clips_together(clips: list[Clip]) -> list[np.ndarray]:
-    at: dict[float, list[int]] = defaultdict(list)
-    for index, clip in enumerate(clips):
-        for time in clip.times:
-            at[time].append(index)
-    pairs = {(first, second) for present in at.values() for first in present for second in present if first < second}
-    together: list[list[int]] = [[] for _ in clips]
-    for first, second in pairs:
-        if seen_together(clips[first].times, clips[second].times):
-            together[first].append(second)
-            together[second].append(first)
-    return [np.array(others, dtype=int) for others in together]
-
-
 def _team(clips: list[Clip]) -> _Team:
     samples = np.array([len(clip.times) for clip in clips], dtype=float)
     looks = np.stack([clip.look for clip in clips]).astype(float)
     centred = looks - np.average(looks, axis=0, weights=samples)
     _, _, directions = np.linalg.svd(centred * np.sqrt(samples)[:, None], full_matrices=False)
-    return _Team(_unit(centred @ directions[:DIRECTIONS].T), samples, _clips_together(clips))
+    together = [np.array(sorted(others), dtype=int) for others in clips_together(clips)]
+    return _Team(clips, _unit(centred @ directions[:DIRECTIONS].T), samples, together)
 
 
-def _margin(row: np.ndarray, who: int) -> float:
-    return float(row[who] - np.delete(row, who).max())
+def _margins(alike: np.ndarray, who: np.ndarray) -> np.ndarray:
+    """How much more alike each clip is to the person it was given than to the next; 0 for a clip given nobody."""
+    given = np.flatnonzero(who >= 0)
+    others = alike[given].copy()
+    others[np.arange(len(given)), who[given]] = -np.inf
+    margins = np.zeros(len(who))
+    margins[given] = alike[given, who[given]] - others.max(axis=1)
+    return margins
 
 
 def _settle(alike: np.ndarray, team: _Team, checked: dict[int, int]) -> tuple[np.ndarray, np.ndarray]:
     """Who each clip is (-1 for nobody free) and by what margin: the surest first, nobody in two places at once."""
     count = len(alike)
     open_to = alike.copy()
-    who, margins = np.full(count, -1), np.zeros(count)
+    who = np.full(count, -1)
     for index, person in checked.items():
-        who[index], margins[index] = person, MAX_MARGIN
+        who[index] = person
         open_to[team.together[index], person] = TAKEN
     patience = np.sqrt(np.minimum(1.0, team.samples / LONG_CLIP_SAMPLES))
 
@@ -107,12 +100,14 @@ def _settle(alike: np.ndarray, team: _Team, checked: dict[int, int]) -> tuple[np
         person = int(open_to[index].argmax())
         if open_to[index, person] == TAKEN:
             continue
-        who[index], margins[index] = person, _margin(alike[index], person)
+        who[index] = person
         for other in team.together[index]:
             if other in waiting and open_to[other, person] != TAKEN:
                 open_to[other, person] = TAKEN
                 waiting[other] = urgency(other)
                 heapq.heappush(queue, (-waiting[other], other))
+    margins = _margins(alike, who)
+    margins[list(checked)] = MAX_MARGIN
     return who, margins
 
 
@@ -145,12 +140,11 @@ def _likeness(looks: np.ndarray, chosen: np.ndarray, who: np.ndarray, weights: n
     return looks @ _unit(average).T
 
 
-def _solve_team(clips: list[Clip], checked_names: dict[int, str]) -> dict[int, Guess]:
+def _solve_team(team: _Team, checked_names: dict[int, str]) -> dict[int, Guess]:
     names = sorted(set(checked_names.values()))
     if len(names) < 2 or all(name.startswith(UNKNOWN) for name in names):
         return {}  # nobody to tell apart, or nobody named
-    team = _team(clips)
-    checked = {index: names.index(checked_names[clip.track]) for index, clip in enumerate(clips) if clip.track in checked_names}
+    checked = {index: names.index(checked_names[clip.track]) for index, clip in enumerate(team.clips) if clip.track in checked_names}
     chosen = np.array(list(checked), dtype=int)
     learned = np.array([checked[index] for index in chosen])
     alike = _likeness(team.looks, chosen, learned, np.ones(len(chosen)), len(names))
@@ -163,18 +157,24 @@ def _solve_team(clips: list[Clip], checked_names: dict[int, str]) -> dict[int, G
         middle = np.average(team.looks[chosen], axis=0, weights=weights)
         looks = _unit((team.looks - middle) @ _apart_directions(team.looks[chosen], learned, weights))
         who, margins = _settle(_likeness(looks, chosen, learned, weights, len(names)), team, checked)
-    return {clip.track: Guess(names[who[index]], float(margins[index])) for index, clip in enumerate(clips)
+    return {clip.track: Guess(names[who[index]], float(margins[index])) for index, clip in enumerate(team.clips)
             if index not in checked and who[index] >= 0}
 
 
-def solve(clips: list[Clip], checked_names: dict[int, str]) -> dict[int, Guess]:
-    """Who every other clip shows, from the clips whose person is known. Each team in a bright shirt of its own is
-    solved apart."""
-    guesses: dict[int, Guess] = {}
-    for team in by_team(clips):
-        tracks = {clip.track for clip in team}
-        guesses |= _solve_team(team, {track: name for track, name in checked_names.items() if track in tracks})
-    return guesses
+class WholeVideo:
+    """A video's clips made ready once, to be solved from one set of names after another. Each team in a bright shirt
+    of its own is solved apart."""
+
+    def __init__(self, clips: list[Clip]) -> None:
+        self._teams = [_team(team) for team in by_team(clips)]
+
+    def solve(self, checked_names: dict[int, str]) -> dict[int, Guess]:
+        """Who every other clip shows, from the clips whose person is known."""
+        guesses: dict[int, Guess] = {}
+        for team in self._teams:
+            tracks = {clip.track for clip in team.clips}
+            guesses |= _solve_team(team, {track: name for track, name in checked_names.items() if track in tracks})
+        return guesses
 
 
 def sure_names(guesses: dict[int, Guess]) -> dict[int, str]:

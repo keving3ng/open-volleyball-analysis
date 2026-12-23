@@ -1,7 +1,8 @@
 import numpy as np
 
-from vball_footage.people import Card, Clip, card_json, cards_left, people_cards
-from vball_footage.tracking import APPEARANCE_BINS
+from vball_footage.people import Card, Clip, _most_overlaps, card_json, cards_left, people_cards
+from vball_footage.person_change import most_overlap
+from vball_footage.tracking import APPEARANCE_BINS, Detection
 
 PLAIN, PINK = np.eye(APPEARANCE_BINS)[-1], np.eye(APPEARANCE_BINS)[11]
 
@@ -60,3 +61,10 @@ def test_someone_seen_too_little_gets_a_card_once_the_others_are_named() -> None
     assert {clip.track for card in cards_left(clips, {}) for clip in card.clips} == {1, 2}
     left = cards_left(clips, {1: "Ann", 2: "Bo"})
     assert [[clip.track for clip in card.clips] for card in left] == [[3]]
+
+
+def test_overlaps_worked_out_together_match_one_at_a_time() -> None:
+    corners = np.random.default_rng(1).uniform(0, 300, (12, 2))
+    found = [Detection((x, y, x + 120, y + 260), 1.0, PLAIN, None, None) for x, y in corners.tolist()]
+    for boxes in (found, found[:1], []):
+        assert _most_overlaps(boxes).tolist() == [most_overlap(box, boxes) for box in boxes]

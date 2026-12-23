@@ -9,6 +9,7 @@ a card were its main person's (about 65% before clips were cut where the person 
 rallies, 95%.
 """
 
+from collections import defaultdict
 from dataclasses import dataclass, replace
 from pathlib import Path
 
@@ -16,8 +17,8 @@ import cv2
 import numpy as np
 
 from vball_footage.court import frame_at
-from vball_footage.person_change import box_details, box_key, most_overlap
-from vball_footage.tracking import CLEAR_OVERLAP, HUE_BINS, load_frames
+from vball_footage.person_change import box_details, box_key
+from vball_footage.tracking import CLEAR_OVERLAP, HUE_BINS, Detection, load_frames
 
 SAMPLE_SECONDS = 0.25
 MIN_SEED_SAMPLES = 16  # 4 seconds: shorter clips are too unsure to start a person from
@@ -77,14 +78,28 @@ def _from_average(clips: list[Clip]) -> list[Clip]:
     return [replace(clip, look=_unit(clip.look - average)) for clip in clips]
 
 
+def _most_overlaps(found: list[Detection]) -> np.ndarray:
+    """As most_overlap in person_change.py, for every box of a frame at once: a match has a million pairs."""
+    if len(found) < 2:
+        return np.zeros(len(found))
+    boxes = np.array([box.box for box in found])
+    sides = np.minimum(boxes[:, None, 2:], boxes[None, :, 2:]) - np.maximum(boxes[:, None, :2], boxes[None, :, :2])
+    shared = np.maximum(sides, 0.0).prod(axis=2)
+    areas = (boxes[:, 2:] - boxes[:, :2]).prod(axis=1)
+    union = areas[:, None] + areas[None, :] - shared
+    overlaps = np.where(union > 0, shared / np.maximum(union, TINY), 0.0)
+    np.fill_diagonal(overlaps, 0.0)
+    return overlaps.max(axis=1)
+
+
 def _boxes_shown(detections: Path) -> dict[tuple[float, tuple[float, ...]], _BoxLook]:
     """What every detected box shows, for videos tracked since body colours were saved."""
     frames = load_frames(detections)
     details = box_details(frames)
     if not details:
         return {}
-    return {box_key(time, box.box): _BoxLook(details[box_key(time, box.box)], box.appearance, most_overlap(box, found) < CLEAR_OVERLAP)
-            for time, found in frames for box in found}
+    return {box_key(time, box.box): _BoxLook(details[box_key(time, box.box)], box.appearance, bool(overlap < CLEAR_OVERLAP))
+            for time, found in frames for box, overlap in zip(found, _most_overlaps(found), strict=True)}
 
 
 def clips_from(stretches: list[dict], detections: Path) -> list[Clip]:
@@ -108,6 +123,21 @@ def clips_from(stretches: list[dict], detections: Path) -> list[Clip]:
 def seen_together(first: frozenset[float], second: frozenset[float]) -> bool:
     shared = len(first & second)
     return shared > 1 and shared >= TOGETHER_SHARE * min(len(first), len(second))
+
+
+def clips_together(clips: list[Clip]) -> list[set[int]]:
+    """For each clip, the places in the list of those on screen with it. Only clips sharing a moment are compared."""
+    at: dict[float, list[int]] = defaultdict(list)
+    for index, clip in enumerate(clips):
+        for time in clip.times:
+            at[time].append(index)
+    pairs = {(first, second) for present in at.values() for first in present for second in present if first < second}
+    together: list[set[int]] = [set() for _ in clips]
+    for first, second in pairs:
+        if seen_together(clips[first].times, clips[second].times):
+            together[first].add(second)
+            together[second].add(first)
+    return together
 
 
 def _join_alike(seeds: list[Clip]) -> list[list[Clip]]:
@@ -144,14 +174,19 @@ def _add_leftovers(groups: list[list[Clip]], leftovers: list[Clip]) -> None:
         return
     looks = _unit(np.stack([np.average([clip.look for clip in group], axis=0, weights=_weights(group)) for group in groups]))
     alike = {clip.track: looks @ clip.look for clip in leftovers}
+    everyone = [*leftovers, *(clip for group in groups for clip in group)]
+    together = {everyone[index].track: {everyone[other].track for other in others}
+                for index, others in enumerate(clips_together(everyone))}
+    members = [{clip.track for clip in group} for group in groups]
     for clip in sorted(leftovers, key=lambda clip: -float(alike[clip.track].max())):
         free = sorted(((float(likeness), index) for index, likeness in enumerate(alike[clip.track])
-                       if not any(seen_together(clip.times, other.times) for other in groups[index])), reverse=True)
+                       if together[clip.track].isdisjoint(members[index])), reverse=True)
         if not free or free[0][0] < MIN_JOIN:
             continue
         if len(free) > 1 and free[0][0] - free[1][0] < MIN_JOIN_MARGIN:
             continue
         groups[free[0][1]].append(clip)
+        members[free[0][1]].add(clip.track)
 
 
 def _shirt_hue(group: list[Clip]) -> int | None:

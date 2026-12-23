@@ -13,7 +13,7 @@ from vball_footage.whole_video import (
     SURE_MARGIN,
     UNKNOWN,
     Guess,
-    solve,
+    WholeVideo,
     sure_names,
     unknown_as,
 )
@@ -48,13 +48,14 @@ def names_to_fill(clips: list[Clip], names: dict[int, str], aside: set[int]) -> 
         if not any(clip.track in names for clip in card.clips):
             unanswered[number] = card
             known |= {clip.track: unknown_as(number) for clip in card.clips}
+    video = WholeVideo(clips)
     filled: dict[int, str] = {}
     for card in unanswered.values():
         tracks = {clip.track for clip in card.clips}
         if tracks & aside:
             continue
         others = {track: name for track, name in known.items() if track not in tracks}
-        again = _repeat_of(card, solve(clips, others))
+        again = _repeat_of(card, video.solve(others))
         if again is not None:
             filled |= dict.fromkeys(tracks, again)
-    return filled | sure_names(solve(clips, known | filled))
+    return filled | sure_names(video.solve(known | filled))

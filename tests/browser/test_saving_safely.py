@@ -2,8 +2,10 @@
 
 import json
 import shutil
+from collections.abc import Callable
 from pathlib import Path
 
+import pytest
 from conftest import VIDEO_ID, Match
 from playwright.sync_api import Page, expect
 
@@ -175,3 +177,46 @@ def test_rallies_labelled_in_another_tab_are_not_undone(page: Page, match: Match
     assert not refused.value.ok
     expect(page.locator("#touchTitle")).to_contain_text("changed in another tab")
     assert (match.review / "touches.json").read_text() == labelled
+
+
+def _wait_for_court(page: Page) -> None:
+    expect(page.locator("#courtNote")).to_contain_text("Court saved")
+    page.wait_for_function("cameraFound !== null")
+
+
+def _change_clip(page: Page) -> None:
+    page.keyboard.press("e")
+
+
+def _change_name(page: Page) -> None:
+    page.evaluate("roster.players[0].name += ' again'; saveRoster()")
+
+
+@pytest.mark.parametrize(("step", "ready", "change", "file", "note"), [
+    ("court", _wait_for_court, _drag_first_corner, "court.json", "#courtNote"),
+    ("clips&t=20", lambda page: page.wait_for_function("selected >= 0 && lastSaved"), _change_clip, "spans.json", "#snackbar"),
+    ("guesses&mode=players&t=20", lambda page: page.wait_for_function("roster.players.length === 3 && playerTracks"),
+     _change_name, "roster.json", "#snackbar"),
+])
+def test_a_tab_opened_earlier_does_not_undo_another(  # noqa: PLR0913, PLR0917 - the parts of one case
+    page: Page, match: Match, step: str, ready: Callable[[Page], None], change: Callable[[Page], None], file: str, note: str,
+) -> None:
+    # Bug: the court, the clips and the names are each saved whole, so an older tab put back what it had opened with.
+    path = "**/api/" + {"court.json": "court", "spans.json": "spans", "roster.json": "roster"}[file]
+    page.context.route("**/api/court/frame", lambda route: route.fulfill(json={"time": 10.0, "people": 0}))
+    second = page.context.new_page()
+    for tab in (page, second):
+        tab.goto(f"{match.address}/edit?video={VIDEO_ID}&step={step}")
+        ready(tab)
+    for _ in range(2):  # a tab's own saves still follow one another
+        with second.expect_response(path) as kept:
+            change(second)
+        assert kept.value.ok
+        second.wait_for_timeout(300)
+    saved = (match.review / file).read_text()
+    page.bring_to_front()
+    with page.expect_response(path) as refused:
+        change(page)
+    assert not refused.value.ok
+    expect(page.locator(note)).to_contain_text("changed in another tab")
+    assert (match.review / file).read_text() == saved

@@ -338,7 +338,6 @@
   video.addEventListener("pause", () => { document.getElementById("play").firstChild.textContent = "Play "; });
 
   // The Back button can show the page as it was left, before what other pages have saved since.
-  window.addEventListener("pageshow", (event) => { if (event.persisted) window.location.reload(); });
 
   load().then((loaded) => { if (loaded) show(nextOpen(0)); });
   drawRing();

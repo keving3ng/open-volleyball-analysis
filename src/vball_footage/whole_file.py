@@ -12,6 +12,7 @@ def write_whole(path: Path, text: str) -> None:
     os.replace(part, path)
 
 
-def version_of(path: Path) -> str:
-    """Tells whether a file is still what someone read earlier."""
-    return hashlib.sha256(path.read_bytes()).hexdigest() if path.exists() else "none"
+def version_of(*paths: Path) -> str:
+    """Tells whether files are still what someone read earlier."""
+    contents = [hashlib.sha256(path.read_bytes()).hexdigest() if path.exists() else "none" for path in paths]
+    return hashlib.sha256(" ".join(contents).encode()).hexdigest()

@@ -229,13 +229,15 @@
   const OTHER_TEAM = "other_team";  // stored as the toucher when someone on the other team touched it
 
   async function load() {
-    const [state, results] = await Promise.all(["/api/touches", "/api/outcomes"].map(async (path) => (await fetch(path)).json()));
+    const [state, results] = await Promise.all(["/api/touches", "/api/outcomes"].map(async (path) => {
+      const response = await fetch(path);
+      versions[path] = response.headers.get("X-Version");
+      return response.json();
+    }));
     // Both lists are the saved clips in order.
     rallies = state.rallies.map((rally, index) => ({ ...rally, winner: results.rallies[index].winner,
                                                      how: results.rallies[index].how, guess: results.rallies[index].guess,
                                                      howGuess: results.rallies[index].how_guess }));
-    versions["/api/touches"] = state.version;
-    versions["/api/outcomes"] = results.version;
     howList = results.how;
     noPoint = results.no_point;
     replayed = results.replayed;
@@ -470,11 +472,11 @@
     lastSave = lastSave.then(async () => {
       const response = await fetch(path, { method: "PUT", headers: { "Content-Type": "application/json", "X-Version": versions[path] }, body })
         .catch(() => null);
-      const saved = response && response.ok ? await response.json().catch(() => null) : null;
+      const saved = Boolean(response && response.ok);
       savesLeft -= 1;
       notSaved = (response && WHY_NOT_SAVED[response.status]) || EDITOR_GONE;
-      if (saved) versions[path] = saved.version;
-      return Boolean(saved);
+      if (saved) versions[path] = response.headers.get("X-Version");
+      return saved;
     });
     return lastSave;
   }
@@ -1372,7 +1374,6 @@
   window.addEventListener("beforeunload", (event) => { if (savesLeft > 0 || isUnsaved) event.preventDefault(); });
 
   // The Back button can show the page as it was left, before what other pages have saved since.
-  window.addEventListener("pageshow", (event) => { if (event.persisted) window.location.reload(); });
 
   load();
 </script>

@@ -1135,17 +1135,43 @@
     });
     clipsSaving = clipsSaving.then(() => sendClips(body));
     const isSaved = await clipsSaving;
-    const message = isSaved ? successMessage : "Save failed. Your change is not saved.";
+    const message = isSaved ? successMessage : clipsProblem;
     setStatus(message);
     showSnackbar(message);
     if (window.refreshGuide) window.refreshGuide();
     return isSaved;
   }
 
+  // ---- The court, the clips and the names are each saved whole, so each save says which version it was made from.
+  // The server refuses one made before another tab's save, which it would undo.
+  const CHANGED_ELSEWHERE = 412;
+  const versions = {};
+
+  async function readSaved(path) {
+    const response = await fetch(path);
+    versions[path] = response.headers.get("X-Version");
+    return response.json();
+  }
+
+  async function putSaved(path, body, options = {}) {
+    // Null when the server didn't answer.
+    const headers = { "Content-Type": "application/json", ...(versions[path] ? { "X-Version": versions[path] } : {}) };
+    const response = await fetch(path, { method: "PUT", headers, body, ...options }).catch(() => null);
+    if (response?.ok) versions[path] = response.headers.get("X-Version");
+    return response;
+  }
+
+  function changedElsewhereNote(what) {
+    return `Not saved: the ${what} changed in another tab. Reload this page, then make this change again.`;
+  }
+
   let clipsSaving = Promise.resolve();  // saves go one after another, so an older one can never land last
 
+  let clipsProblem = "";  // why the last save failed, if it did
+
   async function sendClips(body) {
-    const response = await fetch("/api/spans", { method: "PUT", headers: { "Content-Type": "application/json" }, body }).catch(() => null);
+    const response = await putSaved("/api/spans", body);
+    clipsProblem = response?.status === CHANGED_ELSEWHERE ? changedElsewhereNote("clips were") : "Save failed. Your change is not saved.";
     return Boolean(response?.ok);
   }
 
@@ -2376,6 +2402,7 @@
       showCourtNote();
       return;
     }
+    versions["/api/court"] = response.headers.get("X-Version");
     const state = await response.json();
     courtProblem = "";
     courtMaps = state.maps.map(editableCourt);
@@ -2458,6 +2485,7 @@
   function whyNotSaved(response) {
     if (!response) return "Not saved: the editor server didn't answer. Press Save court to try again.";
     if (response.status === ANOTHER_VIDEO) return "Not saved: another video was opened in another tab.";
+    if (response.status === CHANGED_ELSEWHERE) return changedElsewhereNote("court was");
     return "Not saved: the corners must go round the court without crossing.";
   }
 
@@ -2473,8 +2501,7 @@
     courtMap = maps[index];
     const sent = courtChanges;
     // keepalive: a save just before the page closes still goes through.
-    const response = await fetch("/api/court", { method: "PUT", headers: { "Content-Type": "application/json" },
-                                                 body: JSON.stringify({ maps }), keepalive: true }).catch(() => null);
+    const response = await putSaved("/api/court", JSON.stringify({ maps }), { keepalive: true });
     if (sent !== courtChanges) return;  // changed again since: that change has its own save
     if (!response || !response.ok) {
       courtProblem = whyNotSaved(response);
@@ -3373,10 +3400,14 @@
     drawPlayers();
     // One after another, so an older save can never land last.
     latestSave = latestSave
-      .then(() => fetch("/api/roster", { method: "PUT", headers: { "Content-Type": "application/json" }, body: current }))
-      .then((response) => { if (!response.ok) showSnackbar("Names not saved: the server refused them"); else loadSuggestions(); })
-      .catch(() => showSnackbar("Names not saved: the editor server is not running"));
+      .then(() => putSaved("/api/roster", current))
+      .then((response) => { if (response?.ok) loadSuggestions(); else showSnackbar(whyNamesNotSaved(response)); });
     return latestSave;
+  }
+
+  function whyNamesNotSaved(response) {
+    if (!response) return "Names not saved: the editor server is not running";
+    return response.status === CHANGED_ELSEWHERE ? changedElsewhereNote("names were") : "Names not saved: the server refused them";
   }
 
   function unnameTrack(track) {
@@ -4240,7 +4271,7 @@
     if (playerTracks === null) {
       const response = await fetch("/api/tracks");
       playerTracks = response.ok ? (await response.json()).tracks : null;
-      roster = await (await fetch("/api/roster")).json();
+      roster = await readSaved("/api/roster");
       roster.not_named = roster.not_named || [];
       roster.skipped = roster.skipped || [];
       roster.accepted = roster.accepted || [];
@@ -4503,7 +4534,7 @@
 
   async function load() {
     showLibraryLink();
-    const data = await (await fetch("/api/spans")).json();
+    const data = await readSaved("/api/spans");
     duration = data.duration;
     autoSpans = data.spans;
     rejectedSpans = data.rejected || [];

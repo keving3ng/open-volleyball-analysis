@@ -329,7 +329,7 @@ def make_handler(session: EditorSession, port: int) -> type[BaseHTTPRequestHandl
 
         def _get_video_route(self, files: EditorFiles) -> None:
             if self.path == "/api/spans":
-                self._send_bytes(_read_state(files).encode(), "application/json")
+                self._send_saved([files.spans_json, files.trim_json], lambda: json.loads(_read_state(files)))
             elif self.path == "/api/guide":
                 self._send_bytes(json.dumps(session.guide(files)).encode(), "application/json")
             elif self.path == "/api/tracks":
@@ -343,8 +343,8 @@ def make_handler(session: EditorSession, port: int) -> type[BaseHTTPRequestHandl
                 body = _people_state(files) | {"names": known_names(session.roster_paths())}
                 self._send_bytes(json.dumps(body).encode(), "application/json")
             elif self.path == "/api/roster":
-                roster = read_roster(files.spans_json.parent / ROSTER_FILE_NAME)
-                self._send_bytes(json.dumps(asdict(roster)).encode(), "application/json")
+                path = files.spans_json.parent / ROSTER_FILE_NAME
+                self._send_saved([path], lambda: asdict(read_roster(path)))
             elif self.path.startswith("/api/cut"):
                 self._send_cut(files, parse_qs(urlsplit(self.path).query))
             elif self.path.startswith("/api/stretch"):
@@ -367,7 +367,7 @@ def make_handler(session: EditorSession, port: int) -> type[BaseHTTPRequestHandl
             elif self.path == "/api/doubts":
                 self._send_bytes(json.dumps(doubts_state(files.spans_json.parent, _saved_spans(files))).encode(), "application/json")
             elif self.path == "/api/touches":
-                self._send_bytes(json.dumps(_touches_page(files) | {"version": version_of(files.spans_json.parent / TOUCHES_FILE_NAME)}).encode(), "application/json")
+                self._send_saved([files.spans_json.parent / TOUCHES_FILE_NAME], lambda: _touches_page(files))
             elif self.path.startswith("/api/touches/choices"):
                 time = _float_or_none(parse_qs(urlsplit(self.path).query).get("t", [""])[0])
                 guess = _touchers_at(files, time) if time is not None else {"choices": [], "chance": None}
@@ -379,15 +379,14 @@ def make_handler(session: EditorSession, port: int) -> type[BaseHTTPRequestHandl
                 path = _ball_path(files, start, end) if start is not None and end is not None else []
                 self._send_bytes(json.dumps({"path": path}).encode(), "application/json")
             elif self.path == "/api/outcomes":
-                state = _outcomes_page(files) | {"version": version_of(files.spans_json.parent / OUTCOMES_FILE_NAME)}
-                self._send_bytes(json.dumps(state).encode(), "application/json")
+                self._send_saved([files.spans_json.parent / OUTCOMES_FILE_NAME], lambda: _outcomes_page(files))
             elif self.path == "/api/court/frame":
                 self._send_bytes(json.dumps(_court_frame(files)).encode(), "application/json")
             elif self.path in ("/api/court", "/api/court?guess=1"):
                 trim = read_trim(files.trim_json)
                 fresh = self.path.endswith("?guess=1")
-                state = court_state(files.proxy, _court_path(files), trim[0] if trim else 0.0, fresh)
-                self._send_bytes(json.dumps(state).encode(), "application/json")
+                start = trim[0] if trim else 0.0
+                self._send_saved([_court_path(files)], lambda: court_state(files.proxy, _court_path(files), start, fresh))
             elif self.path == "/video":
                 self._send_video(files.video)
             elif self.path == "/proxy":
@@ -431,11 +430,7 @@ def make_handler(session: EditorSession, port: int) -> type[BaseHTTPRequestHandl
             if payload is None:
                 self.send_error(400)
                 return
-            duration = float(payload["duration"])
-            write_trim_json(duration, float(payload["trim_start"]), float(payload["trim_end"]), files.trim_json)
-            write_spans_json(_spans_from(payload, "spans"), duration, files.spans_json,
-                             rejected=_spans_from(payload, "rejected"), reviewed=_spans_from(payload, "reviewed"))
-            self._send_bytes(b'{"saved": true}', "application/json")
+            self._save_labels([files.spans_json, files.trim_json], partial(_write_clips, files, payload))
 
         def do_POST(self) -> None:  # noqa: N802 - http.server naming
             """POST /api/render renders the clips as last saved; POST /api/open switches library video."""
@@ -611,9 +606,13 @@ def make_handler(session: EditorSession, port: int) -> type[BaseHTTPRequestHandl
                 self.send_error(400, "Bad roster")
                 return
             review = files.spans_json.parent
-            write_roster(roster, review / ROSTER_FILE_NAME)
-            write_named_boxes(review / TRACKS_FILE_NAME, roster, review / BOXES_FILE_NAME)
-            self._send_bytes(b'{"saved": true}', "application/json")
+
+            def write() -> None:
+                write_roster(roster, review / ROSTER_FILE_NAME)
+                write_named_boxes(review / TRACKS_FILE_NAME, roster, review / BOXES_FILE_NAME)
+
+            with _ROSTER_LOCK:
+                self._save_labels([review / ROSTER_FILE_NAME], write)
 
         def _put_card_answer(self, files: EditorFiles) -> None:
             answer = answer_from(self._read_json()) if self._is_json() else None
@@ -633,20 +632,26 @@ def make_handler(session: EditorSession, port: int) -> type[BaseHTTPRequestHandl
             if touches is None:
                 self.send_error(400, "Bad touches")
                 return
-            self._save_labels(files.spans_json.parent / TOUCHES_FILE_NAME, partial(write_touches, touches))
+            path = files.spans_json.parent / TOUCHES_FILE_NAME
+            self._save_labels([path], partial(write_touches, touches, path))
 
-        def _save_labels(self, path: Path, write: Callable[[Path], None]) -> None:
-            """A page saves every rally at once, so one that read them before another tab's save would undo that save."""
+        def _send_saved(self, paths: list[Path], read: Callable[[], dict[str, object]]) -> None:
+            """What these files hold, with its version, for the page to say what it changed when it saves."""
+            version = version_of(*paths)  # first: a save landing in between must make this one out of date
+            self._send_bytes(json.dumps(read()).encode(), "application/json", version)
+
+        def _save_labels(self, paths: list[Path], write: Callable[[], None]) -> None:
+            """A page saves all of a kind at once, so one that read them before another tab's save would undo that save."""
             read = self.headers.get(VERSION_HEADER)
             with _LABELS_LOCK:
-                is_stale = read is not None and read != version_of(path)
+                is_stale = read is not None and read != version_of(*paths)
                 if not is_stale:
-                    write(path)
-                version = version_of(path)
+                    write()
+                version = version_of(*paths)
             if is_stale:
                 self.send_error(STALE, "Changed in another tab")
                 return
-            self._send_bytes(json.dumps({"saved": True, "version": version}).encode(), "application/json")
+            self._send_bytes(b'{"saved": true}', "application/json", version)
 
         def _put_doubt_answer(self, files: EditorFiles) -> None:
             """{"key", "is_right"} says a doubt is right as it is, or not after all; {"start", "how"} changes how a rally ended."""
@@ -665,7 +670,8 @@ def make_handler(session: EditorSession, port: int) -> type[BaseHTTPRequestHandl
             if outcomes is None:
                 self.send_error(400, "Bad rally outcomes")
                 return
-            self._save_labels(files.spans_json.parent / OUTCOMES_FILE_NAME, partial(write_outcomes, outcomes))
+            path = files.spans_json.parent / OUTCOMES_FILE_NAME
+            self._save_labels([path], partial(write_outcomes, outcomes, path))
 
         def _send_file_json(self, path: Path) -> None:
             if not path.exists():
@@ -678,8 +684,7 @@ def make_handler(session: EditorSession, port: int) -> type[BaseHTTPRequestHandl
             if maps is None:
                 self.send_error(400, "Bad court map")
                 return
-            write_court_maps(maps, _court_path(files))
-            self._send_bytes(b'{"saved": true}', "application/json")
+            self._save_labels([_court_path(files)], partial(write_court_maps, maps, _court_path(files)))
 
         def _is_json(self) -> bool:
             """A cross-site page cannot send application/json without a CORS preflight, which this server refuses."""
@@ -812,8 +817,10 @@ def make_handler(session: EditorSession, port: int) -> type[BaseHTTPRequestHandl
             self.send_header("Content-Length", "0")
             self.end_headers()
 
-        def _send_bytes(self, data: bytes, content_type: str) -> None:
+        def _send_bytes(self, data: bytes, content_type: str, version: str | None = None) -> None:
             self.send_response(200)
+            if version is not None:
+                self.send_header(VERSION_HEADER, version)
             self.send_header("Content-Type", content_type)
             self.send_header("Content-Length", str(len(data)))
             if not content_type.startswith("image/"):
@@ -958,6 +965,21 @@ class _PeopleFound:
     aside: set[int]
 
 
+_CLIPS_LOCK = threading.Lock()
+_LAST_CLIPS: dict[str, tuple[tuple[object, ...], list[Clip]]] = {}  # the last video's, as reading its looks is slow
+
+
+def _clips_of(stretches: list[dict], tracks_path: Path, detections: Path) -> list[Clip]:
+    """As clips_from, kept until the video is tracked again or a stretch is cut: naming someone changes neither."""
+    versions = tuple(path.stat().st_mtime_ns for path in (tracks_path, detections))
+    moments = tuple((int(stretch["id"]), tuple(sample["t"] for sample in stretch["samples"])) for stretch in stretches)
+    made_from = (detections, versions, moments)
+    with _CLIPS_LOCK:
+        if "last" not in _LAST_CLIPS or _LAST_CLIPS["last"][0] != made_from:
+            _LAST_CLIPS["last"] = (made_from, clips_from(stretches, detections))
+        return _LAST_CLIPS["last"][1]
+
+
 def _people_found(files: EditorFiles) -> _PeopleFound | None:
     """None until the video is tracked with looks saved."""
     review = files.spans_json.parent
@@ -967,7 +989,7 @@ def _people_found(files: EditorFiles) -> _PeopleFound | None:
     tracks = json.loads(tracks_path.read_text())["tracks"]
     roster = read_roster(review / ROSTER_FILE_NAME)
     stretches = stretches_of(tracks, roster)
-    clips = clips_from(stretches, detections)
+    clips = _clips_of(stretches, tracks_path, detections)
     if stretches and not clips:
         return None
     aside = {*roster.skipped, *roster.mixed, *roster.not_person, *roster.not_player, *roster.other_team}
@@ -1167,6 +1189,13 @@ def _ball_path(files: EditorFiles, start: float, end: float) -> list[list[float]
 
 def _court_path(files: EditorFiles) -> Path:
     return files.spans_json.parent / COURT_FILE_NAME
+
+
+def _write_clips(files: EditorFiles, payload: dict[str, object]) -> None:
+    duration = float(payload["duration"])
+    write_trim_json(duration, float(payload["trim_start"]), float(payload["trim_end"]), files.trim_json)
+    write_spans_json(_spans_from(payload, "spans"), duration, files.spans_json,
+                     rejected=_spans_from(payload, "rejected"), reviewed=_spans_from(payload, "reviewed"))
 
 
 def _read_state(files: EditorFiles) -> str:

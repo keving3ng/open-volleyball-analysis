@@ -268,6 +268,7 @@ def test_a_card_set_aside_after_typing_a_name_stays_aside_in_a_fill(page: Page, 
     page.get_by_placeholder("Name").fill("Newbie")
     page.evaluate("""() => {
         [...document.querySelectorAll("button")].find((button) => button.textContent === "Not playing").click();
+        document.getElementById("fill").focus();  // as a real click does first
         document.getElementById("fill").click();
     }""")
     page.get_by_text("Filled in 3 clips").wait_for()
@@ -281,6 +282,7 @@ def test_a_name_entered_just_before_a_fill_is_saved_again_when_its_save_fails(pa
     page.get_by_placeholder("Name").fill("Newbie")
     page.evaluate("""() => {
         document.querySelector(".card input").dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", cancelable: true }));
+        document.getElementById("fill").focus();  // as a real click does first
         document.getElementById("fill").click();
     }""")
     page.get_by_text("Filled in 3 clips").wait_for()

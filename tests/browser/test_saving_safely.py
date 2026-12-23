@@ -238,7 +238,7 @@ def test_names_are_saved_before_the_pictures_have_loaded(page: Page, match: Matc
     with page.expect_response("**/api/roster", timeout=5000):
         page.evaluate("roster.players[0].name = 'Saved'; saveRoster()")
     assert json.loads((match.review / "roster.json").read_text())["players"][0]["name"] == "Saved"
-    page.evaluate("picturesWaiting = []")
+    page.evaluate("picturesWaiting = picturesForLater = []")
     for picture in held:
         picture.abort()
 
@@ -277,7 +277,7 @@ def test_a_picture_never_answered_does_not_hold_up_the_rest(page: Page, match: M
     page.route("**/api/stretch*", lambda route: route.abort())
     _finish(match, "trim", "clips", "names")
     page.goto(f"{match.address}/edit?video={VIDEO_ID}&mode=players&step=guesses")
-    page.wait_for_function("guessesLeft !== null && picturesLoading === 0 && !picturesWaiting.length")  # its own are done
+    page.wait_for_function("guessesLeft !== null && picturesLoading === 0")  # its own are done
     page.evaluate("""() => {
       window.asked = [];
       for (let at = 0; at < 3; at += 1) loadPicture({ set src(url) { window.asked.push(url); } }, `picture ${at}`);
@@ -313,3 +313,41 @@ def _delay_next_save_of_names(page: Page) -> None:
         return send(path, options);
       };
     }""")
+
+
+def test_going_on_to_another_player_does_not_ask_for_the_guesses_again(page: Page, match: Match) -> None:
+    page.route("**/api/stretch*", lambda route: route.abort())
+    _finish(match, "trim", "clips", "names")
+    asked = []
+    page.on("request", lambda request: asked.append(request.url) if "/api/suggestions?start=0&" in request.url else None)
+    page.goto(f"{match.address}/edit?video={VIDEO_ID}&mode=players&step=guesses")
+    page.locator("#reviewTiles .reviewTile").first.wait_for()
+    before = len(asked)
+    page.locator("#guessPlayers li").first.click()
+    page.locator("#reviewTiles .reviewTile").first.wait_for()
+    assert len(asked) == before
+    page.locator("#reviewTiles .reviewNot").first.click()  # a mark changes the guesses
+    page.keyboard.press("Enter")
+    page.wait_for_function("namesLeft === 0 && guessesFrom === savedRoster")
+    assert len(asked) == before + 1
+
+
+def test_names_can_be_saved_again_over_the_player_list(page: Page, match: Match) -> None:
+    # Bug: the note was behind the list, where nothing can be clicked, and closing the list went on to the next player.
+    page.route("**/api/stretch*", lambda route: route.abort())
+    _finish(match, "trim", "clips", "names")
+    page.goto(f"{match.address}/edit?video={VIDEO_ID}&mode=players&step=guesses")
+    page.locator("#reviewTiles .reviewNot").first.click()
+    page.route("**/api/roster", lambda route: route.fulfill(status=500))
+    page.keyboard.press("Enter")
+    note = page.locator("#namesUnsaved")
+    expect(note).to_be_visible()
+    title = page.locator("#reviewTitle").inner_text()
+    page.evaluate("document.getElementById('unknownDialog').showModal()")
+    page.locator("#unknownDone").click()
+    page.wait_for_timeout(300)
+    assert page.locator("#reviewTitle").inner_text() == title
+    page.evaluate("document.getElementById('unknownDialog').showModal()")
+    page.unroute("**/api/roster")
+    note.get_by_role("button", name="Save again").click()
+    expect(note).to_be_hidden()

@@ -1172,15 +1172,27 @@
     // A failed save stays on screen until one gets through: moving on would leave the names behind unnoticed.
     namesUnsaved = !response?.ok;
     const note = document.getElementById("namesUnsaved");
-    if (note.matches(":popover-open")) note.hidePopover();
-    if (!namesUnsaved) return;
+    if (!namesUnsaved) { placeNamesNote(); return; }
     const isOutOfDate = response?.status === CHANGED_ELSEWHERE;  // saving again would be refused again
     note.querySelector("span").textContent = whyNamesNotSaved(response);
     const button = note.querySelector("button");
     button.textContent = isOutOfDate ? "Reload" : "Save again";
     button.onclick = () => { if (isOutOfDate) window.location.reload(); else saveNamesAgain(); };
+    placeNamesNote();
+  }
+
+  function placeNamesNote() {
+    // Inside an open dialog, as nothing outside it can be clicked.
+    const note = document.getElementById("namesUnsaved");
+    if (note.matches(":popover-open")) note.hidePopover();
+    if (!namesUnsaved) return;
+    (document.querySelector("dialog:modal") || document.body).append(note);
     note.showPopover();
   }
+
+  document.addEventListener("toggle", (event) => {
+    if (event.target.tagName === "DIALOG" && namesUnsaved) placeNamesNote();
+  }, { capture: true });
 
   async function saveNamesAgain() {
     if (await saveRoster(false) && onGuessPage()) acceptRally(reviewPlayerId);
@@ -3157,6 +3169,7 @@
   // for up to a minute, with the save of the names just confirmed waiting behind them.
   const PICTURES_AT_ONCE = 2;
   let picturesWaiting = [];
+  let picturesForLater = [];  // everyone's photos, fetched ahead while nothing on screen is waiting
   let picturesLoading = 0;
   const PICTURE_PATIENCE_MS = 30000;  // then the next ones go ahead: one never answered must not hold up the rest
 
@@ -3165,9 +3178,14 @@
     loadNextPictures();
   }
 
+  function loadPictureLater(image, url) {
+    picturesForLater.push([image, url]);
+    loadNextPictures();
+  }
+
   function loadNextPictures() {
-    while (picturesLoading < PICTURES_AT_ONCE && picturesWaiting.length) {
-      const [image, url] = picturesWaiting.shift();
+    while (picturesLoading < PICTURES_AT_ONCE && picturesWaiting.length + picturesForLater.length) {
+      const [image, url] = picturesWaiting.shift() || picturesForLater.shift();
       picturesLoading += 1;
       let isWaitedFor = true;
       const goOn = () => {
@@ -3869,7 +3887,7 @@
       const url = photoUrl(player);
       if (!url || warmedPhotos.has(url)) continue;
       warmedPhotos.add(url);
-      new Image().src = url;
+      loadPictureLater(new Image(), url);
     }
   }
 
@@ -4427,7 +4445,7 @@
   }, { capture: true });
   document.getElementById("unknownDialog").addEventListener("close", () => {
     // Names may have been joined or taken off in the list: ask for the guesses again.
-    if (onGuessPage()) latestSave.then(() => acceptRally(reviewPlayerId));
+    if (onGuessPage()) latestSave.then(() => { if (!namesUnsaved) acceptRally(reviewPlayerId); });
   });
   document.addEventListener("keydown", (event) => {
     // Clicking a picture takes the focus off the button, so Enter is caught here too.

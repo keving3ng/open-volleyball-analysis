@@ -5,6 +5,7 @@ import pytest
 
 from vball_footage.video_collections import (
     collections_state,
+    place_in_collections,
     read_collections,
     youtube_id,
 )
@@ -46,3 +47,13 @@ def test_videos_not_yet_downloaded_have_no_library_link(tmp_path: Path) -> None:
     _write(tmp_path, {"collections": [{"name": "Cup", "videos": [{"label": "G1", "url": "https://youtu.be/ccc333"}]}]})
     state = collections_state(read_collections(tmp_path), [])
     assert state["collections"][0]["videos"][0]["library_id"] is None
+
+
+def test_a_video_is_placed_in_the_first_collection_that_has_it(tmp_path: Path) -> None:
+    _write(tmp_path, {"collections": [
+        {"name": "Cup", "date": "2026-04-18", "videos": [
+            {"label": "G1", "url": "https://youtu.be/aaa111"}, {"label": "G2", "url": "https://youtu.be/bbb222"}]},
+        {"name": "Best of", "date": "2026-12-01", "videos": [{"label": "Final", "url": "https://youtu.be/bbb222"}]}]})
+    collections = read_collections(tmp_path)
+    assert place_in_collections(tmp_path / "bbb222" / "review", collections) == {"name": "Cup", "date": "2026-04-18", "place": 1}
+    assert place_in_collections(tmp_path / "ccc333" / "review", collections) is None

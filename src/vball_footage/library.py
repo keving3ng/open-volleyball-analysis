@@ -1,6 +1,7 @@
 """Find processed videos under a folder, so the editor can list them and open any one."""
 
 import json
+import logging
 import subprocess
 import uuid
 from dataclasses import asdict, dataclass
@@ -16,7 +17,12 @@ from vball_footage.review import (
     SOURCE_FILE_NAME,
     TRIM_FILE_NAME,
 )
-from vball_footage.video_collections import collections_state, read_collections
+from vball_footage.video_collections import (
+    Collection,
+    collections_state,
+    place_in_collections,
+    read_collections,
+)
 
 REVIEW_DIR_NAME = "review"
 SPANS_FILE_NAME = "spans.json"
@@ -159,11 +165,21 @@ class FolderLibrary:
 
     def listing(self) -> list[dict[str, object]]:
         self._entries = find_videos(self._root)
+        collections = self._readable_collections()
         return [
             {"id": entry.video_id, "name": entry.name, "clips": entry.clips, "kept_seconds": round(entry.kept_seconds, 1),
-             "duration_seconds": round(self._duration(entry), 1), "archived": (entry.review_dir / ARCHIVED_FILE_NAME).exists()}
+             "duration_seconds": round(self._duration(entry), 1), "archived": (entry.review_dir / ARCHIVED_FILE_NAME).exists(),
+             "collection": place_in_collections(entry.review_dir, collections)}
             for entry in self._entries
         ]
+
+    def _readable_collections(self) -> list[Collection]:
+        """The collections, or none when their file is malformed: the videos must still be listed then."""
+        try:
+            return read_collections(self._root)
+        except ValueError:
+            logging.getLogger(__name__).exception("Listing the videos without their collections")
+            return []
 
     def set_archived(self, video_id: str, archived: bool) -> bool:
         """Put a video away on the home page, or bring it back. Its files stay. False for an unknown id."""

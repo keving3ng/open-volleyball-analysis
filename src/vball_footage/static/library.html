@@ -13,6 +13,13 @@
   #addButton:hover { background: #fff; }
   main { padding: 20px 24px 40px; }
   .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 28px 16px; }
+  /* Small collections sit side by side, so one with a single video doesn't take a whole row. */
+  #groups { display: flex; flex-wrap: wrap; gap: 32px 40px; }
+  .group { max-width: 100%; }
+  .group .grid { display: flex; flex-wrap: wrap; }
+  .group .card { width: 316px; }
+  .group h2 { display: flex; gap: 10px; align-items: baseline; margin: 0 2px 12px; font-size: 14px; font-weight: 600; color: #c4c7cc; }
+  .group h2 .when { font-weight: 400; font-size: 13px; color: #9aa0a6; }
   .card { cursor: pointer; border-radius: 12px; }
   .card:focus-visible { outline: 2px solid #ffd166; outline-offset: 4px; }
   .thumb { position: relative; aspect-ratio: 16 / 9; border-radius: 12px; overflow: hidden; background: #23262a; }
@@ -34,7 +41,7 @@
   .spinner { width: 28px; height: 28px; border: 3px solid #3a3d42; border-top-color: #ffd166; border-radius: 50%; animation: spin 0.9s linear infinite; }
   @keyframes spin { to { transform: rotate(360deg); } }
   .failed .thumb { color: #e5484d; }
-  .empty { color: #9aa0a6; padding: 40px 0; text-align: center; }
+  .empty { flex: 1; color: #9aa0a6; padding: 40px 0; text-align: center; }
   dialog { background: #1d2024; color: #e8e8e8; border: 1px solid #3a3d42; border-radius: 12px; padding: 20px 22px; width: min(520px, 90vw); }
   dialog::backdrop { background: rgba(0,0,0,0.6); }
   dialog h2 { margin: 0 0 6px; font-size: 17px; }
@@ -56,7 +63,7 @@
 </header>
 <main>
   <div id="message"></div>
-  <div class="grid" id="grid"></div>
+  <div id="groups"></div>
   <details id="archived" hidden><summary id="archivedTitle"></summary><div class="grid" id="archivedGrid"></div></details>
 </main>
 <dialog id="addDialog">
@@ -155,22 +162,68 @@
     window.location.href = `/edit?video=${encodeURIComponent(video.id)}`;
   }
 
+  function dateText(date) {
+    const day = new Date(`${date}T00:00:00`);
+    return Number.isNaN(day.getTime()) ? date : day.toLocaleDateString("en-CA", { day: "numeric", month: "short", year: "numeric" });
+  }
+
+  function newestFirst(first, second) {
+    return second.localeCompare(first);
+  }
+
+  function groupsOf(items) {
+    // One group for each collection, newest first and its videos in the collection's own order; then the rest,
+    // whose names start with their date.
+    const groups = new Map();
+    for (const item of items.filter(({ video }) => video.collection)) {
+      const { name, date } = item.video.collection;
+      const key = JSON.stringify([date, name]);
+      if (!groups.has(key)) groups.set(key, { name, date, items: [] });
+      groups.get(key).items.push(item);
+    }
+    const collected = [...groups.values()].sort((first, second) => newestFirst(first.date, second.date) || first.name.localeCompare(second.name));
+    for (const group of collected) {
+      group.items.sort((first, second) => first.video.collection.place - second.video.collection.place
+        || first.video.name.localeCompare(second.video.name));
+    }
+    const rest = items.filter(({ video }) => !video.collection).sort((first, second) => newestFirst(first.video.name, second.video.name));
+    // Without any collections there is nothing to tell apart, so no heading either.
+    if (rest.length) collected.push({ name: collected.length ? "Other videos" : "", date: "", items: rest });
+    return collected;
+  }
+
+  function groupSection({ name, date, items }) {
+    const section = element("section", "group");
+    if (name) {
+      const heading = element("h2", "", name);
+      if (date) heading.append(element("span", "when", dateText(date)));
+      section.append(heading);
+    }
+    const grid = element("div", "grid");
+    grid.append(...items.map(({ card }) => card));
+    section.append(grid);
+    return section;
+  }
+
   async function load() {
     if (new URLSearchParams(window.location.search).has("cannot_open")) {
       document.getElementById("message").textContent = "Couldn't open that video: it isn't in the library any more, or a render is still running.";
     }
     const state = await (await fetch("/api/library")).json();
-    const grid = document.getElementById("grid");
     // Each card keeps its place in the whole list: its picture is asked for by that number.
     const all = state.videos.map((video, index) => ({ video, card: videoCard(video, index, index === state.current) }));
     const active = all.filter(({ video }) => !video.archived), archived = all.filter(({ video }) => video.archived);
-    const cards = state.processing.map(processingCard).concat(active.map(({ card }) => card));
+    const sections = groupsOf(active).map(groupSection);
+    if (state.processing.length) {
+      sections.unshift(groupSection({ name: "Being cut into rallies", date: "", items: state.processing.map((job) => ({ card: processingCard(job) })) }));
+    }
+    archived.sort((first, second) => newestFirst(first.video.name, second.video.name));
     document.getElementById("archivedGrid").replaceChildren(...archived.map(({ card }) => card));
     document.getElementById("archived").hidden = archived.length === 0;
     document.getElementById("archivedTitle").textContent = `Archived (${archived.length})`;
-    grid.replaceChildren(...cards);
+    if (!sections.length) sections.push(element("div", "empty", "No videos here. Add one to get started."));
+    document.getElementById("groups").replaceChildren(...sections);
     document.getElementById("count").textContent = `${active.length} ${active.length === 1 ? "video" : "videos"}`;
-    if (!cards.length) grid.replaceChildren(element("div", "empty", "No videos here. Add one to get started."));
     const running = state.processing.some((job) => job.state === "running");
     clearTimeout(pollTimer);
     if (running) pollTimer = setTimeout(load, POLL_MS);

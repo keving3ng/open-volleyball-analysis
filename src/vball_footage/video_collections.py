@@ -79,6 +79,16 @@ def holds_video(review_dir: Path, source_id: str) -> bool:
     return downloads.is_dir() and any(source_id in path.name for path in downloads.iterdir())
 
 
+def place_in_collections(review_dir: Path, collections: list[Collection]) -> dict[str, object] | None:
+    """The first collection this processed video belongs to, and its place in it (from 0); None when in none."""
+    for collection in collections:
+        for place, video in enumerate(collection.videos):
+            source_id = youtube_id(video.url)
+            if source_id is not None and holds_video(review_dir, source_id):
+                return {"name": collection.name, "date": collection.date, "place": place}
+    return None
+
+
 def collections_state(collections: list[Collection], processed: list[tuple[str, Path]]) -> dict[str, object]:
     """Each collection's videos, with the library id of the ones already processed (else None).
     `processed` pairs each library video's id with its review folder."""

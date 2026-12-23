@@ -102,13 +102,6 @@
     return response && response.ok ? response.json() : null;
   }
 
-  const filled = {};  // by player, every clip Fill in the rest has named since the page opened: Undo takes them all off
-
-  function keepFilled(more) {
-    for (const [player, tracks] of Object.entries(more)) filled[player] = [...(filled[player] || []), ...tracks];
-    return Object.values(more).flat().length;
-  }
-
   async function fillIn() {
     const button = document.getElementById("fill"), undo = document.getElementById("undoFill");
     button.disabled = undo.disabled = true;  // an undo meanwhile would miss what this names
@@ -117,26 +110,25 @@
     const result = await putPeople("/api/people/fill", {});
     button.disabled = undo.disabled = false;
     button.textContent = "Fill in the rest";
-    if (!result) { document.getElementById("progress").textContent = "Not filled in: the editor server didn't answer. Try again."; return; }
-    const count = keepFilled(result.filled);
-    await load();
+    await load();  // without an answer too: the names may have been saved all the same
     window.refreshGuide();
-    document.getElementById("undoFill").hidden = Object.keys(filled).length === 0;
+    if (!result) {
+      document.getElementById("progress").textContent = "The editor server didn't answer, so this may not have filled in everyone. Try again.";
+      return;
+    }
     const left = cards.length ? ` ${cards.length} ${cards.length === 1 ? "card" : "cards"} left: name anyone new, or leave them.` : " Everyone found is named.";
-    document.getElementById("progress").textContent = `Filled in ${count} clips.${left}`;
+    document.getElementById("progress").textContent = `Filled in ${result.filled} clips.${left}`;
   }
 
   async function undoFill() {
     const button = document.getElementById("undoFill"), fill = document.getElementById("fill");
     button.disabled = fill.disabled = true;
-    const isUndone = await putPeople("/api/people/fill/undo", { filled });
+    const isUndone = await putPeople("/api/people/fill/undo", {});
     button.disabled = fill.disabled = false;
     if (!isUndone) {
       document.getElementById("progress").textContent = "Not undone: the editor server didn't answer. Try again.";
       return;
     }
-    for (const player of Object.keys(filled)) delete filled[player];
-    button.hidden = true;
     await load();
     window.refreshGuide();
   }
@@ -254,6 +246,9 @@
     }
     canFill = state.named >= 2;
     namedBefore = state.named;
+    const undo = document.getElementById("undoFill");
+    undo.hidden = !state.filled;
+    undo.textContent = `Undo filling in (${state.filled} ${state.filled === 1 ? "clip" : "clips"})`;
     cards = state.cards.map(makeCard);
     document.getElementById("cards").replaceChildren(...cards.map((card) => card.element));
     loaded = true;

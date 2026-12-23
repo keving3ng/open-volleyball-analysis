@@ -31,8 +31,8 @@ from vball_footage.card_answers import (
     answer_from,
     apply_answer,
     fill_in,
-    filled_from,
     ids_in_marks,
+    still_filled,
     undo_fill,
 )
 from vball_footage.court import (
@@ -637,13 +637,9 @@ def make_handler(session: EditorSession, port: int) -> type[BaseHTTPRequestHandl
             self._send_bytes(b'{"saved": true}', "application/json")
 
         def _undo_fill(self, files: EditorFiles) -> None:
-            filled = filled_from(self._read_json()) if self._is_json() else None
-            if filled is None:
-                self.send_error(400, "Bad clips")
-                return
             review = files.spans_json.parent
             with _ROSTER_LOCK:
-                roster = undo_fill(read_roster(review / ROSTER_FILE_NAME), filled)
+                roster = undo_fill(read_roster(review / ROSTER_FILE_NAME))
                 write_roster(roster, review / ROSTER_FILE_NAME)
                 write_named_boxes(review / TRACKS_FILE_NAME, roster, review / BOXES_FILE_NAME)
             self._send_bytes(b'{"saved": true}', "application/json")
@@ -1025,10 +1021,11 @@ def _people_state(files: EditorFiles) -> dict[str, object]:
     """Cards for everyone on court not named or set aside yet; not ready until tracked with looks saved."""
     found = _people_found(files)
     if found is None:
-        return {"ready": False, "cards": [], "named": 0}
+        return {"ready": False, "cards": [], "named": 0, "filled": 0}
     left = [clip for clip in found.clips if clip.track not in found.aside]
     return {"ready": True, "cards": [card_json(card) for card in cards_left(left, found.names)],
-            "named": len(set(found.names.values()))}
+            "named": len(set(found.names.values())),
+            "filled": len(still_filled(read_roster(files.spans_json.parent / ROSTER_FILE_NAME)))}
 
 
 def _roster_page(files: EditorFiles) -> dict[str, object]:
@@ -1042,21 +1039,18 @@ def _players_touching(review: Path) -> frozenset[str]:
     return frozenset(touch.player for touch in read_touches(review / TOUCHES_FILE_NAME).touches if touch.player)
 
 
-def _fill_in_names(files: EditorFiles) -> dict[str, list[int]]:
-    """Name the clips that surely show someone already named, and save them. Returns the clips named, by player id."""
+def _fill_in_names(files: EditorFiles) -> int:
+    """Name the clips that surely show someone already named, and save them. Returns how many."""
     review = files.spans_json.parent
     with _ROSTER_LOCK:
         found = _people_found(files)
         if found is None:
-            return {}
+            return 0
         roster = read_roster(review / ROSTER_FILE_NAME)
-        accepted_before = len(roster.accepted)  # not which: a clip whose name was taken off again can still be among them
-        roster = fill_in(roster, names_to_fill(found.clips, found.names, found.aside))
-        write_roster(roster, review / ROSTER_FILE_NAME)
-        write_named_boxes(review / TRACKS_FILE_NAME, roster, review / BOXES_FILE_NAME)
-    named = set(roster.accepted[accepted_before:])
-    filled = {player.id: sorted(named & set(player.tracks)) for player in roster.players}
-    return {player: tracks for player, tracks in filled.items() if tracks}
+        filled = fill_in(roster, names_to_fill(found.clips, found.names, found.aside))
+        write_roster(filled, review / ROSTER_FILE_NAME)
+        write_named_boxes(review / TRACKS_FILE_NAME, filled, review / BOXES_FILE_NAME)
+    return len(filled.filled) - len(roster.filled)
 
 
 def _stretch_key(track: dict) -> tuple[int, float, float, int]:

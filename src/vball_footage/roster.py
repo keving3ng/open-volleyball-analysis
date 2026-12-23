@@ -23,6 +23,8 @@ A pair in `not_them` ({"track": 12, "player": "p3"}) is a guess a person took ou
 player, so they are never guessed for it again.
 A track in `batch_checked` was named by keeping it among a player's pictures in Check guesses by player, not
 one at a time: it counts as checked, and is listed so how far such names can be trusted can be measured.
+A track in `filled` got its name from Fill in the rest and no person has answered for it since: what undoing that
+takes off. Any answer about the track, or about its name, takes it off this list.
 A box in `drawn` ({"t": 431.5, "box": [x1, y1, x2, y2], "player": "p3"}) is a person the detector missed,
 drawn and named by hand at one moment: ground truth that doesn't depend on any tracker.
 A split cuts a track at a time: samples from then on become `new_track`, which can be named on its own.
@@ -126,6 +128,7 @@ class Roster:
     batch_checked: list[int] = field(default_factory=list)
     drawn: list[DrawnBox] = field(default_factory=list)
     other_team: list[int] = field(default_factory=list)
+    filled: list[int] = field(default_factory=list)
 
 
 def is_verified(track_id: int, roster: Roster) -> bool:
@@ -271,8 +274,9 @@ def roster_from(payload: object) -> Roster | None:
     batch_checked = _int_list(payload.get("batch_checked", []))
     drawn = _drawn_from(payload.get("drawn", []))
     other_team = _int_list(payload.get("other_team", []))
+    filled = _int_list(payload.get("filled", []))
     lists = (not_named, skipped, accepted, mixed, not_person, not_player, removed, bad_boxes, not_them, batch_checked,
-             drawn, other_team)
+             drawn, other_team, filled)
     if any(value is None for value in lists):
         return None
     if not isinstance(raw_players, list) or not isinstance(raw_splits, list) or len(raw_players) > MAX_PLAYERS:
@@ -290,7 +294,7 @@ def roster_from(payload: object) -> Roster | None:
         return None
     return Roster(valid_players, [split for split in splits if split is not None], not_named, skipped, accepted, mixed,
                   not_person, not_player, removed or [], bad_boxes or [], not_them or [], batch_checked or [],
-                  drawn or [], other_team or [])
+                  drawn or [], other_team or [], filled or [])
 
 
 def read_roster(path: Path) -> Roster:

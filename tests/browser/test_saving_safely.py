@@ -391,3 +391,17 @@ def test_a_new_name_never_gets_the_id_of_a_player_joined_away(page: Page, match:
     joined = page.evaluate("roster.players[2].id")
     page.evaluate("mergeInto(roster.players[2], roster.players[0])")
     assert page.evaluate("playerNamed('Someone new').id") != joined
+
+
+def test_a_name_changed_by_hand_is_no_longer_one_filled_in(page: Page, match: Match) -> None:
+    _finish(match, "trim", "clips", "names")
+    page.goto(f"{match.address}/edit?video={VIDEO_ID}&mode=players&step=guesses")
+    page.wait_for_function("roster.players.length === 3 && playerTracks")
+    left = page.evaluate("""async () => {
+      const [first, second] = playerTracks;
+      roster.filled = [first.id, second.id];
+      nameTrack(first, roster.players[0]);
+      await saveRoster();
+      return [second.id];
+    }""")
+    assert json.loads((match.review / "roster.json").read_text())["filled"] == left

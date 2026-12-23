@@ -27,7 +27,7 @@ EVERYTHING = {
                  "photo_time": 12.5}],
     "splits": [{"track": 5, "at": 10.5, "new_track": 900}],
     "not_named": [6], "skipped": [7], "accepted": [12], "mixed": [9], "not_person": [4], "not_player": [8], "batch_checked": [10],
-    "other_team": [11],
+    "other_team": [11], "filled": [12],
     "removed": [{"track": 5, "start": None, "end": 3.5, "new_track": 901}],
     "bad_boxes": [{"track": 4, "t": 12.5}],
     "not_them": [{"track": 4, "player": "p2"}],

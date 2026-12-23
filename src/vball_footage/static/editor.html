@@ -2674,7 +2674,7 @@
   const LETTERS = 26;
   const CHAR_A = 65;
   let playerTracks = null;
-  let roster = { players: [], splits: [], not_named: [], skipped: [], accepted: [], mixed: [], not_person: [], not_player: [], removed: [], bad_boxes: [], not_them: [], batch_checked: [], drawn: [], other_team: [] };
+  let roster = { players: [], splits: [], not_named: [], skipped: [], accepted: [], mixed: [], not_person: [], not_player: [], removed: [], bad_boxes: [], not_them: [], batch_checked: [], drawn: [], other_team: [], filled: [] };
   let suggestions = { ready: false, choices: {}, assign: {} };
   let offCourtIds = new Set();
   let playWindows = [];  // the part of each clip with play in it; after it people huddle and high-five
@@ -3473,7 +3473,7 @@
 
   function clearNames() {
     if (!confirm("Remove every name, skip and split in this video? Undo can bring them back until you reload.")) return;
-    roster = { players: [], splits: [], not_named: [], skipped: [], accepted: [], mixed: [], not_person: [], not_player: [], removed: [], bad_boxes: [], not_them: [], batch_checked: [], drawn: [], other_team: [] };
+    roster = { players: [], splits: [], not_named: [], skipped: [], accepted: [], mixed: [], not_person: [], not_player: [], removed: [], bad_boxes: [], not_them: [], batch_checked: [], drawn: [], other_team: [], filled: [] };
     clearSelection();
     if (playerTracks) rebuildTracks();  // splits may have changed
     saveRoster();
@@ -3514,6 +3514,7 @@
   }
 
   function unnameTrack(track) {
+    roster.filled = roster.filled.filter((id) => id !== track.id);  // a person has answered for it now
     for (const player of roster.players) player.tracks = player.tracks.filter((id) => id !== track.id);
     const groupOwner = hasGroup(track) && roster.players.some((player) => player.groups.includes(track.group));
     if (groupOwner && !roster.not_named.includes(track.id)) roster.not_named.push(track.id);
@@ -4396,6 +4397,7 @@
       roster.batch_checked = roster.batch_checked || [];
       roster.drawn = roster.drawn || [];
       roster.other_team = roster.other_team || [];
+      roster.filled = roster.filled || [];
       savedRoster = JSON.stringify(roster);
       const known = await fetch("/api/known_names");
       knownNames = known.ok ? (await known.json()).names : [];

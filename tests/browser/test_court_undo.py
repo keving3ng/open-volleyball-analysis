@@ -1,0 +1,64 @@
+import json
+
+import pytest
+from conftest import Match
+from playwright.sync_api import Page, expect
+
+
+@pytest.fixture
+def court(page: Page, match: Match) -> Page:
+    page.goto(f"{match.rallies_page}&step=court&t=20")
+    expect(page.locator("#courtNote")).to_contain_text("Court saved")
+    page.wait_for_timeout(500)
+    return page
+
+
+def _maps(match: Match) -> list[dict[str, object]]:
+    return json.loads((match.review / "court.json").read_text())["maps"]
+
+
+def _drag_first_corner(page: Page) -> None:
+    place = page.locator("#courtLayer circle").first.bounding_box()
+    page.mouse.move(place["x"] + place["width"] / 2, place["y"] + place["height"] / 2)
+    page.mouse.down()
+    page.mouse.move(place["x"] + 40, place["y"] + 30, steps=4)
+    with page.expect_response("**/api/court"):
+        page.mouse.up()
+
+
+def _undo(page: Page, key: str) -> None:
+    with page.expect_response("**/api/court"):
+        page.keyboard.press(key)
+
+
+@pytest.mark.parametrize("key", ["z", "ControlOrMeta+z"])
+def test_each_drag_is_undone_in_turn(court: Page, match: Match, key: str) -> None:
+    saved = [_maps(match)[0]["corners"]]
+    for _ in range(2):
+        _drag_first_corner(court)
+        saved.append(_maps(match)[0]["corners"])
+    assert saved[0] != saved[1] != saved[2]
+    _undo(court, key)
+    assert _maps(match)[0]["corners"] == saved[1]
+    _undo(court, key)
+    assert _maps(match)[0]["corners"] == saved[0]
+    expect(court.locator("#undoCourt")).to_be_disabled()
+
+
+def test_a_second_fit_a_guess_and_a_size_are_undone(court: Page, match: Match) -> None:
+    before = _maps(match)
+    with court.expect_response("**/api/court"):
+        court.fill("#courtLength", "17")
+        court.press("#courtLength", "Tab")
+    with court.expect_response("**/api/court"):
+        court.click("#cameraMoved")
+    court.click("#courtGuess")
+    court.wait_for_function("!courtSaved")
+    assert len(_maps(match)) == len(before) + 1
+    for _ in range(3):
+        with court.expect_response("**/api/court"):
+            court.click("#undoCourt")
+    expect(court.locator("#courtLength")).to_have_value("")
+    assert [fit["corners"] for fit in _maps(match)] == [fit["corners"] for fit in before]
+    assert _maps(match)[0]["valid_to"] is None
+    assert _maps(match)[0]["length_m"] is None

@@ -86,7 +86,7 @@
     return element("div", { className: "points" }, rallies.map((rally) => {
       if (rally.won) ours += 1; else theirs += 1;
       const how = `${rally.won ? "Won" : "Lost"}: ${(HOW_NAMES[rally.how] || rally.how).toLowerCase()}`;
-      return element("a", { className: rally.won ? "won" : "lost", href: `/rallies?rally=${rally.number}`, textContent: rally.number,
+      return element("a", { className: rally.won ? "won" : "lost", href: `/rallies?video=${encodeURIComponent(document.documentElement.dataset.video || "")}&rally=${rally.number}`, textContent: rally.number,
                             title: `Rally ${rally.number}. ${how}. Score ${ours}–${theirs}` });
     }));
   }

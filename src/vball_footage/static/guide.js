@@ -9,11 +9,11 @@
     trim: (editor) => `${editor}panel=trim-start&step=trim`,
     clips: (editor) => `${editor}step=clips`,
     find: (editor) => `${editor}step=find`,
-    names: () => "/people?step=names",
+    names: () => `/people?${ofThisVideo()}step=names`,
     guesses: (editor) => `${editor}mode=players&step=guesses`,
-    rallies: () => "/rallies?step=rallies",
-    check: () => "/check?step=check",
-    stats: () => "/stats?step=stats",
+    rallies: () => `/rallies?${ofThisVideo()}step=rallies`,
+    check: () => `/check?${ofThisVideo()}step=check`,
+    stats: () => `/stats?${ofThisVideo()}step=stats`,
   };
   const WHAT_TO_DO = {
     court: "Drag the yellow corners onto the court lines, and the net points onto the posts. This is how players are told from spectators. If the camera was moved partway, go there and press Camera moved here. Changes save by themselves; if the first guess already fits, press Save court.",
@@ -46,6 +46,9 @@
     .guide .what { flex: 1 1 420px; line-height: 1.4; }
     .guide .left { color: #ffdc3c; white-space: nowrap; }
     .guide .now button { border-color: #5a5f67; color: #e8e8e8; padding: 7px 12px; }
+    .guide .otherTab { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; margin-top: 6px; color: #ffb74d; }
+    .guide .otherTab[hidden] { display: none; }
+    .guide .otherTab button { border-color: #5a5f67; color: #e8e8e8; }
     .guide .now button.main { background: #8ab4f8; border-color: #8ab4f8; color: #10131a; font-weight: 600; }`;
 
   // The video this page was opened for. Opening another in a second tab switches the server to that one, so every
@@ -55,6 +58,36 @@
   if (pageVideo) {
     window.fetch = (path, options = {}) => sendRequest(path, (options.method || "GET") === "GET" ? options
       : { ...options, headers: { ...options.headers, "X-Video": encodeURIComponent(pageVideo) } });
+  }
+
+  // Each save holds all of a page's labels, so with this video open in two tabs the last one to save wins. Every tab
+  // that can change it holds a shared lock, which the browser lets go of when the tab closes.
+  const LOCK_NAME = `changing-video-${pageVideo}`;
+  const canChangeVideo = pageVideo && navigator.locks && window.location.pathname !== "/stats";
+  const otherTabNote = document.createElement("div");
+  otherTabNote.className = "otherTab";
+  otherTabNote.hidden = true;
+  let wasOpenElsewhere = false;
+
+  async function lookForOtherTabs() {
+    if (!canChangeVideo) return;
+    const { held } = await navigator.locks.query();
+    const isOpenElsewhere = held.filter((lock) => lock.name === LOCK_NAME).length > 1;
+    if (!isOpenElsewhere && !wasOpenElsewhere) return;
+    wasOpenElsewhere = true;
+    showOtherTab(isOpenElsewhere);
+  }
+
+  function showOtherTab(isOpenElsewhere) {
+    const text = document.createElement("span");
+    text.textContent = isOpenElsewhere
+      ? "This video is also open in another tab. Close one of them: a save in one can undo what you did in the other."
+      : "This video was open in another tab too. Reload before you go on, so you don’t undo what was done there.";
+    if (otherTabNote.textContent.startsWith(text.textContent)) return;
+    otherTabNote.replaceChildren(text);
+    if (!isOpenElsewhere) otherTabNote.append(button("Reload", () => window.location.reload()));
+    otherTabNote.hidden = false;
+    fitPage();
   }
 
   let state = null;
@@ -68,7 +101,11 @@
   const startsAtNextStep = ["/", "/edit"].includes(window.location.pathname) && !opening.has("step") && !opening.has("t");
 
   function editorAddress() {
-    return state.video ? `/edit?video=${encodeURIComponent(state.video)}&` : "/?";
+    return pageVideo ? `/edit?${ofThisVideo()}` : "/?";
+  }
+
+  function ofThisVideo() {
+    return pageVideo ? `video=${encodeURIComponent(pageVideo)}&` : "";
   }
 
   function stepHere() {
@@ -184,7 +221,7 @@
       Object.assign(document.createElement("span"), { className: "left", textContent: progressText(shown) }));
     if (here !== shown.name) now.append(button(`Start: ${shown.title}`, () => goTo(shown.name), "main"));
     else now.append(...buttonsFor(shown));
-    bar.replaceChildren(steps, now);
+    bar.replaceChildren(steps, now, otherTabNote);
     fitPage();
   }
 
@@ -233,6 +270,7 @@
   };
 
   async function refresh() {
+    lookForOtherTabs();
     const response = await fetch("/api/guide").catch(() => null);
     if (!response || !response.ok) return;
     const latest = await response.json();
@@ -255,6 +293,7 @@
   document.body.prepend(bar);
   window.addEventListener("resize", () => { if (state) fitPage(); });
   document.addEventListener("visibilitychange", () => { if (!document.hidden) refresh(); });
+  if (canChangeVideo) navigator.locks.request(LOCK_NAME, { mode: "shared" }, () => new Promise(() => {}));
   refresh();
   setInterval(() => { if (!document.hidden) refresh(); }, REFRESH_MS);
 })();

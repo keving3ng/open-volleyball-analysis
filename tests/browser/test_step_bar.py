@@ -127,7 +127,7 @@ def test_names_step_waits_until_people_are_named(page: Page, match: Match) -> No
     match.forget("guide.json", "roster.json")
     page.route("**/api/people", lambda route: route.fulfill(json=_one_unnamed_card()))
     page.goto(match.rallies_page)
-    page.wait_for_url("**/people?step=names")
+    page.wait_for_url("**/people?*step=names*")
     page.wait_for_function("window.nobodyLeftToName && cards.length === 1")
     expect(page.get_by_role("button", name="Next: Check guesses")).to_be_disabled()
 
@@ -152,7 +152,7 @@ def test_guesses_step_waits_until_no_pictures_are_left(page: Page, match: Match)
 
 def test_rallies_step_waits_for_every_rally(page: Page, match: Match) -> None:
     page.goto(match.rallies_page)
-    page.wait_for_url("**/rallies?step=rallies")
+    page.wait_for_url("**/rallies?*step=rallies*")
     page.wait_for_selector("#bar .marker")
     onward = page.get_by_role("button", name="Next: Final check")
     for done in range(3):

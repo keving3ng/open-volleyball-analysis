@@ -10,7 +10,7 @@ from html import escape
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Protocol
-from urllib.parse import parse_qs, quote, unquote, urlsplit
+from urllib.parse import SplitResult, parse_qs, quote, unquote, urlsplit
 
 import numpy as np
 
@@ -296,7 +296,7 @@ def make_handler(session: EditorSession, port: int) -> type[BaseHTTPRequestHandl
                 self.send_header("Location", "/rallies?step=rallies")
                 self.end_headers()
             elif route.path in ("/rallies", "/check", "/stats", "/people"):
-                self._send_video_page(f"{route.path.removeprefix('/')}.html")
+                self._send_step_page(route)
             elif route.path == "/guide.js":
                 self._send_bytes((STATIC_DIR / "guide.js").read_bytes(), "text/javascript; charset=utf-8")
             elif route.path in ("/", "/edit"):  # the editor keeps its view in the query string
@@ -765,6 +765,17 @@ def make_handler(session: EditorSession, port: int) -> type[BaseHTTPRequestHandl
                 return
             self._send_video_page("editor.html", video_id)
 
+        def _send_step_page(self, route: SplitResult) -> None:
+            """Like /edit, these pages say which video they are of, so a reload comes back to it whatever was opened since."""
+            asked = parse_qs(route.query).get("video", [""])[0]
+            current = session.current_video_id()
+            if asked and session.has_library and not session.open_by_id(asked):
+                self._redirect("/?cannot_open=1")
+            elif current and not asked:
+                self._redirect(f"{route.path}?{'&'.join(filter(None, [route.query, f'video={quote(current)}']))}")
+            else:
+                self._send_video_page(f"{route.path.removeprefix('/')}.html")
+
         def _send_video_page(self, name: str, video_id: str | None = None) -> None:
             """A page of one video, told which, so its saves can say which video they are for (see guide.js)."""
             shown = video_id or session.current_video_id()
@@ -788,6 +799,8 @@ def make_handler(session: EditorSession, port: int) -> type[BaseHTTPRequestHandl
             self.send_response(200)
             self.send_header("Content-Type", content_type)
             self.send_header("Content-Length", str(len(data)))
+            if not content_type.startswith("image/"):
+                self.send_header("Cache-Control", "no-store")  # or the Back button shows labels as they were
             self.end_headers()
             self.wfile.write(data)
 

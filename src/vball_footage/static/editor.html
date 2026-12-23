@@ -378,6 +378,7 @@
   <label>width m <input type="number" id="courtWidth" min="0" step="0.1"></label>
   <label>net height m <input type="number" id="netHeight" min="0" step="0.01"></label>
   <button id="courtSave">Save court</button>
+  <button id="undoCourt" title="Nothing to undo" disabled>Undo</button>
   <button id="cameraMoved" title="The camera was knocked or moved at this moment: fit the court again from here on, keeping the fit before">Camera moved here</button>
   <button id="courtGuess" title="Throw away the dragged points and start from a fresh guess">Start again from a guess</button>
   <label title="Show the painted lines found in the frame, and snap court corners to where they cross"><input type="checkbox" id="courtSnap" checked> Lines and snapping</label>
@@ -1068,8 +1069,8 @@
   document.getElementById("frameForward").addEventListener("click", () => stepFrame(1));
   document.getElementById("forward5").addEventListener("click", () => skipBy(MAIN_STEP_SECONDS));
 
-  // One undo for the whole editor: clip edits and naming each keep their own history of states, and undoOrder
-  // records which history each change went into, so Cmd/Ctrl+Z and both Undo buttons step back through
+  // One undo for the whole editor: clip edits, naming and the court each keep their own history of states, and undoOrder
+  // records which history each change went into, so Cmd/Ctrl+Z and every Undo button step back through
   // every change in the order it was made.
   const undoOrder = [];
   const MAX_UNDO_STEPS = 300;
@@ -1084,6 +1085,7 @@
       const kind = undoOrder.pop();
       if (kind === "clips" && undoHistory.length) { undoLast(); return; }
       if (kind === "names" && rosterHistory.length) { undoNaming(); return; }
+      if (kind === "court" && courtHistory.length) { undoCourtChange(); return; }
     }
     showSnackbar("Nothing to undo.");
   }
@@ -1105,8 +1107,8 @@
   }
 
   function renderUndo() {
-    // Both Undo buttons undo the newest change of any kind.
-    for (const id of ["undo", "undoNames"]) {
+    // Every Undo button undoes the newest change of any kind.
+    for (const id of ["undo", "undoNames", "undoCourt"]) {
       const button = document.getElementById(id);
       button.disabled = !undoOrder.length;
       button.title = undoOrder.length ? `Undo the last change (${undoOrder.length} left). Cmd/Ctrl+Z` : "Nothing to undo";
@@ -1733,6 +1735,7 @@
     { id: "newClip", keys: ["N"], badge: "N", label: "New clip starting at the playhead" },
     { id: "rejectClip", keys: ["X"], badge: "X", label: "Not a clip" },
     { id: "undo", keys: ["Z"], badge: "Z", label: "Undo" },
+    { id: "undoCourt", keys: ["Z"], badge: "Z", label: "Undo" },
     { id: "startEarlier", keys: ["Q"], badge: "Q", label: "Start 1 s earlier" },
     { id: "startLater", keys: ["W"], badge: "W", label: "Start 1 s later" },
     { id: "endLater", keys: ["E"], badge: "E", label: "End 1 s later" },
@@ -1840,6 +1843,35 @@
     courtSaved = false;
     courtProblem = "";
   }
+
+  // Undo for the court: every fit as it was before each change.
+  const courtHistory = [];
+
+  function rememberCourt() {
+    courtHistory.push(structuredClone(courtMaps));
+    if (courtHistory.length > MAX_UNDO) courtHistory.shift();
+    recordUndoStep("court");
+    renderUndo();
+  }
+
+  function undoCourtChange() {
+    courtMaps = courtHistory.pop();
+    courtMap = courtMapAt(video.currentTime);
+    showCourtSizes();
+    renderUndo();
+    courtChanged();
+    fitCourtView();
+    drawCourt();
+    saveCourt();
+    showSnackbar("Undid the last change to the court");
+  }
+
+  function showCourtSizes() {
+    document.getElementById("courtLength").value = courtMaps[0].length_m ?? "";
+    document.getElementById("courtWidth").value = courtMaps[0].width_m ?? "";
+    document.getElementById("netHeight").value = courtMaps[0].net_height_m ?? "";
+  }
+
   let courtShown = false;
   const ANOTHER_VIDEO = 409;  // the server's answer to a save for a video that is no longer the open one
 
@@ -1985,6 +2017,7 @@
         const [snappedX, snappedY] = snapping ? snapToLines(free, scale) : free;
         const x = Math.min(COURT_LIMITS.maxX, Math.max(COURT_LIMITS.minX, snappedX));
         const y = Math.min(COURT_LIMITS.maxY, Math.max(COURT_LIMITS.minY, snappedY));
+        if (!hasMoved) rememberCourt();
         place([Math.round(x * 10) / 10, Math.round(y * 10) / 10]);
         hasMoved = true;
         courtChanged();
@@ -2061,6 +2094,7 @@
     const time = Math.round(video.currentTime * 100) / 100;
     const before = courtMapAt(time);
     if (!before || Math.abs(time - before.valid_from) < 1) { showSnackbar("A fit already starts here"); return; }
+    rememberCourt();
     const after = { ...editableCourt(before), valid_from: time, valid_to: before.valid_to ?? null };
     before.valid_to = time;
     courtMaps = [...courtMaps, after].sort((first, second) => first.valid_from - second.valid_from);
@@ -2201,13 +2235,10 @@
     }
     const state = await response.json();
     courtProblem = "";
-    const first = state.maps[0];
     courtMaps = state.maps.map(editableCourt);
     courtMap = courtMapAt(video.currentTime);
     courtSaved = state.saved;
-    document.getElementById("courtLength").value = first.length_m ?? "";
-    document.getElementById("courtWidth").value = first.width_m ?? "";
-    document.getElementById("netHeight").value = first.net_height_m ?? "";
+    showCourtSizes();
     showCourtNote();
     drawCourt();
   }
@@ -2317,7 +2348,7 @@
   };
 
   for (const id of ["courtLength", "courtWidth", "netHeight"]) {
-    document.getElementById(id).addEventListener("change", () => { courtChanged(); saveCourt(); });
+    document.getElementById(id).addEventListener("change", () => { rememberCourt(); courtChanged(); saveCourt(); });
   }
 
   async function toggleCourt() {
@@ -2370,6 +2401,7 @@
 
   document.getElementById("courtToggle").addEventListener("click", toggleCourt);
   document.getElementById("courtSave").addEventListener("click", saveCourt);
+  document.getElementById("undoCourt").addEventListener("click", undoAnything);
   document.getElementById("courtLines").addEventListener("click", loadFloorLines);
   const courtSnapBox = document.getElementById("courtSnap");
   courtSnapBox.checked = localStorage.getItem(COURT_SNAP_KEY) !== "off";
@@ -2380,8 +2412,10 @@
   document.getElementById("courtGuess").addEventListener("click", async () => {
     // A fresh guess ignores the saved court until the person saves again.
     const state = await (await fetch("/api/court?guess=1")).json();
-    // Only the fit showing starts again; its time range stays.
-    const fresh = { ...editableCourt(state.maps[0]), valid_from: courtMap.valid_from, valid_to: courtMap.valid_to ?? null };
+    // Only the fit showing starts again; its time range and the court's size stay.
+    rememberCourt();
+    const { length_m, width_m, net_height_m } = courtMap;
+    const fresh = { ...editableCourt(state.maps[0]), length_m, width_m, net_height_m, valid_from: courtMap.valid_from, valid_to: courtMap.valid_to ?? null };
     courtMaps = courtMaps.map((item) => (item === courtMap ? fresh : item));
     courtMap = fresh;
     courtChanged();  // not saved until a point is dragged or Save court is pressed: the saved fit may be the better one

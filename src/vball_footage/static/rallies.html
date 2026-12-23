@@ -232,7 +232,9 @@
     showRally(asked >= 1 ? asked - 1 : Math.max(firstOpen, 0));
     const touch = Number(address.get("touch"));  // the one in doubt, also from 1, among the named ones
     if (touch >= 1) focusOn(items.indexOf(items.filter((item) => item.player !== undefined)[touch - 1]));
-    document.getElementById("backToCheck").hidden = !cameFromCheck();
+    const backToCheck = document.getElementById("backToCheck");
+    backToCheck.href = `/check?video=${encodeURIComponent(document.documentElement.dataset.video || "")}&step=check`;
+    backToCheck.hidden = !cameFromCheck();
   }
 
   function cameFromCheck() {

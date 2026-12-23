@@ -20,7 +20,7 @@ def rally(page: Page, match: Match) -> Page:
 
 
 def _wait_for_page(page: Page) -> None:
-    page.wait_for_url("**/rallies?step=rallies")
+    page.wait_for_url("**/rallies?*step=rallies*")
     page.wait_for_function("items.length > 0 && video.readyState >= 2")
     page.wait_for_selector(".guide .now")  # the page moves down to make room for it
     page.wait_for_timeout(100)

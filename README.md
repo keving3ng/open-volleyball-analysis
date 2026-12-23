@@ -20,12 +20,12 @@ Early, but usable for reviewing recreational indoor matches filmed from one fixe
 
 - **One fully labelled recording** (46 rallies, hand-corrected in the editor): the cutter found all 46.
   Counting every edit a person would still make (a missed rally, a start off by more than 1.5 s, an end
-  that cuts play short, merged or split rallies, a false clip), it needs 8 fixes over 49 clips, about
+  that cuts play short, merged or split rallies, a false clip), it needs 9 fixes over 50 clips, about
   1 in 6. On the second half, which the settings were not tuned on, it needs 4 fixes over 22 clips.
 - **Six other gyms** (8 minutes each, different cameras, nets, balls and lighting), spot-checked by hand
   in 14 places: 40 of 41 s of marked play kept, with no check missing most of its play.
 - Clips with little fast ball are marked **check** in the editor. On the labelled recording that mark
-  covers all 4 false clips while marking 13 of 49 clips; elsewhere it marks about 1 in 3, including real
+  covers all 5 false clips while marking 14 of 50 clips; elsewhere it marks about 1 in 3, including real
   failed serves, so it never removes a clip.
 - Known gaps: the "ball is high" line is a fixed pixel height, so cameras mounted much higher or lower
   than the tested ones may need `--max-y`; a rally the tracker barely sees can be missed; two rallies a

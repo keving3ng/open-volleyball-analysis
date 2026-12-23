@@ -18,6 +18,7 @@ from vball_footage.pipeline import (
 )
 
 FPS = 30.0
+SHIPPED_FACTORS = pipeline.all_factors()
 
 
 def _rally_track(start: float, seconds: float) -> list[BallSample]:
@@ -148,3 +149,27 @@ def test_read_factor_overrides_rejects_non_boolean(tmp_path: Path) -> None:
     (tmp_path / pipeline.PIPELINE_FILE_NAME).write_text('{"factors": {"mask": "yes"}}')
     with pytest.raises(ValueError, match="true or false"):
         read_factor_overrides(tmp_path)
+
+
+def _flat_serve(start: float, seconds: float) -> list[BallSample]:
+    """A ball moving fast at the height of a net filmed from further back, never up high."""
+    return [BallSample(sample.time, sample.x, 520.0 if sample.y < RallySettings().max_y else sample.y, True)
+            for sample in _rally_track(start, seconds)]
+
+
+def test_a_rally_whose_serve_never_flew_high_is_kept() -> None:
+    # Bug: 16 of 72 rallies in two playoff sets were missed, all of them serve errors or aces.
+    window = (0.0, 30.0)
+    assert cut_rallies(_flat_serve(10.0, 2.0), window, RallySettings(), []) == []
+    assert len(cut_rallies(_flat_serve(10.0, 2.0), window, RallySettings(), SHIPPED_FACTORS)) == 1
+
+
+def test_low_serves_leave_the_clips_already_found_alone() -> None:
+    track = _rally_track(10.0, 4.0)
+    track += [BallSample(sample.time + 19.0, sample.x, sample.y, True) for sample in _flat_serve(10.0, 2.0)]
+    window = (0.0, 60.0)
+    found = cut_rallies(track, window, RallySettings(), [])
+    assert len(found) == 1
+    both = cut_rallies(track, window, RallySettings(), SHIPPED_FACTORS)
+    assert both[0] == found[0]
+    assert len(both) == 2

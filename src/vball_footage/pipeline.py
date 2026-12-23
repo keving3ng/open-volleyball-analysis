@@ -38,7 +38,21 @@ class Factor:
     adjust_spans: SpanAdjuster | None = None
 
 
-FACTORS: list[Factor] = []
+# A flat serve that ends the rally crosses little higher than the net, whose top is 500 to 560 pixels down when
+# filmed from further back. The usual line (RallySettings.max_y) misses it.
+LOW_SERVE_MAX_Y = 560.0
+
+
+def _add_low_serves(samples: list[BallSample], spans: list[Span]) -> list[Span]:
+    """Add clips where the ball only flew lower. The clips already found stay exactly as they are."""
+    lower = rally_spans(samples, track_fps(samples), RallySettings(max_y=LOW_SERVE_MAX_Y))
+    added = [low for low in lower if not any(low.start < span.end and low.end > span.start for span in spans)]
+    return sorted([*spans, *added], key=lambda span: span.start)
+
+
+FACTORS: list[Factor] = [
+    Factor("low_serves", "also keep short rallies whose serve never flew high", default_on=True, adjust_spans=_add_low_serves),
+]
 
 
 def register_factor(factor: Factor) -> None:

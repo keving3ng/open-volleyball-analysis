@@ -39,7 +39,7 @@ def _still_looking(message: str) -> dict[str, object]:
 
 def test_done_shows_how_far_the_guesses_are_and_opens_them_once_ready(page: Page, match: Match) -> None:
     # Bug: with every card answered, nothing said what came next: Next was off, and only a line of text said why.
-    finding = _still_looking("Step 3 of 3, learning what everyone looks like: 40%, about 2 min left")
+    finding = _still_looking("Learning what everyone looks like: 40%, about 2 min left")
     asked = _name_everyone(page, match, finding)
     page.get_by_role("button", name="Other team", exact=True).click()
     expect(page.locator("#done")).to_be_focused()
@@ -55,7 +55,7 @@ def test_done_shows_how_far_the_guesses_are_and_opens_them_once_ready(page: Page
 
 
 def test_back_to_the_names_shows_the_cards_again(page: Page, match: Match) -> None:
-    _name_everyone(page, match, _still_looking("Step 1 of 3"))
+    _name_everyone(page, match, _still_looking("Learning what everyone looks like: starting"))
     page.get_by_role("button", name="Other team", exact=True).click()
     page.locator("#done").click()
     page.get_by_role("button", name="Back to the names").click()
@@ -70,4 +70,10 @@ def test_next_fills_in_nothing_when_nothing_was_answered(page: Page, match: Matc
     page.get_by_role("button", name="Next: Check guesses").click()
     page.wait_for_url(GUESSES_PAGE, wait_until="commit")
     assert asked == []
+    page.unroute_all(behavior="wait")
+
+
+def test_naming_says_what_is_prepared_meanwhile(page: Page, match: Match) -> None:
+    _name_everyone(page, match, _still_looking("Learning what everyone looks like: 40%, about 2 min left"))
+    expect(page.locator("body")).to_contain_text("Meanwhile, the next step is being prepared: 40%, about 2 min left")
     page.unroute_all(behavior="wait")

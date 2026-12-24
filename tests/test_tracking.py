@@ -144,4 +144,4 @@ def test_shirt_signature_tells_black_from_white_and_ignores_the_background() -> 
 
 
 def test_progress_says_how_far_and_how_long_is_left() -> None:
-    assert progress_line("Step 1 of 3, looking for people", 25, 100, 60.0) == "Step 1 of 3, looking for people: 25%, about 3 min left in this step"
+    assert progress_line("Looking for people", 25, 100, 60.0) == "Looking for people: 25%, about 3 min left"

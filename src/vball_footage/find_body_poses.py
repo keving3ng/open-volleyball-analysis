@@ -158,7 +158,7 @@ def run_find_poses(video: Path, review: Path) -> int:
         joints.append(theirs)
         colours += [colours_of(image, person)[None] for person in theirs]
         if count % PROGRESS_FRAMES == 0:
-            print(f"looking at arms: {count} of {len(wanted)} frames", flush=True)
+            print(f"Looking at arms around the touches: {round(100 * count / len(wanted))}%", flush=True)
     poses = BodyPoses(np.array(times), np.concatenate(boxes), np.concatenate(joints))
     write_body_poses(poses, review / POSES_FILE_NAME)
     write_colours(poses, np.concatenate(colours), review / COLOURS_FILE_NAME)

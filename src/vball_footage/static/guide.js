@@ -278,10 +278,16 @@
     goTo(stepAfter(step).name);
   }
 
+  function preparingNext() {
+    // Naming and the last part of the player search go on side by side.
+    if (!guessesPending()) return "";
+    const done = /\d+%.*/.exec(state.find_players.message);
+    return `. Meanwhile, the next step is being prepared${done ? `: ${done[0]}` : ""}`;
+  }
+
   function progressText(step) {
     if (problem) return problem;
-    if (step.name === "names" && step.done && guessesPending()) return `${step.progress}. Name guesses are still being prepared`;
-    if (step.name === "names" && !step.done && !canCallFinished(step)) return `${step.progress}, ${NAMED_ENOUGH} needed`;
+    if (step.name === "names") return `${step.progress}${step.done || canCallFinished(step) ? "" : `, ${NAMED_ENOUGH} needed`}${preparingNext()}`;
     if (step.name === "guesses" && picturesLeft()) return `${picturesLeft()} pictures left. ${step.progress}`;
     if (step.name !== "find") return step.progress;
     const job = state.find_players;
@@ -338,7 +344,7 @@
     const bar = progressBar(isOurs ? state.find_players.message : "");
     const detail = isOurs ? state.find_players.message || "Starting" : "Another video’s players are being found first. Come back when that is done";
     working.append(element("span", "spinner"), element("strong", "", isOurs ? "Finding players…" : "Waiting for another video"), bar,
-      element("span", "detail", `${detail}. You can leave this page${isOurs ? ": it carries on, as long as the app stays open" : ""}.`));
+      element("span", "detail", `${detail}. ${isOurs ? "Then you can name everyone, while the rest is prepared. You can leave this page: it carries on, as long as the app stays open" : "You can leave this page"}.`));
     return working;
   }
 

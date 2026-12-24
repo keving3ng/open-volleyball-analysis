@@ -92,6 +92,18 @@
   .courtMore[open] { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
   .courtBar { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin: 8px 0; padding: 8px 12px; background: #23262b; border-radius: 6px; font-size: 14px; }
   .courtBar input { width: 64px; }
+  .courtBar.placing { position: relative; box-sizing: border-box; min-height: 124px; padding-left: 232px; align-content: center; }
+  .courtSpots { position: absolute; left: 10px; top: 8px; width: 208px; height: 108px; }
+  .courtSpots[hidden] { display: none; }
+  .courtSpots line { stroke: #8a7a3a; stroke-width: 1.5; }
+  .courtSpots line.net { stroke: #4aa3ff; }
+  .courtSpots .spot { cursor: pointer; }
+  .courtSpots .spot circle { fill: #23262b; stroke: #9aa0a6; stroke-width: 1.5; }
+  .courtSpots .spot circle.grip { fill: transparent; stroke: none; }
+  .courtSpots .spot.unseen circle.shown { stroke: #55595f; stroke-dasharray: 2 2; }
+  .courtSpots .spot.placed circle.shown { fill: #2bff88; stroke: #15171a; }
+  .courtSpots .spot.asked circle.shown { fill: #ff4fd8; stroke: #fff; }
+  .courtSpots .spot:hover circle.shown { stroke: #fff; }
   #cameraNote { flex-basis: 100%; border-left: 4px solid #2bff88; padding-left: 8px; }
   #cameraNote[hidden], #cameraUse[hidden] { display: none; }
   .courtBar [hidden], .courtBar[hidden], .rosterBar[hidden] { display: none; }
@@ -391,8 +403,10 @@
   <div class="hint">Drag the yellow handles on the timeline above; the video follows.</div>
 </div>
 <div class="courtBar" id="courtBar" hidden>
+  <svg id="courtSpots" class="courtSpots" viewBox="0 4.5 208 108" hidden></svg>
   <span id="courtNote"></span>
-  <button id="courtSkip" hidden title="It is hidden or outside the picture: the app works out where it is">Can’t see it</button>
+  <button id="courtSkip" hidden title="It is hidden or outside the picture: another spot is asked instead">Can’t see it</button>
+  <button id="courtEnough" hidden title="Stop here: the rest is worked out, and you can pull its lines onto the paint">That’s all I can see</button>
   <button id="courtCancel" hidden title="Stop, and keep the court as it was (Esc)">Keep the court as it was</button>
   <button id="goToMove" hidden>Go to where the camera moved</button>
   <button id="courtSave" hidden>Save court</button>
@@ -2173,6 +2187,8 @@
     const size = courtSize();
     const corners = CourtCamera.cornersOf(CourtCamera.fitFloor(camera ? CourtCamera.floorOfCamera(camera) : start, pins, size), size);
     if (!corners.every(canBeSaved) || !isSeenFromAbove(corners)) return null;
+    const floor = floorFromCorners(corners.map(rounded), size);  // as it will be shown
+    if (!Object.values(CourtCamera.floorPlaces(size)).every((at) => CourtCamera.through(floor, at))) return null;  // partly behind the camera
     const placed = (place, old) => {
       const pin = pins.find((each) => each.place === place);
       if (pin) return pin.point;
@@ -2458,22 +2474,39 @@
     window.addEventListener("pointercancel", stop);
   }
 
-  // ---- Placing a court from nothing: a few clicks on the net, which show about where the camera stands. The court as
-  // it was stays, and stays saved, until the last click.
-  const PLACING_STEPS = [
-    { place: "net left", ask: "Click the left net post, level with the top of the net." },
-    { place: "net right", ask: "Click the right net post, level with the top of the net." },
-    { place: "foot left", ask: "Click where the left net post meets the floor." },
-    { place: "foot right", ask: "Click where the right net post meets the floor." },
-  ];
+  // ---- Placing a court from nothing: the top of the net, then spots painted on the floor, whichever can be seen. The feet
+  // of the posts are not asked for: pads hide them, and how far they stand outside the court differs. The court as it was
+  // stays, and stays saved, until the last click.
+  const FLOOR_SPOTS = ["near 3 m left", "near 3 m right", "far 3 m left", "far 3 m right", "far left", "far right",
+                       "centre left", "centre right", "near left", "near right"];
+  const PLACING_ORDER = [...NET_PLACES, ...FLOOR_SPOTS];
+  const FLOOR_SPOTS_NEEDED = 4;  // on five fitted courts: 6 to 23 pixels off with four, 15 to 98 with three
   const MARKS_FOR_A_COURT = 2;
   const FITS_PIXELS = 60;  // a click further than this from where the court it gives would have it doesn't fit
-  // While placing: one answer for each step so far, a mark or null for a place that can't be seen. `movedAt` is when the
-  // camera moved, for a court that will be a fit of its own from then on. `problem` says why the last answer won't do.
+  // While placing: `answers` so far, oldest first, each a place with its point, or with null when it can't be seen.
+  // `chosen` is a place picked on the small court, asked before the others. `movedAt` is when the camera moved, for a
+  // court that will be a fit of its own from then on. `problem` says why the last answer won't do.
   let placing = null;
 
   function placedPins() {
-    return placing.answers.filter((answer) => answer !== null);
+    return placing.answers.filter((answer) => answer.point);
+  }
+
+  function askedPlace() {
+    // The place to click next, or null once there are enough.
+    if (placing.chosen) return placing.chosen;
+    const floorSpots = placedPins().filter((pin) => FLOOR_SPOTS.includes(pin.place));
+    if (floorSpots.length >= FLOOR_SPOTS_NEEDED) return null;
+    return PLACING_ORDER.find((place) => !placing.answers.some((answer) => answer.place === place)) ?? null;
+  }
+
+  function askFor(place) {
+    const cut = place.lastIndexOf(" ");
+    const [row, side] = [place.slice(0, cut), place.slice(cut + 1)];
+    if (row === "net") return `Click the ${side} net post, level with the top of the net.`;
+    if (row === "centre") return `Click where the ${side} sideline passes under the net.`;
+    if (row.endsWith("3 m")) return `Click where the ${row} line meets the ${side} sideline.`;
+    return `Click the ${place} corner of the court.`;
   }
 
   function showPlacing() {
@@ -2482,12 +2515,43 @@
     keepPlacing();
     renderUndo();
     showCourtNote();
+    drawCourtSpots();
     drawCourt();
   }
 
+  // The small court beside the question, seen as from behind the near end: which spot is meant, and any other to pick.
+  const SPOTS_CAMERA = [Math.log(1180), 0, -0.95, 0, 4.5, -5, Math.log(17), 2.35, 0.8, 0.8];  // as court_camera.js numbers them
+  const SPOTS_SCALE = 208 / FRAME_W;
+
+  function onCourtSpots(place) {
+    return CourtCamera.project(SPOTS_CAMERA, CourtCamera.placeOf(place, SPOTS_CAMERA, CourtCamera.COURT)).map((value) => value * SPOTS_SCALE);
+  }
+
+  function drawCourtSpots() {
+    const map = document.getElementById("courtSpots");
+    const lineBetween = (from, to, name) => {
+      const [[x1, y1], [x2, y2]] = [onCourtSpots(from), onCourtSpots(to)];
+      return svgElement("line", { x1, y1, x2, y2, class: name });
+    };
+    const net = [["net left", "net right"], ["net left", "foot left"], ["net right", "foot right"]].map(([from, to]) => lineBetween(from, to, "net"));
+    const asked = askedPlace();
+    const spots = PLACING_ORDER.map((place) => {
+      const answer = placing.answers.find((each) => each.place === place);
+      const state = place === asked ? "asked" : answer?.point ? "placed" : answer ? "unseen" : "";
+      const [cx, cy] = onCourtSpots(place);
+      const spot = svgElement("g", { class: `spot ${state}`, "data-spot": place });
+      spot.append(svgElement("circle", { cx, cy, r: place === asked ? 6 : 4, class: "shown" }), svgElement("circle", { cx, cy, r: 8, class: "grip" }), svgElement("title", {}));
+      spot.querySelector("title").textContent = `Place the ${placeName(place)}`;
+      spot.addEventListener("click", () => { placing.chosen = place; placing.problem = ""; showPlacing(); });
+      return spot;
+    });
+    map.replaceChildren(...COURT_LINES.map(({ ends: [from, to] }) => lineBetween(from, to, "")), ...net, ...spots);
+  }
+
   function startPlacing({ movedAt = null } = {}) {
-    placing = { answers: [], camera: null, movedAt, problem: "" };
+    placing = { answers: [], chosen: null, camera: null, movedAt, problem: "" };
     courtShield.classList.add("placing");
+    courtBar.classList.add("placing");
     showPlacing();
   }
 
@@ -2507,7 +2571,7 @@
     video.currentTime = kept.time;
     courtMap = courtMapAt(kept.time);
     startPlacing({ movedAt: kept.movedAt });
-    placing.answers = kept.answers;
+    placing.answers = kept.answers.filter((answer) => answer !== null);  // as an older version of this page kept them
     showPlacing();
     showSnackbar("Carrying on with the court you were placing");
     return true;
@@ -2517,6 +2581,7 @@
     placing = null;
     keepPlacing();
     courtShield.classList.remove("placing");
+    courtBar.classList.remove("placing");
     hideLoupe();
     renderUndo();
   }
@@ -2534,22 +2599,38 @@
     drawCourt();
   }
 
-  function whyNoCourt({ pins, camera }, court) {
-    if (pins.length < MARKS_FOR_A_COURT) return "At least two of these places are needed. Press Undo, then click the ones you can see.";
-    const size = courtSize();
-    const fits = court && pins.every((pin) => Math.hypot(...CourtCamera.missesOf(pin, camera, size)) < FITS_PIXELS);
-    if (fits) return "";
-    const isOnePost = new Set(pins.map((pin) => pin.place.split(" ")[1])).size === 1;
-    return isOnePost ? "One post isn’t enough to place this court. Press Undo and click about where the other one is." : "No court fits those clicks: one is off, or left and right are swapped. Press Undo and click again.";
+  function isSwapped(pins) {
+    // Seen from behind the near end, the left end of every line across the court is on the left.
+    const at = Object.fromEntries(pins.map((pin) => [pin.place, pin.point]));
+    return pins.some(({ place, point }) => place.endsWith(" left") && at[place.replace(/left$/, "right")]?.[0] <= point[0]);
   }
 
-  function answerPlacing(answer) {
+  const SWAPPED = "Left and right are swapped, or one of them is off. Click this one again, or pick the other on the small court.";
+
+  function whyNoCourt({ pins, camera }, court) {
+    if (isSwapped(pins)) return SWAPPED;
+    if (pins.length < MARKS_FOR_A_COURT) return "At least two of these places are needed: pick any you can see on the small court.";
+    const size = courtSize();
+    const fits = court && pins.every((pin) => Math.hypot(...CourtCamera.missesOf(pin, camera, size)) < FITS_PIXELS);
+    return fits ? "" : "No court fits those clicks: one is off. Click this one again, or pick another on the small court to do again.";
+  }
+
+  function answerPlacing(point) {
+    const place = askedPlace();
     placing.problem = "";
-    placing.answers.push(answer);
-    if (placing.answers.length < PLACING_STEPS.length) { showPlacing(); return; }
+    placing.chosen = null;
+    placing.answers = [...placing.answers.filter((answer) => answer.place !== place), { place, point }];
+    if (point && isSwapped(placedPins())) {
+      placing.chosen = place;
+      placing.problem = SWAPPED;
+    }
+    if (askedPlace()) showPlacing(); else finishPlacing();
+  }
+
+  function finishPlacing() {
     const pins = placedPins();
     if (!pins.length && placing.movedAt === null) {
-      // No post in the picture at all: the court as it is, to drag by its lines. A new one is saved once it is dragged.
+      // Nothing in the picture at all: the court as it is, to drag by its lines. A new one is saved once it is dragged.
       cancelPlacing();
       return;
     }
@@ -2557,7 +2638,8 @@
     const court = marks.camera && courtFrom(marks, courtMap);
     const problem = whyNoCourt(marks, court);
     if (problem) {
-      placing.answers.pop();
+      // Too few: on to the next. Otherwise one of them is off: the last can be clicked again, or any other picked.
+      if (pins.length >= MARKS_FOR_A_COURT || !askedPlace()) placing.chosen = placing.answers.at(-1).place;
       placing.problem = problem;
       showPlacing();
       return;
@@ -2566,6 +2648,7 @@
     if (placing.movedAt !== null) startFitAt(placing.movedAt);
     stopPlacing();
     Object.assign(courtMap, court, { marks, placed: null, source: "person", isNew: false });
+    if (floorPinsNow().length >= FLOOR_MARKS_THAT_SETTLE) settlePlaces(courtMap);
     courtChanged();
     showCourtNote();
     drawCourt();
@@ -2574,6 +2657,7 @@
 
   function undoPlacing() {
     placing.problem = "";
+    placing.chosen = null;
     placing.answers.pop();
     showPlacing();
   }
@@ -2586,13 +2670,13 @@
         drawNet(lines, court);
       }
     }
-    for (const pin of placedPins()) courtLayer.appendChild(dot(pin.point, NET_COLOUR, HELD_SCREEN_RADIUS));
+    for (const pin of placedPins()) courtLayer.appendChild(dot(pin.point, isNetPlace(pin) ? NET_COLOUR : COURT_COLOUR, HELD_SCREEN_RADIUS));
   }
 
   courtShield.addEventListener("click", (event) => {
     if (!placing) return;
     const { point, isInside } = pointAt(event);
-    if (isInside) answerPlacing({ place: PLACING_STEPS[placing.answers.length].place, point: rounded(point) });
+    if (isInside) answerPlacing(rounded(point));
   });
   courtShield.addEventListener("pointermove", (event) => {
     if (!placing) return;
@@ -2601,6 +2685,7 @@
   });
   courtShield.addEventListener("pointerleave", hideLoupe);
   document.getElementById("courtSkip").addEventListener("click", () => answerPlacing(null));
+  document.getElementById("courtEnough").addEventListener("click", finishPlacing);
   document.getElementById("courtRestart").addEventListener("click", () => startPlacing());
   document.getElementById("courtCancel").addEventListener("click", cancelPlacing);
 
@@ -2611,12 +2696,14 @@
     for (const id of ["courtRestart", "cameraMoved"]) document.getElementById(id).hidden = placing !== null || !courtMap;
     for (const id of ["courtLength", "courtWidth", "netHeight"]) document.getElementById(id).disabled = !courtMap;  // until it is loaded
     document.getElementById("courtSkip").hidden = placing === null;
+    document.getElementById("courtSpots").toggleAttribute("hidden", placing === null);
+    document.getElementById("courtEnough").hidden = !placing?.answers.length;
     document.getElementById("courtCancel").hidden = placing === null || Boolean(courtMap?.isNew);
     document.getElementById("courtSave").hidden = placing !== null || !courtProblem;
     document.getElementById("goToMove").hidden = placing !== null || !unfittedMoves().length;
     if (placing) {
-      const step = placing.answers.length;
-      note.textContent = `${step + 1} of ${PLACING_STEPS.length}. ${placing.problem || PLACING_STEPS[step].ask}`;
+      const total = NET_PLACES.length + FLOOR_SPOTS_NEEDED;
+      note.textContent = `${Math.min(placedPins().length + 1, total)} of ${total}. ${placing.problem || askFor(askedPlace())}`;
       return;
     }
     if (courtProblem) { note.textContent = courtProblem; return; }
@@ -2865,17 +2952,20 @@
     const [x, y] = onScreen(point);
     const lines = `M${picture.left} ${y}H${Math.max(picture.left, x - CROSS_OPENING)}M${Math.min(picture.right, x + CROSS_OPENING)} ${y}H${picture.right}`
       + `M${x} ${picture.top}V${Math.max(picture.top, y - CROSS_OPENING)}M${x} ${Math.min(picture.bottom, y + CROSS_OPENING)}V${picture.bottom}`;
-    const other = otherNetEnd();
+    const other = otherEnd();
     const net = other ? `M${onScreen(other).join(" ")}L${x} ${y}` : "";
     courtCross.querySelector(".under").setAttribute("d", lines + net);
     courtCross.querySelector(".lines").setAttribute("d", lines);
     courtCross.querySelector(".net").setAttribute("d", net);
   }
 
-  function otherNetEnd() {
-    // While the right end of the net is being placed, the left one: the line between them should lie along the net.
-    if (!placing || PLACING_STEPS[placing.answers.length]?.place !== "net right") return null;
-    return placing.answers[0]?.point ?? null;
+  function otherEnd() {
+    // While one end of the net, or of a line across the floor, is being placed, its other end: the line between them
+    // should lie along the net or the paint.
+    const place = placing && askedPlace();
+    if (!place) return null;
+    const other = place.endsWith("left") ? place.replace(/left$/, "right") : place.replace(/right$/, "left");
+    return placedPins().find((pin) => pin.place === other)?.point ?? null;
   }
 
   function drawCourtInLoupe(context, point, [scaleX, scaleY]) {

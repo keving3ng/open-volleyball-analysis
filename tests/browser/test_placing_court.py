@@ -11,7 +11,8 @@ from vball_footage.court import CourtMap, court_maps_from, write_court_maps
 
 SAVED = CourtMap(((-400.0, 1500.0), (2400.0, 1450.0), (1300.0, 560.0), (600.0, 550.0)), ((400.0, 300.0), (1500.0, 300.0)),
                  source="person", posts=((400.0, 700.0), (1500.0, 700.0)))
-NET = ("net left", "net right", "foot left", "foot right")
+NET = ("net left", "net right")
+PAINTED = ("near 3 m left", "near 3 m right", "far 3 m left", "far 3 m right")  # asked in this order
 # The numbers court_camera.js works out: focal length, turn, tilt, roll, where the camera stands, and the net.
 BEHIND_THE_END_LINE = [math.log(1600), 0.12, -0.05, 0.01, 3.5, -3.0, math.log(1.8), 2.35, 0.8, 0.8]
 ON_THE_END_LINE = [math.log(1300), -0.1, -0.1, 0.0, 5.0, 0.3, math.log(1.7), 2.35, 0.8, 0.8]
@@ -69,18 +70,29 @@ def saved_court(page: Page, match: Match) -> Page:
     return page
 
 
-def _place(page: Page, camera: list[float]) -> None:
-    for point in _seen_by(page, camera, *NET):
+def _place(page: Page, camera: list[float], *spots: str) -> None:
+    """The top of the net and these spots, in the order asked, and no more."""
+    for point in _seen_by(page, camera, *NET, *spots):
         _click(page, point)
+    if len(spots) < len(PAINTED):
+        page.click("#courtEnough")
     page.wait_for_function("courtSaved")
+    _settle(page)
 
 
-def test_four_clicks_and_two_drags_fit_the_court(new_court: Page, match: Match) -> None:
+def _settle(page: Page) -> None:
+    """The picture grows as the small court goes: wait until it has stopped moving."""
+    page.evaluate("""async () => {
+        let before = null;
+        const top = () => JSON.stringify(courtStill.getBoundingClientRect());
+        while (before !== top()) { before = top(); await new Promise((next) => setTimeout(next, 60)); }
+    }""")
+
+
+def test_the_net_and_four_painted_spots_fit_the_court(new_court: Page, match: Match) -> None:
     page = new_court
-    expect(page.locator("#courtNote")).to_contain_text("1 of 4")
-    _place(page, BEHIND_THE_END_LINE)
-    for place in ("near 3 m left", "far right"):
-        _drag(page, *_shown(page, place), *_seen_by(page, BEHIND_THE_END_LINE, place))
+    expect(page.locator("#courtNote")).to_contain_text("1 of 6")
+    _place(page, BEHIND_THE_END_LINE, *PAINTED)
     places = ("near 3 m left", "centre left", "centre right", "far left", "far right")
     for shown, real in zip(_shown(page, *places), _seen_by(page, BEHIND_THE_END_LINE, *places), strict=True):
         assert math.dist(shown, real) < 12
@@ -101,9 +113,14 @@ def test_a_court_seen_from_its_own_end_line_can_be_saved(new_court: Page, match:
 def test_places_that_cannot_be_seen_are_skipped(new_court: Page, match: Match) -> None:
     for point in _seen_by(new_court, BEHIND_THE_END_LINE, "net left", "net right"):
         _click(new_court, point)
+    note = new_court.locator("#courtNote")
+    expect(note).to_contain_text("near 3 m line meets the left sideline")
     new_court.click("#courtSkip")
-    new_court.click("#courtSkip")
+    expect(note).to_contain_text("near 3 m line meets the right sideline")
+    for place in ("near 3 m right", "far 3 m left", "far 3 m right", "far left"):
+        _click(new_court, *_seen_by(new_court, BEHIND_THE_END_LINE, place))
     new_court.wait_for_function("courtSaved")
+    assert math.dist(*_shown(new_court, "near 3 m left"), *_seen_by(new_court, BEHIND_THE_END_LINE, "near 3 m left")) < 5
     left, right = _saved(match)["posts"]
     assert left[1] > _saved(match)["net"][0][1]
     assert right[1] > _saved(match)["net"][1][1]
@@ -111,12 +128,12 @@ def test_places_that_cannot_be_seen_are_skipped(new_court: Page, match: Match) -
 
 def test_a_half_placed_court_is_not_saved_and_not_dropped(new_court: Page, match: Match) -> None:
     _click(new_court, _seen_by(new_court, BEHIND_THE_END_LINE, "net left")[0])
-    expect(new_court.locator("#courtNote")).to_contain_text("2 of 4")
+    expect(new_court.locator("#courtNote")).to_contain_text("2 of 6")
     assert new_court.evaluate("window.hasWorkInHand()")
     assert not new_court.evaluate("window.saveCourtForGuide()")
     assert not (match.review / "court.json").exists()
     new_court.keyboard.press("z")
-    expect(new_court.locator("#courtNote")).to_contain_text("1 of 4")
+    expect(new_court.locator("#courtNote")).to_contain_text("1 of 6")
     assert not new_court.evaluate("window.hasWorkInHand()")
 
 
@@ -153,7 +170,7 @@ def test_starting_over_is_undone_in_one_go(saved_court: Page, match: Match) -> N
 
 def test_undoing_a_camera_move_also_stops_placing_its_court(saved_court: Page, match: Match) -> None:
     saved_court.click("#cameraMoved")
-    expect(saved_court.locator("#courtNote")).to_contain_text("1 of 4")
+    expect(saved_court.locator("#courtNote")).to_contain_text("1 of 6")
     saved_court.keyboard.press("z")
     expect(saved_court.locator("#courtNote")).to_contain_text("Court saved")
     assert len(json.loads((match.review / "court.json").read_text())["maps"]) == 1
@@ -164,16 +181,16 @@ def test_a_court_half_placed_is_still_there_after_another_step(new_court: Page, 
     note = new_court.locator("#courtNote")
     _click(new_court, [300, 400])
     _click(new_court, [1500, 410])
-    expect(note).to_contain_text("3 of 4")
+    expect(note).to_contain_text("3 of 6")
     clicked = new_court.evaluate("placing.answers")
     address = new_court.url
     new_court.goto(f"{match.address}/")
     new_court.goto(address)
-    expect(note).to_contain_text("3 of 4")
+    expect(note).to_contain_text("3 of 6")
     assert new_court.evaluate("placing.answers") == clicked
     new_court.keyboard.press("z")
     new_court.keyboard.press("z")
-    expect(note).to_contain_text("1 of 4")
+    expect(note).to_contain_text("1 of 6")
     new_court.goto(address)
     new_court.wait_for_function("typeof placing !== 'undefined' && placing !== null")
     assert new_court.evaluate("placing.answers") == []
@@ -281,8 +298,8 @@ def test_a_guess_nobody_placed_is_never_saved(new_court: Page, match: Match) -> 
     new_court.evaluate("document.querySelector('.courtMore').open = true")
     new_court.fill("#courtLength", "16")
     new_court.keyboard.press("Tab")
-    for _ in range(4):
-        new_court.click("#courtSkip")
+    new_court.click("#courtSkip")
+    new_court.click("#courtEnough")
     new_court.evaluate("saveCourt()")
     expect(new_court.locator("#courtNote")).to_contain_text("Not saved yet")
     assert not (match.review / "court.json").exists()
@@ -290,8 +307,9 @@ def test_a_guess_nobody_placed_is_never_saved(new_court: Page, match: Match) -> 
 
 
 def test_a_court_with_no_posts_in_view_is_dragged_from_the_guess(new_court: Page, match: Match) -> None:
-    for _ in range(4):
-        new_court.click("#courtSkip")
+    new_court.click("#courtSkip")
+    new_court.click("#courtEnough")
+    _settle(new_court)
     start = new_court.evaluate("placesNow()[0].point")
     _drag(new_court, start, [start[0] + 30, start[1] + 10])
     assert _saved(match)["source"] == "person"
@@ -299,14 +317,14 @@ def test_a_court_with_no_posts_in_view_is_dragged_from_the_guess(new_court: Page
 
 @pytest.mark.parametrize(("clicks", "says"), [
     ([[400, 300]], "At least two"),
-    ([[1500, 300], [400, 300], [1500, 700], [400, 700]], "No court fits"),
-    ([[900, 300], [900, 300], [900, 700], [900, 700]], "No court fits"),
-], ids=["one click", "left and right swapped", "one spot"])
+    ([[1500, 300], [400, 300]], "Left and right are swapped"),
+    ([[400, 300], [1500, 300], [800, 400], [820, 400], [300, 1000], [1700, 1000]], "No court fits"),
+], ids=["one click", "left and right swapped", "near and far swapped"])
 def test_clicks_that_give_no_court_are_not_saved(new_court: Page, match: Match, clicks: list[list[float]], says: str) -> None:
     for point in clicks:
         _click(new_court, point)
-    for _ in range(4 - len(clicks)):
-        new_court.click("#courtSkip")
+    if not new_court.evaluate("placing.problem"):
+        new_court.click("#courtEnough")
     expect(new_court.locator("#courtNote")).to_contain_text(says)
     assert not (match.review / "court.json").exists()
 
@@ -315,8 +333,8 @@ def test_one_post_in_view_still_places_a_court(new_court: Page, match: Match) ->
     # Bug: these clicks could give a mirrored court, seen from the other side of the net.
     _click(new_court, [160, 300])
     new_court.click("#courtSkip")
-    _click(new_court, [160, 650])
-    new_court.click("#courtSkip")
+    _click(new_court, [160, 800])
+    new_court.click("#courtEnough")
     new_court.wait_for_function("courtSaved")
     assert court_maps_from({"maps": [_saved(match)]}) is not None
     near_left, near_right, _, far_left = _saved(match)["corners"]
@@ -331,7 +349,7 @@ def test_a_moved_camera_gets_no_fit_until_it_is_placed(saved_court: Page, match:
     _click(saved_court, [300, 300])
     if leave == "Next":
         saved_court.get_by_role("button", name="Next: Trim start and end").click()
-        expect(saved_court.locator("#courtNote")).to_contain_text("2 of 4")
+        expect(saved_court.locator("#courtNote")).to_contain_text("2 of 6")
     else:
         saved_court.keyboard.press(leave)
         expect(saved_court.locator("#courtNote")).to_contain_text("Court saved")
@@ -368,3 +386,50 @@ def test_the_net_height_keeps_what_was_placed(saved_court: Page) -> None:
     saved_court.fill("#netHeight", "2.43")
     saved_court.keyboard.press("Tab")
     assert math.dist(*_shown(saved_court, "far left"), [corner[0] + 20, corner[1] + 8]) < 3
+
+
+def test_any_spot_can_be_picked_on_the_small_court_and_clicked_again(new_court: Page) -> None:
+    for point in _seen_by(new_court, BEHIND_THE_END_LINE, *NET, "near 3 m left"):
+        _click(new_court, point)
+    note = new_court.locator("#courtNote")
+    new_court.click("[data-spot='far right'] .grip")
+    expect(note).to_contain_text("Click the far right corner")
+    _click(new_court, *_seen_by(new_court, BEHIND_THE_END_LINE, "far right"))
+    expect(note).to_contain_text("near 3 m line meets the right sideline")  # back to the usual order
+    new_court.click("[data-spot='near 3 m left'] .grip")
+    _click(new_court, [200, 800])
+    pins = new_court.evaluate("placedPins().map((pin) => [pin.place, pin.point.map(Math.round)])")
+    assert [place for place, _ in pins] == ["net left", "net right", "far right", "near 3 m left"]
+    assert math.dist(pins[-1][1], [200, 800]) < 3
+
+
+def test_left_and_right_swapped_is_said_at_once_and_can_be_put_right(new_court: Page) -> None:
+    for point in _seen_by(new_court, BEHIND_THE_END_LINE, "net right", "net left"):
+        _click(new_court, point)
+    note = new_court.locator("#courtNote")
+    expect(note).to_contain_text("Left and right are swapped")
+    for place in NET:
+        new_court.click(f"[data-spot='{place}'] .grip")
+        _click(new_court, *_seen_by(new_court, BEHIND_THE_END_LINE, place))
+    expect(note).to_contain_text("3 of 6. Click where the near 3 m line meets the left sideline.")
+
+
+def test_a_wrong_spot_can_be_clicked_again_without_losing_the_others(new_court: Page) -> None:
+    right = _seen_by(new_court, BEHIND_THE_END_LINE, *NET, *PAINTED)
+    wrong = [right[4][0], right[4][1] - 250]
+    for point in [*right[:4], wrong, right[5]]:
+        _click(new_court, point)
+    expect(new_court.locator("#courtNote")).to_contain_text("No court fits")
+    new_court.click("[data-spot='far 3 m left'] .grip")
+    _click(new_court, right[4])
+    new_court.wait_for_function("placing === null && courtSaved")
+    assert math.dist(*_shown(new_court, "far 3 m left"), right[4]) < 3
+
+
+def test_every_spot_can_be_reached_on_the_small_court(new_court: Page) -> None:
+    around = new_court.locator("#courtSpots").bounding_box()
+    spots = [spot.bounding_box() for spot in new_court.locator("#courtSpots .spot").all()]
+    assert len(spots) == 12
+    for spot in spots:
+        assert around["x"] <= spot["x"] and spot["x"] + spot["width"] <= around["x"] + around["width"]
+        assert around["y"] <= spot["y"] and spot["y"] + spot["height"] <= around["y"] + around["height"]

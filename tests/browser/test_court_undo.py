@@ -62,8 +62,9 @@ def test_a_second_fit_and_a_size_are_undone(court: Page, match: Match) -> None:
     court.press("#courtLength", "Tab")
     _wait_until_saved(court)
     court.click("#cameraMoved")
-    for point in ([450, 330], [1470, 330], [450, 640], [1470, 640]):
+    for point in ([450, 330], [1470, 330]):
         court.mouse.click(*court.evaluate("([x, y]) => { const at = new DOMPoint(x, y).matrixTransform(courtLayer.getScreenCTM()); return [at.x, at.y]; }", point))
+    court.click("#courtEnough")
     expect(court.locator("#courtNote")).to_contain_text("This fit is for")
     _wait_until_saved(court)
     assert len(_maps(match)) == len(before) + 1

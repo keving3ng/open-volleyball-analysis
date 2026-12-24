@@ -371,7 +371,7 @@ def progress_line(step: str, done: int, total: int, elapsed_seconds: float) -> s
     """How far through a step, and roughly how long is left at the pace so far."""
     share = done / total if total else 1.0
     left = elapsed_seconds * (1 - share) / share if share else 0.0
-    return f"{step}: {round(share * 100)}%, about {max(1, round(left / 60))} min left"
+    return f"{step}: {round(share * 100)}%, about {max(1, round(left / 60))} min left in this step"
 
 
 def tracks_from_frames(frames: list[Frame]) -> tuple[list[Track], dict[int, int]]:

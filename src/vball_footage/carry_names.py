@@ -30,7 +30,7 @@ from vball_footage.tracking import iou
 SAME_BOX_IOU = 0.5
 AGREE_SHARE = 0.8  # of a new track's matched boxes must carry one name
 MIN_MATCHED_SHARE = 0.25  # of a new track's boxes must match an old named box at all
-SAME_MOMENT = 0.05  # seconds: two runs may sample a frame apart
+SAME_MOMENT = 0.13  # seconds: two runs sample every quarter second from different starting points
 SET_ASIDE = ("not_person", "not_player", "other_team")
 
 

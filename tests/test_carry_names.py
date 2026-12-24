@@ -21,3 +21,11 @@ def test_a_new_track_over_two_people_stays_unnamed() -> None:
     old = [_track(1, 0, range(4)), _track(2, 0, range(4, 8))]
     roster = Roster([Player("p1", "Sam", tracks=[1]), Player("p2", "Alex", tracks=[2])], [])
     assert [player.tracks for player in carry_names(old, roster, [_track(9, 0, range(8))]).players] == [[], []]
+
+
+def test_names_carry_when_the_new_run_samples_between_the_old_moments() -> None:
+    """Names were lost over whole stretches when two runs sampled each quarter second 0.12 s apart."""
+    old = [_track(1, 0, range(8))]
+    later = {"id": 9, "group": None, "samples": [{"t": s["t"] + 0.12, "box": s["box"]} for s in old[0]["samples"]]}
+    carried = carry_names(old, Roster([Player("p1", "Sam", tracks=[1])], []), [later])
+    assert carried.players[0].tracks == [9]

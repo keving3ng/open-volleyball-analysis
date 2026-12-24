@@ -188,13 +188,16 @@
   .reviewHead .rosterHint { max-width: 62ch; margin: 0; }
   .reviewHead img { height: 120px; border-radius: 4px; background: #000; outline: 3px solid #4caf50; }
   .reviewTiles { display: flex; flex-wrap: wrap; gap: 14px; max-height: 64vh; overflow-y: auto; margin: 14px 0; padding: 3px; }
-  .reviewTile { position: relative; cursor: pointer; width: 120px; display: flex; flex-direction: column; gap: 5px; }
-  .reviewTile img { height: 200px; width: 120px; object-fit: cover; border-radius: 6px; background: #000; display: block; }
+  .reviewUnder { display: flex; flex-wrap: wrap; gap: 3px; }
+  .reviewTile .reviewUnder button { flex: 1 1 auto; padding: 4px 3px; white-space: nowrap; }
+  .reviewTile .reviewUnder .reviewOther { flex-basis: 100%; white-space: normal; }
+  .reviewTile { position: relative; cursor: pointer; width: 134px; display: flex; flex-direction: column; gap: 5px; }
+  .reviewTile img { height: 200px; width: 134px; object-fit: cover; border-radius: 6px; background: #000; display: block; }
   .reviewTile.notThem img { opacity: 0.35; outline: 3px solid #e53935; }
-  .reviewTile.notThem::after { content: "✕"; position: absolute; top: 0; left: 0; width: 120px; height: 200px; display: flex;
+  .reviewTile.notThem::after { content: "✕"; position: absolute; top: 0; left: 0; width: 134px; height: 200px; display: flex;
     align-items: center; justify-content: center; font-size: 44px; color: #e53935; pointer-events: none; }
   .reviewTile.bad img { opacity: 0.35; outline: 3px solid #ffdc3c; }
-  .reviewTile.bad::after { content: "bad box"; position: absolute; top: 0; left: 0; width: 120px; height: 200px; display: flex;
+  .reviewTile.bad::after { content: "bad box"; position: absolute; top: 0; left: 0; width: 134px; height: 200px; display: flex;
     align-items: center; justify-content: center; color: #ffdc3c; font-size: 14px; pointer-events: none; }
   /* Only × and ⤢ sit on the picture, in its corners; everything else is below it, so nothing hides the person. */
   .reviewTile button { color: #e8e8e8; background: #2a2e33; border: 1px solid #555; border-radius: 5px;
@@ -208,7 +211,7 @@
   .reviewTile .reviewOther { overflow-wrap: anywhere; }
   .reviewTile.other img { opacity: 0.35; outline: 3px solid #42a5f5; }
   .reviewTile.opponent img { opacity: 0.35; outline: 3px solid #9e9e9e; }
-  .reviewTile.opponent::after { content: "not on your team"; position: absolute; top: 0; left: 0; width: 120px; height: 200px; display: flex;
+  .reviewTile.opponent::after { content: "not on your team"; position: absolute; top: 0; left: 0; width: 134px; height: 200px; display: flex;
     align-items: center; justify-content: center; color: #e0e0e0; font-size: 14px; pointer-events: none; }
   .reviewTile.opponent .reviewOpponent { background: #9e9e9e; color: #000; border-color: #9e9e9e; }
   .reviewTile.other .reviewOther { background: #42a5f5; color: #000; border-color: #42a5f5; }
@@ -583,9 +586,7 @@
     <img id="reviewPhoto" alt="">
     <div>
       <h3 id="reviewTitle">Check guesses by player</h3>
-      <p class="rosterHint">Least sure first, so mistakes are at the top. Press × on anyone who isn't them
-        (Shift+× for a run), "or …" if it's that person instead, or Other team / spectator for anyone not on your team. Then press Enter to
-        name the rest.</p>
+      <p class="rosterHint">Click a picture to take it out; Shift+× takes out a run. “or …” gives it to that player instead.</p>
     </div>
   </div>
   <div id="reviewTiles" class="reviewTiles"></div>
@@ -3526,6 +3527,7 @@
     findingNewFaces = false;
     isConfirming = false;
     const dialog = document.getElementById("guessDialog");
+    if (onGuessPage() && showNextFromKept(preferredPlayerId)) return;
     document.getElementById("reviewTitle").textContent = "Loading the guesses for the whole video…";
     document.getElementById("reviewTiles").replaceChildren();
     if (!dialog.open) { if (onGuessPage()) dialog.show(); else dialog.showModal(); }
@@ -3538,6 +3540,25 @@
     }
     showReviewPlayer(reviewCandidates(choices), preferredPlayerId);
     if (suggestionsNames !== savedRoster) loadSuggestions();
+  }
+
+  function showNextFromKept(preferredPlayerId) {
+    // Working the guesses out again after each player takes a second or two. The next player's pictures come from the
+    // guesses there already are, less those just named; the new guesses count from the player after. False when the ones
+    // there are run out, as the new ones may have more.
+    if (!guessesKept) return false;
+    const byPlayer = reviewCandidates(guessesKept);
+    if (![...byPlayer].some(([playerId, tracks]) => tracks.length && !reviewSkipped.has(playerId))) return false;
+    showReviewPlayer(byPlayer, preferredPlayerId);
+    void getGuessesAhead();
+    return true;
+  }
+
+  async function getGuessesAhead() {
+    const showing = reviewPlayerId;
+    const choices = await wholeVideoGuesses();
+    if (!choices || isConfirming || reviewPlayerId !== showing) return;
+    loadNextPlayer(guessOrder(reviewCandidates(choices)), showing);
   }
 
   let guessesFrom = null;  // the names the guesses below were worked out from
@@ -3605,6 +3626,16 @@
   let picturesLoading = 0;
   const PICTURE_PATIENCE_MS = 30000;  // then the next ones go ahead: one never answered must not hold up the rest
 
+  // Quick pictures have places of their own, so they never wait behind slow ones; one connection stays free for saves.
+  const QUICK_AT_ONCE = 3;
+  let quickWaiting = [];
+  let quickLoading = 0;
+
+  function loadQuickPicture(image, url) {
+    quickWaiting.push([image, `${url}&quick=1`]);
+    loadNextPictures();
+  }
+
   function loadPicture(image, url) {
     picturesWaiting.push([image, url]);
     loadNextPictures();
@@ -3616,28 +3647,48 @@
   }
 
   function loadNextPictures() {
-    while (picturesLoading < PICTURES_AT_ONCE && picturesWaiting.length + picturesForLater.length) {
-      const [image, url] = picturesWaiting.shift() || picturesForLater.shift();
-      picturesLoading += 1;
-      let isWaitedFor = true;
-      const goOn = () => {
-        if (!isWaitedFor) return;
-        isWaitedFor = false;
-        clearTimeout(patience);
-        picturesLoading -= 1;
-        loadNextPictures();
-      };
-      const patience = setTimeout(goOn, PICTURE_PATIENCE_MS);
-      image.onload = image.onerror = goOn;
-      image.src = url;
+    while (quickLoading < QUICK_AT_ONCE && quickWaiting.length) {
+      quickLoading += 1;
+      startPicture(quickWaiting.shift(), () => { quickLoading -= 1; });
     }
+    // The slow ones hold up the server for the quick ones too.
+    while (!quickLoading && picturesLoading < PICTURES_AT_ONCE && picturesWaiting.length + picturesForLater.length) {
+      picturesLoading += 1;
+      startPicture(picturesWaiting.shift() || picturesForLater.shift(), () => { picturesLoading -= 1; });
+    }
+  }
+
+  function startPicture([image, url], freePlace) {
+    let isWaitedFor = true;
+    const goOn = () => {
+      if (!isWaitedFor) return;
+      isWaitedFor = false;
+      clearTimeout(patience);
+      freePlace();
+      loadNextPictures();
+    };
+    const patience = setTimeout(goOn, PICTURE_PATIENCE_MS);
+    image.onload = image.onerror = goOn;
+    image.src = url;
+  }
+
+  function guessOrder(byPlayer) {
+    // The player with the most to confirm first.
+    return [...byPlayer].filter(([playerId, tracks]) => tracks.length && playerById(playerId))
+      .sort((first, second) => second[1].length - first[1].length);
+  }
+
+  function loadNextPlayer(ordered, showing) {
+    // The next player's pictures load in the background, so they show at once.
+    const tracks = ordered.find(([playerId]) => playerId !== showing && !reviewSkipped.has(playerId))?.[1] || [];
+    for (const track of tracks) loadQuickPicture(new Image(), reviewTileUrl(track, reviewMoment(track)));
+    for (const track of tracks) loadPicture(new Image(), reviewTileUrl(track, reviewMoment(track)));
   }
 
   function showReviewPlayer(byPlayer, preferredPlayerId) {
     picturesWaiting = [];  // of the player before
-    // The player with the most to confirm first, unless one was asked for (a reload while checking them).
-    const ordered = [...byPlayer].filter(([playerId, tracks]) => tracks.length && playerById(playerId))
-      .sort((first, second) => second[1].length - first[1].length);
+    quickWaiting = [];
+    const ordered = guessOrder(byPlayer);  // the first of them, unless one was asked for (a reload while checking them)
     const preferred = ordered.find(([playerId]) => playerId === preferredPlayerId);
     const next = preferred || ordered.find(([playerId]) => !reviewSkipped.has(playerId));
     document.getElementById("guessDialog").classList.remove("nobodyLeft");
@@ -3660,21 +3711,26 @@
     reviewTiles = tracks;
     drawGuessPlayers(ordered);
     document.getElementById("reviewTitle").textContent = `Is this ${displayName(player)}? (${tracks.length}, least sure first)`;
-    document.getElementById("reviewPhoto").src = photoUrl(player) || "";
+    const photo = photoUrl(player);
+    document.getElementById("reviewPhoto").hidden = !photo;
+    if (photo) document.getElementById("reviewPhoto").src = photo;
     lastReviewX = null;
     document.getElementById("reviewZoom").hidden = true;
     document.getElementById("reviewTiles").replaceChildren(...tracks.map(reviewTile));
-    for (const track of tracks) prefetchStripIfCut(track, reviewMoment(track));
     document.getElementById("guessCommit").textContent = `Name the rest ${displayName(player)}`;
     document.getElementById("guessCommit").focus();
     writeAddress();
-    // The next player's pictures load in the background, so they show at once.
-    const after = ordered.find(([otherId]) => otherId !== playerId && !reviewSkipped.has(otherId));
-    if (after) for (const track of after[1]) loadPicture(new Image(), reviewTileUrl(track, reviewMoment(track)));
+    // The pictures show at once with a box round the person. Then each gets the outline of the body in place of the
+    // box, which takes ten times as long.
+    const pictures = [...document.querySelectorAll("#reviewTiles .reviewTile > img")];
+    tracks.forEach((track, index) => loadQuickPicture(pictures[index], reviewTileUrl(track, reviewMoment(track))));
+    tracks.forEach((track, index) => loadPicture(pictures[index], reviewTileUrl(track, reviewMoment(track))));
+    for (const track of tracks) prefetchStripIfCut(track, reviewMoment(track));
+    loadNextPlayer(ordered, playerId);
   }
 
   function reviewTileUrl(track, time) {
-    return `/api/stretch?track=${track.id}&moments=1&n=${track.samples.length}&at=${time}`;
+    return `/api/stretch?track=${track.id}&moments=1&n=${track.samples.length}&at=${time}&video=${document.documentElement.dataset.video || ""}`;
   }
 
   let lastReviewX = null;  // the tile last taken out with ×, for Shift+× runs
@@ -3716,9 +3772,7 @@
     tile.dataset.track = track.id;
     const time = reviewMoment(track);
     tile.dataset.time = time;
-    const picture = Object.assign(document.createElement("img"), { alt: "" });
-    loadPicture(picture, reviewTileUrl(track, time));
-    tile.append(picture);
+    tile.append(Object.assign(document.createElement("img"), { alt: "" }));  // showReviewPlayer loads it
     const notThem = Object.assign(document.createElement("button"),
       { className: "reviewNot", textContent: "×", title: "Not them (Shift+× takes out every one from the last ×)" });
     notThem.addEventListener("click", (event) => {
@@ -3747,16 +3801,17 @@
       document.getElementById("reviewZoom").hidden = false;
     });
     const opponent = Object.assign(document.createElement("button"),
-      { className: "reviewOpponent", textContent: "Other team / spectator", title: "An opponent or someone you don't need named: set them aside for good" });
+      { className: "reviewOpponent", textContent: "Other team", title: "An opponent or someone you don't need named: set them aside for good" });
     opponent.addEventListener("click", (event) => {
       event.stopPropagation();
       tile.classList.remove("other", "notThem", "bad");
       tile.classList.toggle("opponent");
     });
     tile.addEventListener("click", () => { tile.classList.remove("other", "opponent"); tile.classList.toggle("notThem"); });
-    tile.append(notThem, bad, opponent, expand);
     const second = playerById(reviewSecondGuess.get(track.id));
-    if (second) tile.append(otherPlayerButton(tile, second));
+    const under = Object.assign(document.createElement("div"), { className: "reviewUnder" });
+    under.append(bad, opponent, ...(second ? [otherPlayerButton(tile, second)] : []));
+    tile.append(notThem, expand, under);
     return tile;
   }
 

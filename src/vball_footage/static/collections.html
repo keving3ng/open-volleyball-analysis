@@ -53,7 +53,7 @@
     section.append(
       Object.assign(document.createElement("h2"), { textContent: collection.name }),
       Object.assign(document.createElement("div"), { className: "date",
-        textContent: `${collection.date ? collection.date + " · " : ""}${collection.videos.length} videos, ${inLibrary} in the library` }),
+        textContent: `${collection.date ? collection.date + " · " : ""}${collection.videos.length} ${collection.videos.length === 1 ? "video" : "videos"}, ${inLibrary} in the library` }),
     );
     const table = document.createElement("table");
     table.append(...collection.videos.map(videoRow));

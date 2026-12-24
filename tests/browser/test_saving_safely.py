@@ -243,6 +243,19 @@ def test_names_are_saved_before_the_pictures_have_loaded(page: Page, match: Matc
         picture.abort()
 
 
+def test_quick_pictures_do_not_wait_behind_slow_ones(page: Page, match: Match) -> None:
+    # Bug: the first guess pictures waited up to 7 seconds behind the players' photos, which take a model to cut out.
+    asked = []
+    page.route("**/api/stretch*", lambda route: asked.append(route.request.url))  # none is ever answered
+    page.goto(f"{match.address}/edit?video={VIDEO_ID}&mode=players&step=guesses&t=20")
+    page.wait_for_function("roster.players.length === 3 && playerTracks")
+    page.evaluate("for (let at = 0; at < 5; at += 1) loadPicture(new Image(), `/api/stretch?track=1&at=${at}`)")
+    page.evaluate("loadQuickPicture(new Image(), '/api/stretch?track=9')")
+    page.wait_for_timeout(300)
+    assert any("track=9&quick=1" in url for url in asked)
+    page.unroute_all(behavior="ignoreErrors")
+
+
 def test_leaving_while_names_are_being_saved_asks_first(page: Page, match: Match) -> None:
     page.goto(f"{match.address}/edit?video={VIDEO_ID}&mode=players&step=guesses&t=20")
     page.wait_for_function("roster.players.length === 3 && playerTracks")

@@ -32,7 +32,7 @@ def test_videos_are_grouped_by_collection_newest_first(page: Page, match: Match)
     page.goto(match.address)
     expect(page.locator(".group h2")).to_have_text(["Winter leagueDec 13, 2026", "Spring cupApr 18, 2026", "Other videos"])
     expect(page.locator(".group .title")).to_have_text(
-        ["2026-12-13 · Game 4", "2026-04-18 · Final", "2026-04-18 · A semi-final", "2025-12-17 · Friendly"])
+        ["Game 4", "Final", "A semi-final", "2025-12-17 · Friendly"])
 
 
 def test_a_broken_collections_file_still_lists_the_videos(page: Page, match: Match) -> None:

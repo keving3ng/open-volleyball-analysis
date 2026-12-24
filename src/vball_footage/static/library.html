@@ -130,7 +130,9 @@
     thumb.append(image, element("span", "duration", clockText(video.duration_seconds)));
     if (isOpen) thumb.append(element("span", "open", "open"));
     const share = video.duration_seconds > 0 ? Math.round((video.kept_seconds / video.duration_seconds) * 100) : 0;
-    card.append(thumb, element("div", "title", video.name),
+    // The heading of its collection already says the date.
+    const isDated = video.collection?.date && video.name.startsWith(`${video.collection.date} · `);
+    card.append(thumb, element("div", "title", isDated ? video.name.slice(video.collection.date.length + " · ".length) : video.name),
       element("div", "meta", `${video.clips} ${video.clips === 1 ? "clip" : "clips"} \u00b7 ${clockText(video.kept_seconds)} kept (${share}%)`));
     if (!video.archived) card.append(element("div", "meta", nextAction(video.steps).detail));
     const actions = element("div", "actions");

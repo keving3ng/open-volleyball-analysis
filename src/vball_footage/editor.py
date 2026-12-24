@@ -747,7 +747,8 @@ def make_handler(session: EditorSession, port: int) -> type[BaseHTTPRequestHandl
             moments = int(moments_text) if moments_text.isdigit() else STRIP_MOMENTS
             review = files.spans_json.parent
             strip = stretch_strip(files.proxy, review / TRACKS_FILE_NAME, read_roster(review / ROSTER_FILE_NAME),
-                                  int(track_text), max(1, min(moments, STRIP_MOMENTS)), OUTLINER.outline, at)
+                                  int(track_text), max(1, min(moments, STRIP_MOMENTS)),
+                                  None if "quick" in query else OUTLINER.outline, at)  # finding the body takes most of the time
             if strip is None:
                 self.send_error(404, "No such stretch")
                 return
@@ -845,7 +846,9 @@ def make_handler(session: EditorSession, port: int) -> type[BaseHTTPRequestHandl
                 self.send_header(VERSION_HEADER, version)
             self.send_header("Content-Type", content_type)
             self.send_header("Content-Length", str(len(data)))
-            if not content_type.startswith("image/"):
+            if "&video=" in self.path:  # says whose picture it is, so one fetched ahead can be kept and shown at once
+                self.send_header("Cache-Control", f"private, max-age={PICTURE_KEPT_SECONDS}")
+            elif not content_type.startswith("image/"):
                 self.send_header("Cache-Control", "no-store")  # or the Back button shows labels as they were
             self.end_headers()
             self.wfile.write(data)
@@ -930,6 +933,7 @@ _SHIRT_LOCK = threading.Lock()
 _LABELS_LOCK = threading.Lock()  # labels are checked for changes made elsewhere, then written
 _ROSTER_LOCK = threading.Lock()  # a card's answer reads the roster and writes it back
 _REID_MODEL: list[ReidModel] = []
+PICTURE_KEPT_SECONDS = 3600
 OUTLINER = Outliner()
 # One worker that compares a shown strip's samples ahead of a ×, never holding up a request.
 AHEAD = ThreadPoolExecutor(max_workers=1)

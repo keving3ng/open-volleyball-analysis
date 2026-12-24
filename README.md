@@ -182,7 +182,7 @@ uv run open-volleyball --library work
 ```
 
 The home page shows every processed video as a card with a thumbnail, its length, clip count and kept
-time; click one to edit it, and use **All videos** to go back. **Add video** takes a link or a file path
+time; click one to edit it, and use **← Videos** to go back. **Add video** takes a link or a file path
 on this computer and cuts it in the background into a new folder under the library, showing progress
 on its card.
 

@@ -100,7 +100,7 @@ def carry_names(old_tracks: list[dict], roster: Roster, new_tracks: list[dict]) 
             accepted.append(int(track["id"]))
     players = [_with_tracks(player, given[player.id]) for player in roster.players]
     return Roster(players, [], accepted=accepted, not_person=given["not_person"], not_player=given["not_player"],
-                  other_team=given["other_team"], drawn=roster.drawn)
+                  other_team=given["other_team"], drawn=roster.drawn, joined=roster.joined)
 
 
 def _keep_aside(path: Path) -> None:

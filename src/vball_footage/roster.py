@@ -27,6 +27,8 @@ A track in `filled` got its name from Fill in the rest and no person has answere
 takes off. Any answer about the track, or about its name, takes it off this list.
 A box in `drawn` ({"t": 431.5, "box": [x1, y1, x2, y2], "player": "p3"}) is a person the detector missed,
 drawn and named by hand at one moment: ground truth that doesn't depend on any tracker.
+`joined` ({"p5": "p3"}) says who a player was joined into: labels in other files that still say p5 mean p3
+(touches.read_touches), so taking a join back is only this file as it was before.
 A split cuts a track at a time: samples from then on become `new_track`, which can be named on its own.
 
 Track and group ids change whenever the tracker changes, so every save also writes the names box by box
@@ -129,6 +131,7 @@ class Roster:
     drawn: list[DrawnBox] = field(default_factory=list)
     other_team: list[int] = field(default_factory=list)
     filled: list[int] = field(default_factory=list)
+    joined: dict[str, str] = field(default_factory=dict)
 
 
 def is_verified(track_id: int, roster: Roster) -> bool:
@@ -249,6 +252,14 @@ def _drawn_from(value: object) -> list[DrawnBox] | None:
     return drawn
 
 
+def _joined_from(value: object, players: list[Player]) -> dict[str, str] | None:
+    """Who each joined player is now. Nobody joined away can still be listed, or be who another was joined into."""
+    if not isinstance(value, dict) or not all(_text(each, MAX_ID_LENGTH) == each for pair in value.items() for each in pair):
+        return None
+    gone = set(value)
+    return None if gone & {player.id for player in players} or gone & set(value.values()) else dict(value)
+
+
 def _owned_once(players: list[Player]) -> bool:
     """Each group and each track belongs to at most one player, and ids are unique."""
     groups = [group for player in players for group in player.groups]
@@ -288,13 +299,16 @@ def roster_from(payload: object) -> Roster | None:
     valid_players = [player for player in players if player is not None]
     if not _owned_once(valid_players):
         return None
+    joined = _joined_from(payload.get("joined", {}), valid_players)
+    if joined is None:
+        return None
     new_tracks = [split.new_track for split in splits if split is not None]
     new_tracks += [removal.new_track for removal in removed or [] if removal.new_track is not None]
     if len(set(new_tracks)) != len(new_tracks):
         return None
     return Roster(valid_players, [split for split in splits if split is not None], not_named, skipped, accepted, mixed,
                   not_person, not_player, removed or [], bad_boxes or [], not_them or [], batch_checked or [],
-                  drawn or [], other_team or [], filled or [])
+                  drawn or [], other_team or [], filled or [], joined)
 
 
 def read_roster(path: Path) -> Roster:

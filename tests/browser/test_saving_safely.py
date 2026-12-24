@@ -411,6 +411,41 @@ def test_a_new_name_never_gets_the_id_of_a_player_joined_away(page: Page, match:
     assert page.evaluate("playerNamed('Someone new').id") != joined
 
 
+def test_joining_two_players_brings_touches_and_marks_along(page: Page, match: Match) -> None:
+    # Bug: the touches of the one joined away belonged to nobody, in Label rallies and in the stats.
+    _finish(match, "trim", "clips", "names")
+    touches = [{"t": 6.0, "player": "p3"}, {"t": 9.0, "player": "p2"}, {"t": 12.0, "player": "p1"}]
+    saved = json.dumps({"touches": touches, "checked": []})
+    (match.review / "touches.json").write_text(saved)
+    roster = json.loads((match.review / "roster.json").read_text())
+    box = {"t": 7.0, "box": [1.0, 2.0, 30.0, 90.0]}
+    # p3 isn't in clip 4; clip 1 was said not to be p3, and is p1's.
+    roster |= {"not_them": [{"track": 4, "player": "p3"}, {"track": 1, "player": "p3"}], "drawn": [box | {"player": "p3"}]}
+    (match.review / "roster.json").write_text(json.dumps(roster))
+
+    def touchers() -> list[str]:
+        labels = page.request.get(f"{match.address}/api/touches").json()
+        return [touch["player"] for touch in labels["rallies"][0]["touches"] if touch["t"] in (6.0, 9.0, 12.0)]
+
+    def marks() -> tuple[object, object]:
+        now = json.loads((match.review / "roster.json").read_text())
+        return now["not_them"], [drawn["player"] for drawn in now["drawn"]]
+
+    page.goto(f"{match.address}/edit?video={VIDEO_ID}&mode=players&step=guesses")
+    page.wait_for_function("roster.players.length === 3 && playerTracks")
+    before = touchers(), marks()
+    assert before[0] == ["p3", "p2", "p1"]
+    page.evaluate("mergeInto(roster.players[2], roster.players[1]); mergeInto(roster.players[1], roster.players[0]); latestSave")
+    assert touchers() == ["p1", "p1", "p1"]
+    assert marks() == ([{"track": 4, "player": "p1"}], ["p1"])
+    for _ in range(2):
+        page.keyboard.press("ControlOrMeta+z")
+    page.wait_for_function("roster.players.length === 3")
+    page.evaluate("latestSave")
+    assert (touchers(), marks()) == before
+    assert (match.review / "touches.json").read_text() == saved
+
+
 def test_a_name_changed_by_hand_is_no_longer_one_filled_in(page: Page, match: Match) -> None:
     _finish(match, "trim", "clips", "names")
     page.goto(f"{match.address}/edit?video={VIDEO_ID}&mode=players&step=guesses")

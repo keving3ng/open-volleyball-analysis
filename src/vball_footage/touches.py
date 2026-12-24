@@ -16,12 +16,18 @@ import json
 import math
 from bisect import bisect_left, bisect_right
 from collections.abc import Iterable, Sequence
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 
 from vball_footage.ball import BallSample
 from vball_footage.ball_path import bend_times, gentle_bends, serve_time
-from vball_footage.roster import Roster, player_for, stretches_of
+from vball_footage.roster import (
+    ROSTER_FILE_NAME,
+    Roster,
+    player_for,
+    read_roster,
+    stretches_of,
+)
 from vball_footage.whole_file import write_whole
 
 TOUCHES_FILE_NAME = "touches.json"
@@ -123,12 +129,14 @@ def touches_from(payload: object) -> TouchLabels | None:
 
 
 def read_touches(path: Path) -> TouchLabels:
+    """The labels, with the touches of a player joined into another since given to that one."""
     if not path.exists():
         return TouchLabels([], [])
     labels = touches_from(json.loads(path.read_text()))
     if labels is None:
         raise ValueError(f"{path} is not a valid touches file")
-    return labels
+    joined = read_roster(path.with_name(ROSTER_FILE_NAME)).joined
+    return replace(labels, touches=[replace(touch, player=joined.get(touch.player, touch.player)) for touch in labels.touches]) if joined else labels
 
 
 def write_touches(labels: TouchLabels, path: Path) -> None:

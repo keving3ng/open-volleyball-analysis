@@ -37,8 +37,8 @@ def answer_from(payload: object) -> CardAnswer | None:
 
 
 def ids_in_marks(roster: Roster) -> set[str]:
-    """Players that "not them" marks and boxes drawn by hand still speak of, though they may have been joined away."""
-    return {pair.player for pair in roster.not_them} | {box.player for box in roster.drawn}
+    """Players that "not them" marks and boxes drawn by hand still speak of, and those joined away: touches may still say them."""
+    return {pair.player for pair in roster.not_them} | {box.player for box in roster.drawn} | set(roster.joined)
 
 
 def _new_id(players: list[Player], in_use: set[str]) -> str:

@@ -32,6 +32,7 @@ EVERYTHING = {
     "bad_boxes": [{"track": 4, "t": 12.5}],
     "not_them": [{"track": 4, "player": "p2"}],
     "drawn": [{"t": 3.0, "box": [1.0, 2.0, 30.0, 90.0], "player": "p1"}],
+    "joined": {"p2": "p1"},
 }
 
 
@@ -59,6 +60,8 @@ EVERYTHING = {
         pytest.param({"players": [], "removed": [{"track": 5, "start": -1, "end": None}]}, False, id="negative removal time"),
         pytest.param({"players": [{"id": "p1", "name": "A", "nickname": 5}]}, False, id="nickname not text"),
         pytest.param({"players": [{"id": "p1", "name": "A", "photo_track": "42"}]}, False, id="photo track not an id"),
+        pytest.param(VALID | {"joined": {"p1": "p4"}}, False, id="joined away but still listed"),
+        pytest.param(VALID | {"joined": {"p5": "p4", "p4": "p1"}}, False, id="joined into someone joined away"),
     ],
 )
 def test_roster_from(payload: object, valid: bool) -> None:

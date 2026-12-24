@@ -3134,7 +3134,7 @@
   const LETTERS = 26;
   const CHAR_A = 65;
   let playerTracks = null;
-  let roster = { players: [], splits: [], not_named: [], skipped: [], accepted: [], mixed: [], not_person: [], not_player: [], removed: [], bad_boxes: [], not_them: [], batch_checked: [], drawn: [], other_team: [], filled: [] };
+  let roster = { players: [], splits: [], not_named: [], skipped: [], accepted: [], mixed: [], not_person: [], not_player: [], removed: [], bad_boxes: [], not_them: [], joined: {}, batch_checked: [], drawn: [], other_team: [], filled: [] };
   let suggestions = { ready: false, choices: {}, assign: {} };
   let offCourtIds = new Set();
   let playWindows = [];  // the part of each clip with play in it; after it people huddle and high-five
@@ -3989,7 +3989,7 @@
 
   function clearNames() {
     if (!confirm("Remove every name, skip and split in this video? Undo can bring them back until you reload.")) return;
-    roster = { players: [], splits: [], not_named: [], skipped: [], accepted: [], mixed: [], not_person: [], not_player: [], removed: [], bad_boxes: [], not_them: [], batch_checked: [], drawn: [], other_team: [], filled: [] };
+    roster = { players: [], splits: [], not_named: [], skipped: [], accepted: [], mixed: [], not_person: [], not_player: [], removed: [], bad_boxes: [], not_them: [], joined: {}, batch_checked: [], drawn: [], other_team: [], filled: [] };
     clearSelection();
     if (playerTracks) rebuildTracks();  // splits may have changed
     saveRoster();
@@ -4468,9 +4468,23 @@
     into.tracks.push(...from.tracks);
     if (!into.nickname && from.nickname) into.nickname = from.nickname;
     roster.players = roster.players.filter((player) => player !== from);
+    giveMarks(from, into);
     saveRoster();
     showSnackbar(`Merged ${displayName(from)} into ${displayName(into)}. Undo splits them again.`);
     drawUnknownCards();
+  }
+
+  function giveMarks(from, into) {
+    // Everything that says the one joined away now says the one kept. Touches are in a file of their own, which
+    // stays as it is: the server reads it through `joined`, so Undo takes all of this back at once.
+    const nowCalled = (id) => (id === from.id ? into.id : id);
+    for (const drawn of roster.drawn) drawn.player = nowCalled(drawn.player);
+    const marks = new Map();
+    for (const { track, player } of roster.not_them) marks.set(`${track} ${nowCalled(player)}`, { track, player: nowCalled(player) });
+    // "Not them" about a clip that is theirs, now that the two are one, was only ever about the other name.
+    roster.not_them = [...marks.values()].filter(({ track, player }) => player !== into.id || !into.tracks.includes(track));
+    roster.joined = Object.fromEntries(Object.entries(roster.joined).map(([gone, kept]) => [gone, nowCalled(kept)]));
+    roster.joined[from.id] = into.id;
   }
 
   const MAX_NAME_MATCHES = 8;
@@ -4910,6 +4924,7 @@
       roster.removed = roster.removed || [];
       roster.bad_boxes = roster.bad_boxes || [];
       roster.not_them = roster.not_them || [];
+      roster.joined = roster.joined || {};
       roster.batch_checked = roster.batch_checked || [];
       roster.drawn = roster.drawn || [];
       roster.other_team = roster.other_team || [];

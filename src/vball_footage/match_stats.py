@@ -41,6 +41,16 @@ class PlayerNumbers:
     digs: int = 0  # attacks kept in play
     block_touches: int = 0
     receive_errors: int = 0  # serves they touched that were aces
+    block_jumps: int = 0  # times they went up to block, whether or not they touched the ball
+
+
+@dataclass(frozen=True)
+class BlockJump:
+    """Someone of the named team going up at the net when the other team attacked."""
+
+    attack: float  # when
+    time: float
+    player: str | None  # None when it can't be told who
 
 
 @dataclass(frozen=True)
@@ -52,6 +62,8 @@ class Rally:
     won: bool
     how: str
     opponents: frozenset[str] = frozenset()  # those on the other team known by name
+    our_side: str = ""
+    block_jumps: tuple[BlockJump, ...] | None = None  # None when nobody looked
 
     @property
     def is_our_serve(self) -> bool | None:
@@ -73,7 +85,7 @@ def played_rallies(spans: list[tuple[float, float]], labels: TouchLabels, outcom
         is_done = any(abs(start - checked[0]) <= SAME_CLIP_SECONDS for checked in labels.checked)
         if index in winners and is_done and our_side is not None:
             rallies.append(Rally(index + 1, start, tuple(touch.t for touch in touches[index]), touchers[index], winners[index] == our_side, found[index].how,
-                                 opponents))
+                                 opponents, our_side))
     return rallies
 
 
@@ -89,6 +101,21 @@ def touch_credits(rally: Rally) -> list[set[str]]:
     return credits
 
 
+def _stayed_down(rally: Rally) -> set[int]:
+    """Our touches right after an attack at which their player wasn't among those who went up."""
+    if rally.block_jumps is None:
+        return set()
+    up_at = {(jump.attack, jump.player) for jump in rally.block_jumps}
+    return {place for place, toucher in enumerate(rally.touchers) if place and toucher is not None
+            and not is_theirs(toucher, rally.opponents) and (rally.touch_times[place - 1], toucher) not in up_at}
+
+
+def their_attacks(rally: Rally) -> list[float]:
+    """When the other team sent the ball over."""
+    return [time for time, toucher, credited in zip(rally.touch_times, rally.touchers, touch_credits(rally), strict=True)
+            if "attacks" in credited and toucher is not None and is_theirs(toucher, rally.opponents)]
+
+
 def _last_type(rally: Rally, credits: list[set[str]]) -> str | None:
     if credits[-1] & {"kills", "attack_errors", "blocked"}:
         return "attack"
@@ -100,7 +127,7 @@ def _credit_types(rally: Rally, credits: list[set[str]]) -> None:
     if not credits:
         return
     sides = [None if toucher is None else is_theirs(toucher, rally.opponents) for toucher in rally.touchers]
-    types = touch_types(rally.touch_times, sides, _last_type(rally, credits))
+    types = touch_types(rally.touch_times, sides, _last_type(rally, credits), _stayed_down(rally))
     for place, kind in enumerate(types):
         if credits[place] & {"kills", "attack_errors", "blocked"}:
             kind = "attack"  # noqa: PLW2901 - the result says so, whatever came after
@@ -139,6 +166,9 @@ def player_numbers(rallies: Sequence[Rally]) -> dict[str, dict[str, int]]:
         for toucher, credited in zip(rally.touchers, touch_credits(rally), strict=True):
             if toucher is not None:
                 counts.setdefault(toucher, Counter()).update(credited)
+        for jump in rally.block_jumps or ():
+            if jump.player is not None:
+                counts.setdefault(jump.player, Counter()).update(["block_jumps"])
     return {player: asdict(PlayerNumbers(**counted)) for player, counted in counts.items()}
 
 

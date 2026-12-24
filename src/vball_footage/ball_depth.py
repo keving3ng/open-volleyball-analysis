@@ -61,7 +61,7 @@ class Camera:
     centre: Vector
 
 
-class _View:
+class CourtView:
     """One camera position: turns what is seen into places in metres."""
 
     def __init__(self, court: CourtMap, solved: SolvedCamera | None) -> None:
@@ -87,6 +87,14 @@ class _View:
         """Where someone stands."""
         place = self._floor @ [*self.pixels([((box[0] + box[2]) / 2, box[3])])[0], 1.0]
         return place[:2] / place[2]
+
+    def on_upright(self, points: np.ndarray, along: float) -> np.ndarray:
+        """Where these pixels are on an upright wall across the court, this far along it: metres across and up."""
+        matrix = self.camera.matrix
+        wall = np.column_stack([matrix[:, 0], matrix[:, 2], matrix[:, 1] * along + matrix[:, 3]])
+        seen = self.pixels([(float(x), float(y)) for x, y in points])
+        places = np.linalg.solve(wall, np.column_stack([seen, np.ones(len(seen))]).T).T
+        return places[:, :2] / places[:, 2:]
 
 
 def _matrix(values: Vector) -> np.ndarray:
@@ -159,7 +167,7 @@ def camera_for(court: CourtMap) -> Camera:
     return Camera(matrix, -np.linalg.solve(matrix[:, :3], matrix[:, 3]))
 
 
-def _place_from(flight: Sequence[BallSample], time: float, view: _View) -> tuple[Vector, np.ndarray] | None:
+def _place_from(flight: Sequence[BallSample], time: float, view: CourtView) -> tuple[Vector, np.ndarray] | None:
     """Where a falling ball seen along this flight was at `time`, in metres, and how sure that is (a covariance). None when
     no falling ball fits what was seen: the flight held another touch or a misread, or the fit fell back on the camera
     itself, which every sight line passes through."""
@@ -195,7 +203,7 @@ def _is_falling_ball(where: np.ndarray, seen: np.ndarray, matrix: np.ndarray) ->
     return float(np.median(misses)) <= WORST_FIT_PIXELS
 
 
-def _stood_at(view: _View, box: Box, lately: list[Box]) -> Vector:
+def _stood_at(view: CourtView, box: Box, lately: list[Box]) -> Vector:
     """Where someone stood on the floor. In a jump their feet are higher in the picture, as if they were further away, so
     the nearest place around then is the true one, unless it is too far off to be the same person."""
     now = view.feet(box)
@@ -218,7 +226,7 @@ class BallDepth:
         self._ball = [sample for sample in ball if sample.detected]
         self._maps = maps
         self._moments = sorted(moments)
-        self._views = {court: _View(court, solved if solved is not None and solved.valid_from == court.valid_from else None)
+        self._views = {court: CourtView(court, solved if solved is not None and solved.valid_from == court.valid_from else None)
                        for court in maps}
         self._corrections = {court: self._correction(court, everyone) for court in maps}
 
@@ -228,7 +236,7 @@ class BallDepth:
         is_enough = len(flight) >= FEWEST_SIGHTINGS and flight[-1].time - flight[0].time >= SHORTEST_FLIGHT
         return flight if is_enough else []
 
-    def _above(self, time: float, view: _View) -> Vector | None:
+    def _above(self, time: float, view: CourtView) -> Vector | None:
         """The spot on the floor under the ball, from its flights into and out of this touch."""
         before = max((moment for moment in self._moments if moment < time - SAME_MOMENT), default=time - LONGEST_FLIGHT)
         after = min((moment for moment in self._moments if moment > time + SAME_MOMENT), default=time + LONGEST_FLIGHT)

@@ -36,6 +36,9 @@ def test_with_no_opponent_named_there_is_one_list(page: Page, match: Match) -> N
     expect(page.locator("#otherTeam")).to_have_text("Other team O")
 
 
+TABLES = 2  # attack and setting, then serve, receive and defence
+
+
 def test_the_match_lists_opponents_under_their_team(page: Page, both: Match) -> None:
     spans = [(span["start"], span["end"]) for span in json.loads((both.review / "spans.json").read_text())["spans"][:2]]
     (start, end), (next_start, next_end) = spans
@@ -44,8 +47,8 @@ def test_the_match_lists_opponents_under_their_team(page: Page, both: Match) -> 
     outcomes = [RallyOutcome(start, end, "near", "block"), RallyOutcome(next_start, next_end, "far", "serve_error")]
     write_outcomes(outcomes, both.review / "rally_outcomes.json")
     page.goto(f"{both.address}/stats?video={VIDEO_ID}&step=stats&tab=stats")
-    expect(page.locator("#players tr.teamName")).to_have_text(["Your team", "Other team"])
-    expect(page.locator("#players tbody tr.theirs th")).to_have_text(["Cy Dunn", "Others on their team"])
+    expect(page.locator("#players tr.teamName")).to_have_text(["Your team", "Other team"] * TABLES)
+    expect(page.locator("#players tbody tr.theirs th")).to_have_text(["Cy Dunn", "Others on their team"] * TABLES)
     page.goto(f"{both.address}/stats?video={VIDEO_ID}&step=stats&player=their_team")
     expect(page.locator('[data-filter="player"]')).to_contain_text("Other team")
     assert page.evaluate("moments.map(({ touch }) => touch.player)") == ["p3", OTHER_TEAM]

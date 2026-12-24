@@ -184,7 +184,8 @@ clips are checked, since exporting needs no labels.
 
 **Match view** is where a labelled match is watched: pick a player, a kind of touch (serves, kills, assists, errors and
 so on), who won the point or how it ended, and what matches plays one after another, without the time between rallies.
-Each number in its stats plays the moments it counts. Once every rally is labelled, clicking the video on the home page opens it.
+Each number in its stats plays the moments it counts: what a touch was (receive, set, attack, dig, block) comes from the
+order of the touches, and who went up to block, touched or not, from how high hands are at the net. Once every rally is labelled, clicking the video on the home page opens it.
 
 The boxes on the video show who is who (green when named, orange when not); clicking one does nothing. A video opened
 from the list goes to the first step left to do, and each step shows only its own controls.

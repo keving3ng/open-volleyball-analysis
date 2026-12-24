@@ -15,7 +15,13 @@ import numpy as np
 from vball_footage.ball import BallSample
 from vball_footage.ball_path import read_ball_path
 from vball_footage.body_outline import load_outliner
-from vball_footage.body_poses import POSES_FILE_NAME, BodyPoses, write_body_poses
+from vball_footage.body_poses import (
+    POSES_FILE_NAME,
+    BodyPoses,
+    read_body_poses,
+    write_body_poses,
+)
+from vball_footage.clothing import COLOURS_FILE_NAME, PARTS, colours_of, write_colours
 from vball_footage.court import FRAME_HEIGHT, FRAME_WIDTH
 from vball_footage.review import BALL_TRACK_FILE_NAME
 from vball_footage.roster import TRACKS_FILE_NAME
@@ -113,6 +119,20 @@ def _frames(video: Path, wanted: list[int]) -> Iterator[tuple[int, np.ndarray]]:
     reader.release()
 
 
+def run_find_colours(video: Path, review: Path) -> int:
+    """What the people whose joints are already known were wearing. Returns how many were looked at."""
+    poses = read_body_poses(review / POSES_FILE_NAME)
+    if poses is None:
+        return 0
+    frames = np.round(poses.times * cv2.VideoCapture(str(video)).get(cv2.CAP_PROP_FPS)).astype(int)
+    colours = np.full((len(frames), PARTS, 3), np.nan)
+    for frame, image in _frames(video, sorted(set(frames.tolist()))):
+        for row in np.flatnonzero(frames == frame):
+            colours[row] = colours_of(image, poses.joints[row])
+    write_colours(poses, colours, review / COLOURS_FILE_NAME)
+    return len(frames)
+
+
 def _proposed_moments(review: Path, ball: list[BallSample]) -> list[float]:
     spans = json.loads((review / "spans.json").read_text())["spans"]
     everyone = boxes_by_tenth(json.loads((review / TRACKS_FILE_NAME).read_text())["tracks"])
@@ -128,7 +148,7 @@ def run_find_poses(video: Path, review: Path) -> int:
     fps = cv2.VideoCapture(str(video)).get(cv2.CAP_PROP_FPS)
     wanted = frames_to_look_at(_proposed_moments(review, ball), fps)
     finder = PoseFinder(select_device())
-    times, boxes, joints = [], [np.zeros((0, 4))], [np.zeros((0, JOINTS, 3))]
+    times, boxes, joints, colours = [], [np.zeros((0, 4))], [np.zeros((0, JOINTS, 3))], [np.zeros((0, PARTS, 3))]
     for count, (frame, image) in enumerate(_frames(video, wanted)):
         time = frame / fps
         place = (float(np.interp(time, seen_times, [sample.x for sample in seen])), float(np.interp(time, seen_times, [sample.y for sample in seen])))
@@ -136,7 +156,10 @@ def run_find_poses(video: Path, review: Path) -> int:
         times += [time] * len(near)
         boxes.append(near)
         joints.append(theirs)
+        colours += [colours_of(image, person)[None] for person in theirs]
         if count % PROGRESS_FRAMES == 0:
             print(f"looking at arms: {count} of {len(wanted)} frames", flush=True)
-    write_body_poses(BodyPoses(np.array(times), np.concatenate(boxes), np.concatenate(joints)), review / POSES_FILE_NAME)
+    poses = BodyPoses(np.array(times), np.concatenate(boxes), np.concatenate(joints))
+    write_body_poses(poses, review / POSES_FILE_NAME)
+    write_colours(poses, np.concatenate(colours), review / COLOURS_FILE_NAME)
     return len(wanted)

@@ -21,3 +21,9 @@ def test_the_order_of_the_touches_says_what_each_one_was(sides: list[bool | None
                                                          expected: list[str | None]) -> None:
     times = [sum(gaps[:place]) for place in range(len(sides))]
     assert touch_types(times, sides, ended_by) == expected
+
+
+def test_a_quick_reply_by_someone_who_stayed_down_is_a_dig() -> None:
+    sides, times = [US, THEM, THEM, US, THEM], [0, 1, 2, 2.3, 3.3]
+    assert touch_types(times, sides, None)[3] == "block"
+    assert touch_types(times, sides, None, stayed_down={3})[3] == "dig"

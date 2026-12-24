@@ -24,6 +24,7 @@ from vball_footage.ball import (
 )
 from vball_footage.ball_path import bend_times, contact_at, read_ball_path, smoothed
 from vball_footage.ball_spots import SPOTS_FILE_NAME
+from vball_footage.block_jumps import BlockFinder
 from vball_footage.body_outline import Outliner
 from vball_footage.body_poses import POSES_FILE_NAME, read_body_poses
 from vball_footage.camera_file import CAMERA_FILE_NAME, read_camera
@@ -37,6 +38,7 @@ from vball_footage.card_answers import (
     still_filled,
     undo_fill,
 )
+from vball_footage.clothing import COLOURS_FILE_NAME, Wardrobe, read_colours
 from vball_footage.court import (
     COURT_FILE_NAME,
     court_maps_from,
@@ -132,6 +134,7 @@ from vball_footage.touches import (
     TOUCHES_FILE_NAME,
     ball_at,
     read_touches,
+    sightings_of,
     touches_from,
     write_touches,
 )
@@ -140,6 +143,7 @@ from vball_footage.two_teams import (
     TEAM_FILE_NAME,
     by_side,
     keep_sides_of_renamed,
+    only_our_team,
     opponents_in,
     read_sheet,
     sheet_from,
@@ -1208,8 +1212,30 @@ def _change_ending(review: Path, start: float, how: object) -> bool:
 def _match_page(files: EditorFiles) -> dict[str, object]:
     review = files.spans_json.parent
     roster = read_roster(review / ROSTER_FILE_NAME)
+    finder = _block_finder(files)
     return match_view(_saved_spans(files), read_touches(review / TOUCHES_FILE_NAME), read_outcomes(review / OUTCOMES_FILE_NAME),
-                      roster, opponents_in(review, roster))
+                      roster, opponents_in(review, roster), finder.blockers if finder is not None else None)
+
+
+def _block_finder(files: EditorFiles) -> BlockFinder | None:
+    """Made once and kept until a file it reads changes. None until people's joints and clothes have been looked at."""
+    review = files.spans_json.parent
+    paths = [review / TRACKS_FILE_NAME, review / ROSTER_FILE_NAME, _court_path(files), review / CAMERA_FILE_NAME,
+             review / POSES_FILE_NAME, review / COLOURS_FILE_NAME, review / TEAM_FILE_NAME]
+    return _block_finder_as_of(files, version_of(*(path for path in paths if path is not None)))
+
+
+@lru_cache(maxsize=2)
+def _block_finder_as_of(files: EditorFiles, changed: str) -> BlockFinder | None:  # noqa: ARG001 - only tells versions apart
+    review = files.spans_json.parent
+    poses = read_body_poses(review / POSES_FILE_NAME)
+    colours = read_colours(review / COLOURS_FILE_NAME, poses) if poses is not None else None
+    maps = read_court_maps(_court_path(files))
+    if poses is None or colours is None or not maps:
+        return None
+    _, tracks, roster = _touch_inputs(files)
+    ours = sightings_of(tracks, only_our_team(roster, opponents_in(review, roster)))
+    return BlockFinder(poses, tracks, ours, Wardrobe(poses, colours, ours), maps, read_camera(review / CAMERA_FILE_NAME))
 
 
 def _stats_page(files: EditorFiles) -> dict[str, object]:

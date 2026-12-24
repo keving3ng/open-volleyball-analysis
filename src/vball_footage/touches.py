@@ -244,6 +244,12 @@ def box_near(samples: list[tuple[float, Box]], time: float) -> tuple[Box, float]
     return (nearest[1], away) if away <= LINGER_SECONDS else None
 
 
+def sightings_around(samples: list[tuple[float, Box]], time: float, seconds: float) -> list[tuple[float, Box]]:
+    """The last sighting before this moment and the first after it, if they are this near."""
+    index = bisect_left(samples, time, key=lambda sample: sample[0])
+    return [sample for sample in samples[max(index - 1, 0):index + 1] if abs(sample[0] - time) <= seconds]
+
+
 def box_reach(box: Box, place: tuple[float, float]) -> float:
     """How far the ball is from a box's upper half, in box heights, so people far away aren't favoured."""
     left, top, right, bottom = box

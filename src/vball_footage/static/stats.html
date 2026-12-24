@@ -131,14 +131,14 @@
   const THEIR_TEAM = "their_team";  // anyone on the other team, named or not
   const ERRORS = ["serve_errors", "attack_errors", "blocked", "other_errors"];
   const TOUCH_KINDS = { serves: "Serves", aces: "Aces", receives: "Serves received", digs: "Digs", sets: "Sets", assists: "Assists",
-                        attacks: "Attacks", kills: "Kills", blocks: "Blocks won", block_touches: "Block touches", errors: "Errors" };
+                        attacks: "Attacks", kills: "Kills", blocks: "Blocks won", block_touches: "Block touches", block_jumps: "Went up to block", errors: "Errors" };
   // With a player picked, the touch that ended the rally this way is the one meant, not all of theirs in it.
   const ENDING_TOUCHES = { kill: ["kills"], ace: ["aces"], block: ["blocks", "blocked"], serve_error: ["serve_errors"],
                            attack_error: ["attack_errors"], other_error: ["other_errors"] };
   // What a touch did, the most telling first, for the list and the picture.
   const TOUCH_WORDS = { aces: "ace", serve_errors: "serve error", kills: "kill", blocks: "block", attack_errors: "attack error",
                         blocked: "blocked", other_errors: "error", assists: "assist", serves: "serve", receives: "serve received", attacks: "attack",
-                        block_touches: "block touch", digs: "dig", sets: "set", touches: "touch" };
+                        block_touches: "block touch", block_jumps: "went up to block", digs: "dig", sets: "set", touches: "touch" };
   const HOW_NAMES = { kill: "Kill", ace: "Ace", block: "Block", serve_error: "Serve error", attack_error: "Attack error",
                       other_error: "Other error", unsure: "Not sure" };
   const RESULT_NAMES = { won: "Won", lost: "Lost" };
@@ -148,13 +148,14 @@
     [["", [["touches", "Touch"], ["points", "Pts"]]], ["Attack", [["kills", "Kill"], ["hitting_errors", "Err"], ["attacks", "Att"], ["hitting", "Hit %"]]],
      ["Setting", [["assists", "Assist"], ["sets", "Set"]]]],
     [["Serve", [["serves", "Serve"], ["aces", "Ace"], ["serve_errors", "Err"], ["serves_won", "Won"]]], ["Receive", [["receives", "Recv"], ["receive_errors", "Aced"]]],
-     ["Defence", [["digs", "Dig"], ["blocks", "Block"], ["block_touches", "Touch"]]], ["", [["other_errors", "Other err"]]]],
+     ["Defence", [["digs", "Dig"], ["blocks", "Block"], ["block_touches", "Touch"], ["block_jumps", "Up"]]], ["", [["other_errors", "Other err"]]]],
   ];
   const COLUMN_TITLES = { points: "Points they scored: kills, aces and blocks", hitting_errors: "Attacks out, in the net, or blocked for a point",
                           attacks: "Every ball sent over on their side's last contact, gentle ones too", hitting: "Kills less errors, out of all attacks",
                           assists: "Sets that led straight to a kill", sets: "Every set", serves_won: "Points their team won on their serve", receives: "Serves received",
                           receive_errors: "Serves they touched that were aces", digs: "Attacks they kept in play", blocks: "Blocks that won the point",
-                          block_touches: "Blocks that touched the ball", other_errors: "Errors that weren't on a serve or an attack" };
+                          block_touches: "Blocks that touched the ball",
+                          block_jumps: "Times they went up to block, touched or not, as far as the video shows", other_errors: "Errors that weren't on a serve or an attack" };
   // Numbers that add up a few others.
   const SUMS = { errors: ERRORS, points: ["kills", "aces", "blocks"], hitting_errors: ["attack_errors", "blocked"] };
   const WON_COLOUR = "#3f9468";
@@ -228,7 +229,7 @@
   function momentsOf(wanted) {
     const rallies = match.rallies.filter((rally) => rallyFits(rally, wanted));
     if (!wanted.player && !wanted.kind) return rallies.map((rally) => ({ rally, touch: null, start: rally.start, end: rally.end }));
-    return rallies.flatMap((rally) => rally.touches
+    return rallies.flatMap((rally) => (wanted.kind === "block_jumps" ? rally.block_jumps : rally.touches)
       .filter((touch) => isKind(touch, wanted.kind || "touches") && isEnding(touch, wanted) && (!wanted.player || isPlayers(touch, wanted.player)))
       .map((touch) => {
         const isLong = ["serves", "assists"].some((kind) => touch.credits.includes(kind));
@@ -444,7 +445,7 @@
     const rows = match.team ? [
       filterRow("player", "Player", [[OUR_TEAM, "Our team"], ...(opponentsNamed().length ? [[THEIR_TEAM, "Other team"]] : []),
                                       ...playersBySide().map(({ id, name }) => [id, name])]),
-      filterRow("kind", "Touch", Object.entries(TOUCH_KINDS)),
+      filterRow("kind", "Touch", Object.entries(TOUCH_KINDS).filter(([kind]) => kind !== "block_jumps" || match.knows_block_jumps)),
       filterRow("result", "Point", Object.entries(RESULT_NAMES)),
       filterRow("served", "Serve", Object.entries(SERVED_NAMES)),
       filterRow("how", "Ended by", endings),
@@ -541,6 +542,7 @@
   }
 
   function numberCell(player, column, count) {
+    if (column === "block_jumps" && (!match.knows_block_jumps || isTheirs(player))) return element("td", { textContent: "–" });
     // Nobody can say who set up a kill of theirs while they all share one name.
     if (player === OTHER_TEAM && column === "assists") return element("td", { textContent: "–" });
     const button = element("button", { textContent: count, disabled: count === 0 });

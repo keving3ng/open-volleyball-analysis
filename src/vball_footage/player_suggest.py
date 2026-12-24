@@ -63,11 +63,11 @@ def on_court_tracks(tracks: list[dict], maps: list[CourtMap]) -> set[int]:
     for court, feet in seen.items():
         known.update(track_id for track_id, _ in feet)
         places = to_court_all(court, [point for _, point in feet])
-        inside.update(track_id for (track_id, _), place in zip(feet, places, strict=True) if _is_near_court(place))
+        inside.update(track_id for (track_id, _), place in zip(feet, places, strict=True) if is_near_court(place))
     return {track_id for track in tracks if inside[track_id := int(track["id"])] >= MOSTLY * known[track_id]}
 
 
-def _is_near_court(place: Point) -> bool:
+def is_near_court(place: Point) -> bool:
     across, along = place
     return -SIDE_MARGIN <= across <= 1 + SIDE_MARGIN and -END_MARGIN <= along <= 1 + END_MARGIN
 

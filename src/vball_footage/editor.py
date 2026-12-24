@@ -69,6 +69,7 @@ from vball_footage.known_looks import (
     known_looks,
     looks_in,
 )
+from vball_footage.lineup_stills import lineup_stills, still_picture
 from vball_footage.match_view import match_view
 from vball_footage.people import (
     Card,
@@ -356,7 +357,7 @@ def make_handler(session: EditorSession, port: int) -> type[BaseHTTPRequestHandl
                 self.end_headers()
             elif route.path in ("/rallies", "/check", "/stats", "/people"):
                 self._send_step_page(route)
-            elif route.path in ("/guide.js", "/newer_version.js", "/court_camera.js"):
+            elif route.path in ("/guide.js", "/newer_version.js", "/court_camera.js", "/lineup.js"):
                 self._send_bytes((STATIC_DIR / route.path.removeprefix("/")).read_bytes(), "text/javascript; charset=utf-8")
             elif route.path == "/api/version":
                 self._send_bytes(json.dumps({"version": app_version(), "video": session.current_video_id()}).encode(), "application/json")
@@ -395,6 +396,10 @@ def make_handler(session: EditorSession, port: int) -> type[BaseHTTPRequestHandl
                 self._send_bytes(json.dumps({"names": names}).encode(), "application/json")
             elif self.path.startswith("/api/person_picture"):
                 self._send_person_picture(files, parse_qs(urlsplit(self.path).query))
+            elif self.path == "/api/people/stills":
+                self._send_bytes(json.dumps({"stills": _lineup(files)}).encode(), "application/json")
+            elif self.path.startswith("/api/people/still?"):
+                self._send_still(files, parse_qs(urlsplit(self.path).query).get("t", [""])[0])
             elif self.path == "/api/people":
                 self._send_saved([files.spans_json.parent / ROSTER_FILE_NAME], lambda: _people_state(files, session.roster_paths())
                                  | {"names": known_names(session.roster_paths()), "video": session.id_of(files)})
@@ -821,6 +826,14 @@ def make_handler(session: EditorSession, port: int) -> type[BaseHTTPRequestHandl
                 return
             self._send_bytes(picture, "image/jpeg")
 
+        def _send_still(self, files: EditorFiles, time_text: str) -> None:
+            time = _float_or_none(time_text)
+            picture = still_picture(files.proxy, time) if time is not None else None
+            if picture is None:
+                self.send_error(404, "No picture there")
+                return
+            self._send_bytes(picture, "image/jpeg")
+
         def _send_same_shirt(self, files: EditorFiles, track_text: str) -> None:
             if not track_text.isdigit():
                 self.send_error(400, "track must be a whole number")
@@ -1082,7 +1095,8 @@ def _people_state(files: EditorFiles, rosters: list[Path]) -> dict[str, object]:
     review = files.spans_json.parent
     sheet = read_sheet(review)
     ticked = sheet.everyone if sheet else []
-    sides = {"team": sheet.team if sheet else None, "opponents": sheet.opponents if sheet else []}
+    sides = {"team": sheet.team if sheet else None, "opponents": sheet.opponents if sheet else [],
+             "positions": sheet.positions if sheet else {}}
     found = _people_found(files)
     if found is None:
         return {"ready": False, "cards": [], "named": 0, "filled": 0, "newcomers": []} | sides
@@ -1093,6 +1107,22 @@ def _people_state(files: EditorFiles, rosters: list[Path]) -> dict[str, object]:
             "named": len(set(found.names.values())),
             "filled": len(still_filled(read_roster(review / ROSTER_FILE_NAME))),
             "newcomers": [name for name in ticked if name not in known]} | sides
+
+
+def _lineup(files: EditorFiles) -> list[dict[str, object]]:
+    """Stills with both teams in them, and who is named already. Empty until players are found and the court is fitted."""
+    review = files.spans_json.parent
+    maps = read_court_maps(review / COURT_FILE_NAME)
+    found = _people_found(files) if maps else None
+    if maps is None or found is None:
+        return []
+    roster = read_roster(review / ROSTER_FILE_NAME)
+    tracks = json.loads((review / TRACKS_FILE_NAME).read_text())["tracks"]
+    not_playing = {*roster.not_person, *roster.not_player}
+    players = [stretch for stretch in stretches_of(tracks, roster) if int(stretch["id"]) not in not_playing]
+    spans = _spans_from(json.loads(files.spans_json.read_text()), "spans")
+    return [{"t": still.t, "people": [asdict(person) | {"name": found.names.get(person.track)} for person in still.people]}
+            for still in lineup_stills(players, spans, maps)]
 
 
 def _team_guess(card: Card, review: Path, team: dict[str, np.ndarray]) -> dict[str, object]:

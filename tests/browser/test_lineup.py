@@ -1,0 +1,100 @@
+"""Naming both teams from one still at the top of Name everyone."""
+
+import json
+
+from conftest import VIDEO_ID, Match
+from playwright.sync_api import Page, Route, expect
+
+
+def _card(track: int) -> dict:
+    return {"shirt": None, "name": None, "pictures": [{"track": track, "t": 1.0, "box": [500, 500, 620, 900], "clips": [track, track + 10], "seconds": 20}]}
+
+
+def _person(track: int, left: int, side: str, name: str | None = None) -> dict:
+    return {"track": track, "box": [left, 400, left + 80, 800], "side": side, "name": name}
+
+
+FIRST = {"t": 5.0, "people": [_person(1, 200, "near"), _person(2, 600, "far"), _person(9, 900, "near")]}
+SECOND = {"t": 90.0, "people": [_person(11, 300, "far"), _person(12, 700, "near")]}  # the same two, by their other clips
+
+
+def _open(page: Page, match: Match, *stills: dict, **people: object) -> list[dict]:
+    match.forget("guide.json", "roster.json", "team.json")
+    saved = []
+
+    def answer(route: Route) -> None:
+        if route.request.method == "GET":
+            route.fulfill(json={"ready": True, "named": 0, "filled": 0, "names": ["Ana Lima"], "video": VIDEO_ID, "team": None,
+                                "newcomers": [], "cards": [_card(1), _card(2)], **people})
+            return
+        saved.append(route.request.post_data_json)
+        route.fulfill(json={"saved": True})
+
+    page.route("**/api/people", answer)
+    page.route("**/api/people/stills", lambda route: route.fulfill(json={"stills": stills}))
+    page.route("**/api/people/still?*", lambda route: route.abort())
+    page.route("**/api/person_picture*", lambda route: route.abort())
+    page.goto(f"{match.address}/people?video={VIDEO_ID}&step=names")
+    page.wait_for_function("window.nobodyLeftToName && window.nobodyLeftToName() === false")
+    return saved
+
+
+def _sheet(match: Match) -> dict:
+    return json.loads((match.review / "team.json").read_text())
+
+
+def _name(page: Page, name: str) -> None:
+    with page.expect_response("**/api/people/team"):
+        page.keyboard.type(name)
+        page.keyboard.press("Enter")
+
+
+def test_typing_names_down_the_picture_names_the_cards_and_both_teams(page: Page, match: Match) -> None:
+    saved = _open(page, match, FIRST)
+    expect(page.get_by_label("Name of person 1")).to_be_focused()
+    for name in ("Ana Lima", "Zed", "Cy"):
+        _name(page, name)
+    assert [(answer["name"], answer["tracks"]) for answer in saved] == [("Ana Lima", [1, 11]), ("Zed", [2, 12]), ("Cy", [9])]
+    assert _sheet(match) == {"team": ["Ana Lima", "Cy"], "opponents": ["Zed"], "positions": {}}
+    with page.expect_response("**/api/people/team"):
+        page.get_by_label("Position of Zed").select_option("setter")
+    assert _sheet(match)["positions"] == {"Zed": "setter"}
+
+
+def test_swapping_sides_moves_everyone_named_to_the_other_team(page: Page, match: Match) -> None:
+    _open(page, match, FIRST)
+    _name(page, "Ana Lima")
+    with page.expect_response("**/api/people/team"):
+        page.locator("#lineupSide").click()
+    assert _sheet(match) == {"team": [], "opponents": ["Ana Lima"], "positions": {}}
+
+
+def test_another_picture_knows_who_was_named_and_that_the_teams_changed_sides(page: Page, match: Match) -> None:
+    _open(page, match, FIRST, SECOND)
+    _name(page, "Ana Lima")
+    page.locator("#lineupNext").click()
+    expect(page.locator("#lineupOurs input")).to_have_value("Ana Lima")
+    expect(page.locator("#lineupSide")).to_contain_text("far side")
+
+
+def test_a_corrected_name_leaves_the_team_list(page: Page, match: Match) -> None:
+    saved = _open(page, match, FIRST)
+    _name(page, "Wrong")
+    page.get_by_role("button", name="Wrong", exact=True).first.click()
+    _name(page, "Right")
+    assert _sheet(match)["team"] == ["Right"]
+    assert [answer["name"] for answer in saved] == ["Wrong", "Right"]
+
+
+def test_people_named_before_are_put_on_their_teams_in_one_click(page: Page, match: Match) -> None:
+    named = {"t": 5.0, "people": [_person(1, 200, "near", "Ana Lima"), _person(2, 600, "far", "Zed"), _person(9, 900, "near")]}
+    _open(page, match, named)
+    with page.expect_response("**/api/people/team"):
+        page.get_by_role("button", name="These teams are right (2 not on a team yet)").click()
+    assert _sheet(match) == {"team": ["Ana Lima"], "opponents": ["Zed"], "positions": {}}
+    expect(page.locator("#lineupKeep")).to_be_hidden()
+
+
+def test_no_still_shows_no_panel(page: Page, match: Match) -> None:
+    _open(page, match)
+    expect(page.locator("#lineup")).to_be_hidden()

@@ -47,6 +47,8 @@ def test_a_team_saved_before_opponents_could_be_named(tmp_path: Path) -> None:
 @pytest.mark.parametrize(("payload", "sheet"), [
     ({"team": [" Ana ", "Bo", "Ana"]}, TeamSheet(["Ana", "Bo"])),
     ({"team": [], "opponents": ["Cy"]}, TeamSheet([], ["Cy"])),
+    ({"team": ["Ana"], "positions": {"Ana": "setter", "Gone": "middle"}}, TeamSheet(["Ana"], [], {"Ana": "setter"})),
+    ({"team": ["Ana"], "positions": {"Ana": "goalkeeper"}}, None),
     ({"team": ["Ana"], "opponents": ["ana"]}, None),  # nobody plays for both
     ({"team": ["Ana"], "opponents": "Cy"}, None),
     ({"team": "Ana"}, None),

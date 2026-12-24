@@ -16,12 +16,14 @@ from vball_footage.whole_file import write_whole
 TEAM_FILE_NAME = "team.json"
 MAX_TEAM = 30
 MAX_NAME_LENGTH = 60
+POSITIONS = ("setter", "outside", "middle", "opposite", "libero")
 
 
 @dataclass(frozen=True)
 class TeamSheet:
     team: list[str]
     opponents: list[str] = field(default_factory=list)
+    positions: dict[str, str] = field(default_factory=dict)  # by name, for those whose position was said
 
     @property
     def everyone(self) -> list[str]:
@@ -34,7 +36,7 @@ def read_sheet(review: Path) -> TeamSheet | None:
     if not path.exists():
         return None
     saved = json.loads(path.read_text())
-    return TeamSheet(list(saved["team"]), list(saved.get("opponents", [])))
+    return TeamSheet(list(saved["team"]), list(saved.get("opponents", [])), dict(saved.get("positions", {})))
 
 
 def write_sheet(review: Path, sheet: TeamSheet) -> None:
@@ -49,6 +51,12 @@ def _names_from(names: object) -> list[str] | None:
     return list(dict.fromkeys(name.strip() for name in names))
 
 
+def _positions_from(positions: object, names: set[str]) -> dict[str, str] | None:
+    if not isinstance(positions, dict) or not all(position in POSITIONS for position in positions.values()):
+        return None
+    return {name: position for name, position in positions.items() if name in names}  # not of someone taken off the teams
+
+
 def sheet_from(payload: object) -> TeamSheet | None:
     """The two teams in a request; None for anything else, or for someone on both."""
     if not isinstance(payload, dict):
@@ -56,7 +64,8 @@ def sheet_from(payload: object) -> TeamSheet | None:
     team, opponents = _names_from(payload.get("team")), _names_from(payload.get("opponents", []))
     if team is None or opponents is None or {name.lower() for name in team} & {name.lower() for name in opponents}:
         return None
-    return TeamSheet(team, opponents)
+    positions = _positions_from(payload.get("positions", {}), {*team, *opponents})
+    return None if positions is None else TeamSheet(team, opponents, positions)
 
 
 def opponents_in(review: Path, roster: Roster) -> frozenset[str]:
@@ -76,7 +85,8 @@ def keep_sides_of_renamed(review: Path, before: Roster, after: Roster) -> None:
                if player.id in names and names[player.id] != player.name}
     team, opponents = (list(dict.fromkeys(renamed.get(name.lower(), name) for name in side)) for side in (sheet.team, sheet.opponents))
     if (team, opponents) != (sheet.team, sheet.opponents):
-        write_sheet(review, TeamSheet(team, opponents))
+        positions = {renamed.get(name.lower(), name): position for name, position in sheet.positions.items()}
+        write_sheet(review, TeamSheet(team, opponents, positions))
 
 
 def is_theirs(toucher: str | None, opponents: frozenset[str]) -> bool:

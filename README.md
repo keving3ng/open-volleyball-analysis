@@ -115,7 +115,7 @@ needs one.
 ### Fitting the court
 
 The **Fit the court** step jumps to the clearest moment it can find (fewest people in view, looking first in the parts
-trimmed off before and after the match). For a new video, click the two net posts, level with the top of the net, then
+trimmed off before and after the match). For a new video, click the top of the net straight above each sideline, then
 any four spots painted on the floor. It asks for where the 3 m lines meet the sidelines first: click any other dot on
 the small court to use a spot you see better, **Can’t see it** for a hidden one, or **No 3 m lines here** for a court
 without them. From those, `court_camera.js` works out
@@ -143,7 +143,9 @@ before and after each moment) and says in the court bar when one has no fit of i
 wait: the bar shows how far it is. Once players are found the step is passed over, and naming can start while the name
 guesses are still being prepared.
 
-**Name everyone** shows one card per person, most seen first, each with pictures from their most different clips.
+**Name everyone** opens on a picture from the start of a rally with a box round each person: green for your side of the
+net, orange for the other. Name anyone you know there, on both teams, and say what position they play if you like.
+Below it, the page shows one card per person, most seen first, each with pictures from their most different clips.
 Type a name and press Enter, and every clip on the card gets it. **Other team** sets a card aside with every other
 card in the same bright shirt. If a card shows two people, click the other person's pictures and press **Split**: whoever was
 taken out gets a guess from the people named so far. Names used before are finished as you type. A

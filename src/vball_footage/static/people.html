@@ -16,6 +16,29 @@
   .team .names button[aria-pressed="true"] { background: #2e7d32; border-color: #81c995; }
   .team .names button.theirs[aria-pressed="true"] { background: #8a4b12; border-color: #f0a35e; }
   .team .line input { flex: 0 1 220px; }
+  .lineup { margin: 0 16px 16px; max-width: 1500px; }
+  .lineup[hidden] { display: none; }
+  .lineup .who { display: grid; grid-template-columns: minmax(0, 3fr) minmax(300px, 1fr); gap: 16px; }
+  .lineup .picture { position: relative; align-self: start; }
+  .lineup .picture img { display: block; width: 100%; border-radius: 6px; }
+  .lineup .person { position: absolute; padding: 0; background: none; border: 2px solid; border-radius: 3px; }
+  .lineup .person span { position: absolute; left: -2px; bottom: 100%; padding: 1px 5px; border-radius: 3px 3px 0 0; font-size: 12px; font-weight: 600; white-space: nowrap; color: #10131a; }
+  .lineup .ours { border-color: #81c995; }
+  .lineup .ours span { background: #81c995; }
+  .lineup .theirs { border-color: #f0a35e; }
+  .lineup .theirs span { background: #f0a35e; }
+  .lineup .person[aria-pressed="true"] { border-color: #ffdc3c; border-width: 4px; z-index: 1; }
+  .lineup .person[aria-pressed="true"] span { background: #ffdc3c; }
+  .lineup .closeUp { display: block; height: 200px; margin: 12px auto 0; border-radius: 6px; }
+  .lineup .closeUp[hidden] { display: none; }
+  .lineup h2 { font-size: 14px; margin: 0 0 6px; }
+  .lineup h2.theirsTitle { color: #f0a35e; margin-top: 14px; }
+  .lineup h2.oursTitle { color: #81c995; }
+  .lineup .row { display: flex; gap: 6px; align-items: center; margin-bottom: 5px; }
+  .lineup .number { width: 20px; text-align: right; color: #aaa; }
+  .lineup .row input { width: 100%; box-sizing: border-box; background: #111; color: #fff; border: 1px solid #44484f; border-radius: 6px; padding: 6px 8px; font: inherit; }
+  .lineup select { background: #2a2d32; color: #e8e8e8; border: 1px solid #44484f; border-radius: 6px; padding: 6px 4px; font: inherit; }
+  .lineup .turn { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
   .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(420px, 1fr)); gap: 12px; padding: 0 16px 24px; }
   .card { background: #1d2024; border: 2px solid #33363b; border-radius: 8px; padding: 10px; }
   .card:focus-within { border-color: #ffdc3c; }
@@ -51,6 +74,24 @@
   <button id="undoFill" hidden>Undo</button>
   <button id="asideStrangers" hidden></button>
 </header>
+<section class="lineup" id="lineup" hidden>
+  <div class="turn">
+    <button type="button" id="lineupSide"></button>
+    <button type="button" id="lineupNext"></button>
+    <button type="button" id="lineupKeep" class="picked" hidden></button>
+    <span class="note">Name everyone you know, on both teams: click a person, type, press Enter. Position is optional. <span id="lineupNote"></span></span>
+  </div>
+  <div class="who">
+    <div class="picture" id="lineupPicture"><img alt="Both teams at the start of a rally"></div>
+    <div>
+      <h2 class="oursTitle">Your team</h2>
+      <div id="lineupOurs"></div>
+      <h2 class="theirsTitle">Other team</h2>
+      <div id="lineupTheirs"></div>
+      <img class="closeUp" id="lineupCloseUp" alt="The person being named, close up" hidden>
+    </div>
+  </div>
+</section>
 <details class="team" id="team" hidden>
   <summary id="teamSummary"></summary>
   <p class="note">Click a name once for your team, and again for the other team if you know them. Leave strangers out: they are just the other team.</p>
@@ -66,6 +107,7 @@
   <button id="done" class="picked">Done</button>
   <span class="note">Names everyone’s other clips, then opens Check guesses.</span>
 </div>
+<script src="/lineup.js"></script>
 <script>
   let canFill = false;  // two people named before the page opened: one isn't enough to tell people apart
   let namedBefore = 0;  // people named before the page opened: their cards aren't shown again
@@ -141,7 +183,7 @@
     return [...starts, ...all.filter((name) => !starts.includes(name) && name.toLowerCase().includes(` ${wanted}`))];
   }
 
-  function nameBox(card, input) {
+  function nameBox(card, input, choose = (name) => nameCard(card, name)) {
     const box = Object.assign(document.createElement("div"), { className: "nameBox" });
     const list = Object.assign(document.createElement("ul"), { hidden: true });
     list.setAttribute("role", "listbox");
@@ -160,7 +202,7 @@
         option.setAttribute("role", "option");
         option.setAttribute("aria-selected", String(name === input.value));
         option.addEventListener("mousedown", (event) => event.preventDefault());  // keeps the box in focus, so leaving it saves nothing
-        option.addEventListener("click", () => { input.value = name; close(); nameCard(card, name); });
+        option.addEventListener("click", () => { input.value = name; close(); choose(name); });
         return option;
       }));
       list.hidden = offered.length === 0;
@@ -213,6 +255,7 @@
   // ---- Who is on the team, so they can be named from how they looked in other games.
   let team = new Set();
   let opponents = new Set();  // those on the other team known by name
+  let positions = {};  // by name: "setter", "outside" and so on, for those whose position was said
   let newcomers = [];  // on the team, but in no other game: nothing to know them by
 
   function drawTeam() {
@@ -250,13 +293,20 @@
     drawTeam();
   }
 
+  let lastSheet = Promise.resolve();
+
+  function saveSheet() {
+    // One at a time, so the last one sent is the one that stays.
+    lastSheet = lastSheet.then(() => fetch("/api/people/team", { method: "PUT", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ team: [...team], opponents: [...opponents], positions }) }).then((response) => response.ok, () => false));
+    return whileUnderWay(lastSheet);
+  }
+
   async function saveTeam() {
     addNewcomer(new Event("submit"));  // a name still in the box counts
     setBusy(true);
     if (!await saveAllAnswers()) { setBusy(false); return; }
-    const response = await whileUnderWay(fetch("/api/people/team", { method: "PUT", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ team: [...team], opponents: [...opponents] }) }).catch(() => null));
-    if (!response || !response.ok) {
+    if (!await saveSheet()) {
       setBusy(false);
       document.getElementById("progress").textContent = "Your team wasn't saved: try again.";
       return;
@@ -571,6 +621,7 @@
     namesUsed = state.names;
     team = new Set(state.team || []);
     opponents = new Set(state.opponents || []);
+    positions = state.positions || {};
     newcomers = state.newcomers || [];
     drawTeam();
     document.getElementById("team").open = !state.team && state.named === 0;
@@ -588,6 +639,7 @@
     showProgress();
     if (cards.length) (cardComeBackTo() || cards[0]).element.querySelector("input").focus();
     else document.getElementById("progress").textContent = "Everyone found is named.";
+    window.showLineup();
     return true;
   }
 

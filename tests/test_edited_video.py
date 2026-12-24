@@ -1,3 +1,4 @@
+import shutil
 import subprocess
 from itertools import pairwise
 from pathlib import Path
@@ -45,6 +46,7 @@ def test_a_knocked_camera_does_not_make_an_edited_video(edits: list[float]) -> N
     assert clips_between(edits, WINDOW) is None
 
 
+@pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="needs ffmpeg")
 def test_edits_are_found_in_a_video(tmp_path: Path) -> None:
     video = tmp_path / "edited.mp4"
     subprocess.run(["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", "color=gray:s=160x90:r=30:d=28",

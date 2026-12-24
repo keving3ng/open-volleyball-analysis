@@ -98,6 +98,8 @@
     justify-content: center; color: #000; cursor: grab; touch-action: none; user-select: none; }
   .marker.dragged { cursor: grabbing; z-index: 1; }
   .marker.labelled { background: #4caf50; border-color: #4caf50; }
+  .marker.expected { border-style: dashed; border-color: #4caf50; color: #4caf50; }  /* filled in by the app, until the rally's touches are done */
+  .marker.expected.theirs { border-color: #f0a35e; color: #f0a35e; }
   .marker.serve { border-radius: 3px; border-color: #c792ea; }
   .marker.serve.labelled { background: #c792ea; }
   .marker.labelled.theirs { background: #f0a35e; border-color: #f0a35e; }  /* the other team's, the serve too */
@@ -106,7 +108,7 @@
   .loopBand { position: absolute; top: 0; bottom: 0; background: rgba(138,180,248,0.16); border: solid #8ab4f8; border-width: 0 2px;
     box-sizing: border-box; pointer-events: none; }
   #loopToggle { min-width: 190px; }
-  #loopToggle[aria-pressed="true"] { border-color: #8ab4f8; background: #26364f; color: #fff; }
+  #loopToggle[aria-pressed="true"], #fillToggle[aria-pressed="true"] { border-color: #8ab4f8; background: #26364f; color: #fff; }
   .playhead { position: absolute; top: 0; bottom: 0; width: 2px; background: #fff; pointer-events: none; }
   kbd { background: #2a2d32; border: 1px solid #44484f; border-radius: 3px; padding: 0 4px; font-size: 12px; }
   /* Trimming this rally: the kept part between two handles, with a little of the video either side to grow into. */
@@ -185,6 +187,8 @@
         To say who won yourself, press <kbd>N</kbd> or <kbd>F</kbd> first.
         <kbd>Space</kbd> pauses and plays on from the playhead, <kbd>W</kbd> plays the whole rally,
         <kbd>B</kbd> hides or shows the ball's pink tail: a dot for each place we saw it.
+        <kbd>P</kbd> turns on filling in: the rally plays on through the touches we're sure of and names them, with a dashed
+        border, and stops at the rest. When a name is wrong, press the right key before the next touch starts.
         Drag a touch along the timeline to move it, or go to the moment with <kbd>,</kbd> and <kbd>.</kbd> and press
         <kbd>M</kbd> to move the outlined touch there, or <kbd>T</kbd> to add a new one. A guess moved far with <kbd>M</kbd> leaves a ring where it was: <kbd>X</kbd> removes it.
         <kbd>⌘Z</kbd> or <kbd>Ctrl Z</kbd> undoes your last change, to a touch or a result, even in a rally you've finished; add <kbd>Shift</kbd> to redo it.
@@ -211,6 +215,7 @@
     <div class="zoom">
       <button id="tailToggle" aria-pressed="true" title="Where we saw the ball over the last moments: a touch is guessed where this bends sharply">Ball tail <kbd>B</kbd></button>
       <button id="loopToggle" aria-pressed="false" title="The blue stretch of the timeline plays over and over. Click anywhere on the timeline to stop it."></button>
+      <button id="fillToggle" aria-pressed="false" title="The rally plays on through the touches we're sure of and fills them in. It stops at the rest. Press a key only when a name is wrong.">Fill in sure touches <kbd>P</kbd></button>
       <button id="zoomOut" title="Show more of the rally">Zoom out <kbd>-</kbd></button>
       <button id="zoomIn" title="Spread the touches out (or pinch on the timeline)">Zoom in <kbd>=</kbd></button>
       <button id="zoomFit" title="The whole rally at once; press again for the usual zoom">Whole rally</button>
@@ -580,6 +585,7 @@
   let guessesUnderWay = Promise.resolve();
 
   function chooseResult() {
+    keepExpected();
     // From the last touch on, the rally plays to its end and then whole, over and over, until it has a result.
     const rally = rallies[current];
     const item = items[focus];
@@ -768,6 +774,8 @@
   }
 
   function takeSuggestedToucher() {
+    forgetPassed();
+    if (lastPassed !== null) return;  // nothing is asked until the next touch starts
     const item = items[focus];
     if (!item || savesLeft > 0) return;  // a quick second Enter must not take a suggestion nobody has seen yet
     if (item.player !== undefined) { moveOn(); return; }  // it has a name already: keep that and go on
@@ -844,10 +852,18 @@
     return playerId === OTHER_TEAM || opponents.has(playerId);
   }
 
+  function toucherOf(item) {
+    return item.player === undefined ? item.expected : item.player;
+  }
+
+  function isOpen(item) {
+    return toucherOf(item) === undefined;
+  }
+
   function isTheirTurn(index) {
     // Whether the other team should touch it next, from the touches named before: a serve goes to the other side, and a
     // side then has three touches. Right for 149 of 167 hand-labelled touches on two videos. null: can't tell.
-    const before = items.slice(0, index).map((item) => item.player);
+    const before = items.slice(0, index).map(toucherOf);
     const last = before[before.length - 1];
     if (last === undefined || last === null) return null;
     const wasTheirs = isTheirs(last);
@@ -860,7 +876,7 @@
   function firstJustTouchedIt(item) {
     // Nobody plays it twice in a row, except after a block: then someone else is likelier.
     const index = items.indexOf(item);
-    return index > 0 && Boolean(items[index - 1].player) && (item.choices || [])[0] === items[index - 1].player;
+    return index > 0 && Boolean(toucherOf(items[index - 1])) && (item.choices || [])[0] === toucherOf(items[index - 1]);
   }
 
   function guessesFor(item) {
@@ -870,7 +886,7 @@
     if (firstJustTouchedIt(item)) guesses.push(guesses.shift());
     if (index === 0 || !isTheirTurn(index)) return guesses;
     const theirs = [...(item.their_choices || [])];
-    if (theirs.length && theirs[0] === items[index - 1].player) theirs.push(theirs.shift());
+    if (theirs.length && theirs[0] === toucherOf(items[index - 1])) theirs.push(theirs.shift());
     return [...theirs, OTHER_TEAM, ...guesses];
   }
 
@@ -901,8 +917,13 @@
     if (isTheirNext === null) return null;
     if (isTheirNext && item.their_choices?.length) return null;  // how often a named opponent is right isn't measured
     if (!isTheirNext) return (firstJustTouchedIt(item) ? item.chance_of_second : item.chance) ?? null;
-    if (isTheirs(items[index - 1].player)) return THEIR_CHANCE.playingOn;
+    if (isTheirs(toucherOf(items[index - 1]))) return THEIR_CHANCE.playingOn;
     return index === 1 ? THEIR_CHANCE.receiving : THEIR_CHANCE.ballCameOver;
+  }
+
+  function isSureOf(item) {
+    const chance = chanceOf(item);
+    return guessesFor(item).length > 0 && chance !== null && chance >= SURE && !checkFor(item);
   }
 
   function nameOf(playerId) {
@@ -917,12 +938,12 @@
     const isNamed = Boolean(item && item.player);
     const suggested = item && item.player === undefined ? guessesFor(item)[0] : null;
     const chance = suggested ? chanceOf(item) : null;
-    const isSure = chance !== null && chance >= SURE && !checkFor(item);
+    const isSure = Boolean(suggested) && isSureOf(item);
     label.classList.toggle("named", isNamed);
     label.classList.toggle("theirs", isNamed && isTheirs(item.player));
     label.classList.toggle("unsure", Boolean(suggested) && !isSure);
     const percent = chance === null ? "" : ` ${Math.round(chance * 20) * 5}%`;  // to the nearest 5: it's no more exact than that
-    label.textContent = isNamed ? nameOf(item.player) : suggested ? `${nameOf(suggested)}${percent}${isSure ? " ↵" : ""}` : "";
+    label.textContent = isNamed ? nameOf(item.player) : suggested ? `${nameOf(suggested)}${percent}${isSure && !isPassing ? " ↵" : ""}` : "";
   }
 
   function drawTouchers(item) {
@@ -956,11 +977,11 @@
     const span = rally.end - rally.start;
     const markers = items.map((item, index) => {
       const marker = document.createElement("div");
-      marker.className = "marker" + (index === 0 ? " serve" : "") + (item.player !== undefined ? " labelled" : "") + (index === focus ? " focus" : "");
-      marker.classList.toggle("theirs", isTheirs(item.player));
+      marker.className = "marker" + (index === 0 ? " serve" : "") + (item.player !== undefined ? " labelled" : item.expected ? " expected" : "") + (index === focus ? " focus" : "");
+      marker.classList.toggle("theirs", isTheirs(toucherOf(item)));
       if (index === 0) marker.title = "The serve";
       marker.style.left = `${((item.t - rally.start) / span) * 100}%`;
-      marker.textContent = item.player ? (shortNames[item.player] || "?") : "";
+      marker.textContent = toucherOf(item) ? (shortNames[toucherOf(item)] || "?") : "";
       marker.addEventListener("click", (event) => { event.stopPropagation(); if (!justDragged) pickMarker(index); });
       marker.addEventListener("pointerdown", (event) => pickUp(event, marker, index));
       return marker;
@@ -1149,6 +1170,7 @@
   drawTail();
 
   function playPart(start, end, rate, touch = null) {
+    lastPassed = null;
     showBallMark(false);
     // A touch (given) plays slowly over and over, slowest around the touch itself; anything else plays once.
     loopFrom = touch === null ? null : start;
@@ -1171,15 +1193,94 @@
     // The serve plays on longer: a server off the near edge is known by who walks back into view.
     const after = focus === 0 ? SERVE_AFTER_SECONDS : AFTER_SECONDS;
     playPart(Math.max(rally.start, item.t - BEFORE_SECONDS), Math.min(rally.end, item.t + after), touchNamed ? 1 : SLOW_RATE, item.t);
+    startPassing();
   }
+
+  // ---- Filling in: the rally plays on through the touches we're sure of, naming them as they go by, and stops at the rest.
+  // On four labelled games that took 40% fewer key presses, with 92% of the names filled in right. A name filled in isn't a
+  // label until the rally's touches are done.
+  const FILL_KEY = "fillSureTouches";
+  const PASS_RATE = 0.25;  // around a touch going by
+  const PASSED_SECONDS = 0.3;  // after a touch it counts as gone by
+  const LAST_PASSED_SECONDS = 0.8;
+  const LOOP_MARGIN_SECONDS = 0.05;  // before the end of what plays, where it would go round again
+  let isFilling = localStorage.getItem(FILL_KEY) === "on";
+  let isPassing = false;  // the touch playing is filled in as it goes by, not looped
+
+  let lastPassed = null;  // the touch that just went by, until the next one starts: a key pressed now is about it
+
+  function passedAt(index) {
+    // Before the next touch, when that one comes sooner. The last one stays longer: after it, the keys say how it ended.
+    const next = items.slice(index + 1).find(isOpen);
+    const later = next ? Math.min(items[index].t + PASSED_SECONDS, (items[index].t + next.t) / 2) : items[index].t + LAST_PASSED_SECONDS;
+    return Math.min(later, stopAt - LOOP_MARGIN_SECONDS);
+  }
+
+  function watchTouchPass() {
+    if (!isPassing || touchAt === null) { isPassing = false; return; }
+    if (video.currentTime < passedAt(focus)) { requestAnimationFrame(watchTouchPass); return; }
+    isPassing = false;
+    const passed = items[focus];
+    passed.expected = guessesFor(passed)[0];
+    moveOn(video.currentTime);
+    if (choosingResult) return;
+    lastPassed = passed;
+    showTitle(`Touch ${items.indexOf(passed) + 1}: ${nameOf(passed.expected)}. If that's wrong, press the right key now.`);
+  }
+
+  function forgetPassed() {
+    // The next touch is starting: from here on the keys are about that one.
+    if (lastPassed === null || touchAt === null || video.currentTime < touchAt - TOUCH_SECONDS) return;
+    lastPassed = null;
+    drawTouch();
+  }
+
+  function startPassing() {
+    const item = items[focus];
+    const wasPassing = isPassing;
+    isPassing = isFilling && !cameFromCheck() && isOpen(item) && isSureOf(item);
+    if (isPassing && !wasPassing) requestAnimationFrame(watchTouchPass);
+    showLoop();
+  }
+
+  function aimAtTouchPassed() {
+    if (lastPassed !== null && !choosingResult) focus = items.indexOf(lastPassed);
+    lastPassed = null;
+  }
+
+  function keepExpected() {
+    // The rally's touches are done: what was filled in is now its labels, all in one step to undo.
+    if (!items.some((item) => item.player === undefined && item.expected !== undefined)) return;
+    rememberStep();
+    for (const item of items) item.player = toucherOf(item);
+    save();
+    drawBar();
+  }
+
+  function showFilling() {
+    document.getElementById("fillToggle").setAttribute("aria-pressed", String(isFilling));
+  }
+
+  function toggleFilling() {
+    isFilling = !isFilling;
+    localStorage.setItem(FILL_KEY, isFilling ? "on" : "off");
+    showFilling();
+    if (!isFilling) isPassing = false;
+    else if (!choosingResult && items[focus] && isOpen(items[focus])) playTouch();
+  }
+
+  document.getElementById("fillToggle").addEventListener("click", toggleFilling);
+  showFilling();
 
   video.addEventListener("timeupdate", () => {
     showPlayhead();
     if (rallies.length) followPlayhead();
+    forgetPassed();
     if (touchAt !== null) {
       const nearTouch = Math.abs(video.currentTime - touchAt) <= TOUCH_SECONDS;
       const catchingUp = loopFrom !== null && video.currentTime < loopFrom;  // playing on towards this touch
-      if (!touchNamed) video.playbackRate = nearTouch ? TOUCH_RATE : catchingUp ? 1 : SLOW_RATE;
+      if (isPassing) video.playbackRate = nearTouch ? PASS_RATE : 1;
+      else if (!touchNamed) video.playbackRate = nearTouch ? TOUCH_RATE : catchingUp ? 1 : SLOW_RATE;
       showBallMark(nearTouch);
     }
     if (stopAt === null || video.currentTime < stopAt) return;
@@ -1224,17 +1325,18 @@
     playPart(rallies[current].start, rallies[current].end, 1);
   }
 
-  function playOnTo(from, index) {
+  function playOnTo(from, index, hasPassed) {
     // Play on at normal speed from the touch just named, then loop the next unnamed one as usual.
     focus = index;
     drawTouch();
     drawBar();
     playTouch();
     video.playbackRate = 1;
-    video.currentTime = Math.min(from, loopFrom);
+    video.currentTime = hasPassed ? from : Math.min(from, loopFrom);
   }
 
   function stopPlaying() {
+    lastPassed = null;
     // Hand the video to the person: nothing plays on or jumps back by itself.
     showBallMark(false);
     stopAt = null;
@@ -1246,7 +1348,7 @@
 
   function showLoop() {
     const rally = rallies[current];
-    const isLooping = loopFrom !== null;
+    const isLooping = loopFrom !== null && !isPassing;
     const band = document.getElementById("loopBand");
     const share = (time) => ((time - rally.start) / (rally.end - rally.start)) * 100;
     band.hidden = !isLooping;
@@ -1258,6 +1360,7 @@
   }
 
   function toggleLoop() {
+    if (isPassing) { isPassing = false; showLoop(); return; }  // loop this one, for a closer look
     if (loopFrom !== null) stopPlaying();
     else if (choosingResult) loopRallyFrom(rallies[current].start);
     else playTouch();
@@ -1394,10 +1497,11 @@
     video.currentTime = rally.start + share * (rally.end - rally.start);
   });
 
-  function moveOn() {
-    const later = items.findIndex((item, index) => index > focus && item.player === undefined);
-    const next = later >= 0 ? later : items.findIndex((item) => item.player === undefined);
-    if (next >= 0 && items[next].t > items[focus].t) { playOnTo(items[focus].t, next); return; }
+  function moveOn(passed = null) {
+    // `passed`: where the video is, when a touch was filled in as it went by: it plays on from there.
+    const later = items.findIndex((item, index) => index > focus && isOpen(item));
+    const next = later >= 0 ? later : items.findIndex(isOpen);
+    if (next >= 0 && items[next].t > items[focus].t) { playOnTo(passed ?? items[focus].t, next, passed !== null); return; }
     if (next >= 0) { focusOn(next); return; }
     drawTouch();
     drawBar();
@@ -1405,6 +1509,7 @@
   }
 
   function name(playerId) {
+    aimAtTouchPassed();
     const item = items[focus];
     if (!item) return;
     rememberStep();
@@ -1414,11 +1519,12 @@
   }
 
   function removeTouch() {
+    aimAtTouchPassed();
     if (!items[focus]) return;
     rememberStep();
     items.splice(focus, 1);
     save();
-    const next = items.findIndex((item) => item.player === undefined);
+    const next = items.findIndex(isOpen);
     focusOn(next >= 0 ? next : focus);
   }
 
@@ -1560,6 +1666,7 @@
     drawResult();
     drawTouch();
     drawBar();
+    if (isPassing) playTouch();  // it needs a name, so the rally stops playing on
     await save();
     await guessToucher(added);
   }
@@ -1572,7 +1679,8 @@
   function labelsNow() {
     const rally = rallies[current];
     const { touches, left, checked, winner, how } = rally;
-    return { rally, labels: { touches, left, checked, winner, how }, focus, choosingResult, picked: { pickedWinner, isWinnerByHand } };
+    return { rally, labels: { touches, left, checked, winner, how }, focus, choosingResult, picked: { pickedWinner, isWinnerByHand },
+             expected: items.filter((item) => item.player === undefined && item.expected !== undefined).map(({ t, expected }) => ({ t, expected })) };
   }
 
   function rememberStep(step = labelsNow()) {
@@ -1590,6 +1698,7 @@
     Object.assign(rally, labels);
     const saves = [saveTouches(), isResultChanged ? saveResults() : true];
     showRally(current);
+    for (const { t, expected } of step.expected) Object.assign(items.find((item) => item.t === t && item.player === undefined) || {}, { expected });
     focusOn(step.focus);
     if (step.choosingResult) {
       chooseResult();
@@ -1680,6 +1789,7 @@
     else if (key === " ") playOrPause();
     else if (key === "w") playWhole();
     else if (key === "b") toggleTail();
+    else if (key === "p") { if (!event.repeat) toggleFilling(); }
     else if (key === "c" && cameFromCheck()) { if (!event.repeat) openNextProblem(); }
     else if (key === "y" && cameFromCheck()) { const open = theOneOpened(); if (open && !event.repeat) sayRight(open); }
     else if (key === "e") { if (!event.repeat) openTrim(); }

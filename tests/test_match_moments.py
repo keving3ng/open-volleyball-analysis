@@ -24,7 +24,7 @@ def test_every_rally_is_there_with_its_result_and_the_score() -> None:
 def test_touches_carry_what_they_count_as_for_both_teams() -> None:
     rallies = _match()["rallies"]
     assert [touch["credits"] for touch in rallies[0]["touches"]] == [
-        ["serves", "serves_won", "touches"], ["receives", "touches"], ["assists", "touches"], ["kills", "touches"]]
+        ["serves", "serves_won", "touches"], ["receives", "touches"], ["assists", "touches"], ["attacks", "kills", "touches"]]
     assert "aces" in rallies[2]["touches"][0]["credits"]
 
 

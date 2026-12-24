@@ -12,11 +12,13 @@ from itertools import groupby
 
 from vball_footage.ending_guess import Touchers, our_side_at, our_sides
 from vball_footage.rally_outcomes import SIDES, RallyOutcome, label_for
+from vball_footage.touch_types import touch_types
 from vball_footage.touches import OTHER_TEAM, SAME_CLIP_SECONDS, TouchLabels
 from vball_footage.two_teams import is_theirs
 
 WON_BY = {"kill": "kills", "block": "blocks"}
 SERVE_ENDINGS = {("ace", True): "aces", ("serve_error", False): "serve_errors"}
+TYPE_CREDITS = {"attack": "attacks", "set": "sets", "block": "block_touches"}
 LOST_BY = {"attack_error": "attack_errors", "other_error": "other_errors", "block": "blocked"}
 
 
@@ -34,6 +36,11 @@ class PlayerNumbers:
     attack_errors: int = 0
     blocked: int = 0
     other_errors: int = 0
+    attacks: int = 0  # every ball sent over on a side's last contact, kills and errors included
+    sets: int = 0
+    digs: int = 0  # attacks kept in play
+    block_touches: int = 0
+    receive_errors: int = 0  # serves they touched that were aces
 
 
 @dataclass(frozen=True)
@@ -78,7 +85,31 @@ def touch_credits(rally: Rally) -> list[set[str]]:
                   if toucher is not None and is_theirs(toucher, rally.opponents) == is_other_team]
         if places:
             _credit_team(rally, places, rally.won != is_other_team, credits)
+    _credit_types(rally, credits)
     return credits
+
+
+def _last_type(rally: Rally, credits: list[set[str]]) -> str | None:
+    if credits[-1] & {"kills", "attack_errors", "blocked"}:
+        return "attack"
+    return "block" if "blocks" in credits[-1] else None
+
+
+def _credit_types(rally: Rally, credits: list[set[str]]) -> None:
+    """Credit what each touch was by the rules. A dig or a receive only counts when the ball stayed in play."""
+    if not credits:
+        return
+    sides = [None if toucher is None else is_theirs(toucher, rally.opponents) for toucher in rally.touchers]
+    types = touch_types(rally.touch_times, sides, _last_type(rally, credits))
+    for place, kind in enumerate(types):
+        if credits[place] & {"kills", "attack_errors", "blocked"}:
+            kind = "attack"  # noqa: PLW2901 - the result says so, whatever came after
+        if kind in TYPE_CREDITS:
+            credits[place].add(TYPE_CREDITS[kind])
+        if kind == "dig" and place + 1 < len(types):
+            credits[place].add("digs")
+    if rally.how == "ace" and "receives" in credits[-1]:
+        credits[-1].add("receive_errors")
 
 
 def _credit_team(rally: Rally, places: list[int], won: bool, credits: list[set[str]]) -> None:

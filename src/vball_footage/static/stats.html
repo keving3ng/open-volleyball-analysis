@@ -75,6 +75,9 @@
   .card canvas { display: block; margin: 6px auto 0; }
   .warning { color: #ffb547; font-size: 12px; margin: 4px 0 0; }
   @media (max-width: 1100px) { main { grid-template-columns: minmax(0, 1fr) 420px; } }
+  table + table { margin-top: 14px; }
+  tr.groups th { padding-bottom: 0; color: #e8eaed; text-align: center; }
+  tr.groups th:not(:empty) { border-bottom: 1px solid #44484f; }
   tr.teamName th { padding-top: 12px; color: #9aa0a6; font-weight: 600; text-align: left; }
 </style>
 </head>
@@ -127,18 +130,33 @@
   const OUR_TEAM = "our_team";  // any of our named players
   const THEIR_TEAM = "their_team";  // anyone on the other team, named or not
   const ERRORS = ["serve_errors", "attack_errors", "blocked", "other_errors"];
-  const TOUCH_KINDS = { serves: "Serves", aces: "Aces", receives: "Serves received", kills: "Kills", assists: "Assists", blocks: "Blocks", errors: "Errors" };
+  const TOUCH_KINDS = { serves: "Serves", aces: "Aces", receives: "Serves received", digs: "Digs", sets: "Sets", assists: "Assists",
+                        attacks: "Attacks", kills: "Kills", blocks: "Blocks won", block_touches: "Block touches", errors: "Errors" };
+  // With a player picked, the touch that ended the rally this way is the one meant, not all of theirs in it.
+  const ENDING_TOUCHES = { kill: ["kills"], ace: ["aces"], block: ["blocks", "blocked"], serve_error: ["serve_errors"],
+                           attack_error: ["attack_errors"], other_error: ["other_errors"] };
   // What a touch did, the most telling first, for the list and the picture.
   const TOUCH_WORDS = { aces: "ace", serve_errors: "serve error", kills: "kill", blocks: "block", attack_errors: "attack error",
-                        blocked: "blocked", other_errors: "error", assists: "assist", serves: "serve", receives: "serve received", touches: "touch" };
+                        blocked: "blocked", other_errors: "error", assists: "assist", serves: "serve", receives: "serve received", attacks: "attack",
+                        block_touches: "block touch", digs: "dig", sets: "set", touches: "touch" };
   const HOW_NAMES = { kill: "Kill", ace: "Ace", block: "Block", serve_error: "Serve error", attack_error: "Attack error",
                       other_error: "Other error", unsure: "Not sure" };
   const RESULT_NAMES = { won: "Won", lost: "Lost" };
   const SERVED_NAMES = { ours: "We served", theirs: "They served" };
-  const COLUMNS = [["touches", "Touch"], ["kills", "Kill"], ["assists", "Assist"], ["blocks", "Block"], ["serves", "Serve"],
-                   ["aces", "Ace"], ["serves_won", "Serve won"], ["receives", "Recv"], ["errors", "Error"]];
-  const COLUMN_TITLES = { serves_won: "Points their team won on their serve", receives: "Serves received",
-                          errors: "Serve errors, attack errors, attacks blocked and other errors" };
+  // Two tables, so that every column fits beside the video: each a list of groups, a title over its columns.
+  const TABLES = [
+    [["", [["touches", "Touch"], ["points", "Pts"]]], ["Attack", [["kills", "Kill"], ["hitting_errors", "Err"], ["attacks", "Att"], ["hitting", "Hit %"]]],
+     ["Setting", [["assists", "Assist"], ["sets", "Set"]]]],
+    [["Serve", [["serves", "Serve"], ["aces", "Ace"], ["serve_errors", "Err"], ["serves_won", "Won"]]], ["Receive", [["receives", "Recv"], ["receive_errors", "Aced"]]],
+     ["Defence", [["digs", "Dig"], ["blocks", "Block"], ["block_touches", "Touch"]]], ["", [["other_errors", "Other err"]]]],
+  ];
+  const COLUMN_TITLES = { points: "Points they scored: kills, aces and blocks", hitting_errors: "Attacks out, in the net, or blocked for a point",
+                          attacks: "Every ball sent over on their side's last contact, gentle ones too", hitting: "Kills less errors, out of all attacks",
+                          assists: "Sets that led straight to a kill", sets: "Every set", serves_won: "Points their team won on their serve", receives: "Serves received",
+                          receive_errors: "Serves they touched that were aces", digs: "Attacks they kept in play", blocks: "Blocks that won the point",
+                          block_touches: "Blocks that touched the ball", other_errors: "Errors that weren't on a serve or an attack" };
+  // Numbers that add up a few others.
+  const SUMS = { errors: ERRORS, points: ["kills", "aces", "blocks"], hitting_errors: ["attack_errors", "blocked"] };
   const WON_COLOUR = "#3f9468";
   const LOST_COLOUR = "#7b8087";
   const FILTERS = ["player", "kind", "result", "how", "served"];
@@ -196,7 +214,11 @@
   }
 
   function isKind(touch, kind) {
-    return kind === "errors" ? ERRORS.some((error) => touch.credits.includes(error)) : touch.credits.includes(kind);
+    return (SUMS[kind] || [kind]).some((credit) => touch.credits.includes(credit));
+  }
+
+  function isEnding(touch, { player, kind, how }) {
+    return !player || Boolean(kind) || !ENDING_TOUCHES[how] || ENDING_TOUCHES[how].some((credit) => touch.credits.includes(credit));
   }
 
   function rallyFits(rally, wanted) {
@@ -207,7 +229,7 @@
     const rallies = match.rallies.filter((rally) => rallyFits(rally, wanted));
     if (!wanted.player && !wanted.kind) return rallies.map((rally) => ({ rally, touch: null, start: rally.start, end: rally.end }));
     return rallies.flatMap((rally) => rally.touches
-      .filter((touch) => isKind(touch, wanted.kind || "touches") && (!wanted.player || isPlayers(touch, wanted.player)))
+      .filter((touch) => isKind(touch, wanted.kind || "touches") && isEnding(touch, wanted) && (!wanted.player || isPlayers(touch, wanted.player)))
       .map((touch) => {
         const isLong = ["serves", "assists"].some((kind) => touch.credits.includes(kind));
         const after = isLong ? LONG_AFTER_SECONDS : AFTER_SECONDS;
@@ -514,7 +536,13 @@
     return { player, kind: column };
   }
 
+  function hittingCell({ kills, hitting_errors: errors, attacks }) {
+    return element("td", { textContent: attacks ? ((kills - errors) / attacks).toFixed(3).replace("0.", ".") : "–" });
+  }
+
   function numberCell(player, column, count) {
+    // Nobody can say who set up a kill of theirs while they all share one name.
+    if (player === OTHER_TEAM && column === "assists") return element("td", { textContent: "–" });
     const button = element("button", { textContent: count, disabled: count === 0 });
     button.dataset.cell = `${player} ${column}`;
     button.addEventListener("click", () => showOnly(wantedFor(player, column)));
@@ -522,28 +550,43 @@
   }
 
   function teamBody(title, rows) {
-    const heading = element("th", { textContent: title, colSpan: COLUMNS.length + 1, scope: "rowgroup" });
+    const heading = element("th", { textContent: title, colSpan: rows[0]?.children.length || 1, scope: "rowgroup" });
     return element("tbody", {}, [element("tr", { className: "teamName" }, [heading]), ...rows]);
+  }
+
+  function numbersOf(player) {
+    const numbers = { ...match.numbers[player] };
+    for (const [sum, parts] of Object.entries(SUMS)) numbers[sum] = parts.reduce((total, part) => total + match.numbers[player][part], 0);
+    return numbers;
+  }
+
+  function playerRow({ id, name }, columns) {
+    const numbers = numbersOf(id);
+    // The name opens the person's page across every video they're named in.
+    const nameKey = name.split(/\s+/).filter(Boolean).join(" ").toLowerCase();
+    const title = id === OTHER_TEAM ? name : element("a", { href: `/player?name=${encodeURIComponent(nameKey)}`, textContent: name });
+    const cells = columns.map(([column]) => column === "hitting" ? hittingCell(numbers) : numberCell(id, column, numbers[column]));
+    return element("tr", { className: isTheirs(id) ? "theirs" : "" }, [element("th", {}, [title]), ...cells]);
+  }
+
+  function playerTable(groups, listed) {
+    const columns = groups.flatMap(([, within]) => within);
+    const over = element("tr", { className: "groups" }, [element("th"),
+      ...groups.map(([title, within]) => element("th", { textContent: title, colSpan: within.length, scope: "colgroup" }))]);
+    const head = element("tr", {}, [element("th", { textContent: "Player" }),
+      ...columns.map(([column, title]) => element("th", { textContent: title, title: COLUMN_TITLES[column] || "" }))]);
+    const rowsOf = (areTheirs) => listed.filter(({ id }) => isTheirs(id) === areTheirs).map((player) => playerRow(player, columns));
+    const bodies = opponentsNamed().length ? [teamBody("Your team", rowsOf(false)), teamBody("Other team", rowsOf(true))]
+      : [element("tbody", {}, listed.map((player) => playerRow(player, columns)))];
+    return element("table", {}, [element("thead", {}, [over, head]), ...bodies]);
   }
 
   function drawPlayers() {
     const listed = playersBySide().filter(({ id }) => match.numbers[id]);
     const section = document.getElementById("players");
     if (!listed.length) { section.replaceChildren(); return; }
-    const head = element("tr", {}, [element("th", { textContent: "Player" }),
-      ...COLUMNS.map(([column, title]) => element("th", { textContent: title, title: COLUMN_TITLES[column] || "" }))]);
-    const rows = listed.map(({ id, name }) => {
-      const numbers = { ...match.numbers[id], errors: ERRORS.reduce((sum, error) => sum + match.numbers[id][error], 0) };
-      // The name opens the person's page across every video they're named in.
-      const nameKey = name.split(/\s+/).filter(Boolean).join(" ").toLowerCase();
-      const title = id === OTHER_TEAM ? name : element("a", { href: `/player?name=${encodeURIComponent(nameKey)}`, textContent: name });
-      return element("tr", { className: isTheirs(id) ? "theirs" : "" }, [element("th", {}, [title]), ...COLUMNS.map(([column]) => numberCell(id, column, numbers[column]))]);
-    });
-    const bodies = opponentsNamed().length
-      ? [teamBody("Your team", rows.filter((row) => !row.classList.contains("theirs"))), teamBody("Other team", rows.filter((row) => row.classList.contains("theirs")))]
-      : [element("tbody", {}, rows)];
-    section.replaceChildren(element("h2", { textContent: "Players" }), element("table", {}, [element("thead", {}, [head]), ...bodies]),
-      element("p", { className: "note", textContent: "Kills, blocks and errors go to the last player on the team to touch the ball." }));
+    section.replaceChildren(element("h2", { textContent: "Players" }), ...TABLES.map((groups) => playerTable(groups, listed)),
+      element("p", { className: "note", textContent: "Kills, blocks and errors go to the last player on the team to touch the ball. What each other touch was is worked out from the order of the touches." }));
   }
 
   function heatColour(share) {

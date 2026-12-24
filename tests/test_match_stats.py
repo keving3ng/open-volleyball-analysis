@@ -54,3 +54,17 @@ def test_the_team_numbers_leave_out_replayed_points() -> None:
 
 def test_there_are_no_team_numbers_before_anything_is_labelled() -> None:
     assert _numbers([]) == ({}, None)
+
+
+@pytest.mark.parametrize(("played", "player", "expected"), [
+    (MATCH[1], "sam", {"serves": 2, "attacks": 1, "kills": 1, "sets": 0}),
+    (MATCH[1], "kim", {"digs": 0, "attacks": 0}),  # their receive came straight back over: nothing to dig
+    ((["sam", THEM, THEM, THEM, "kim", "pat", "sam"], "near", "kill"), "kim", {"digs": 1}),
+    (MATCH[1], "pat", {"sets": 1, "assists": 1}),
+    (MATCH[3], "kim", {"receives": 1, "receive_errors": 1}),
+    (MATCH[4], "kim", {"receives": 1, "receive_errors": 0}),
+    (MATCH[6], "pat", {"blocks": 1, "block_touches": 1, "digs": 0}),
+])
+def test_each_touch_counts_as_what_it_was(played: Played, player: str, expected: dict[str, int]) -> None:
+    numbers, _ = _numbers([MATCH[0], played])  # the first, where sam only serves, tells the sides apart
+    assert {name: numbers[player][name] for name in expected} == expected

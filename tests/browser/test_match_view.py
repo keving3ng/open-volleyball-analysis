@@ -125,3 +125,18 @@ def test_an_unlabelled_video_opens_at_its_next_step(page: Page, match: Match) ->
     page.goto(match.address)
     page.click(".card .thumb")
     page.wait_for_url("**/rallies?*step=rallies*")
+
+
+def test_a_player_and_an_ending_show_only_the_touches_that_ended_it(view: Page) -> None:
+    # Bug: picking a player and Kill listed all of their touches in rallies that ended in a kill, whoever hit it.
+    _pick(view, "how", "Kill")
+    expect(view.locator("[data-filter=player]").get_by_role("button", name="Ana Lima", exact=True)).to_be_disabled()
+    _pick(view, "player", "Cy Dunn")
+    expect(view.locator("#moments li")).to_have_count(1)
+    expect(view.locator("#moments li")).to_contain_text(["Cy Dunn: kill"])
+
+
+def test_the_hitting_share_is_kills_less_errors_out_of_attacks(view: Page) -> None:
+    view.click("#statsTab")
+    shares = view.evaluate("[[3, 1, 4], [0, 1, 4], [0, 0, 0]].map(([kills, hitting_errors, attacks]) => hittingCell({ kills, hitting_errors, attacks }).textContent)")
+    assert shares == [".500", "-.250", "–"]

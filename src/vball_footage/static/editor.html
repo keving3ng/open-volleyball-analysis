@@ -92,8 +92,9 @@
   .courtMore[open] { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
   .courtBar { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin: 8px 0; padding: 8px 12px; background: #23262b; border-radius: 6px; font-size: 14px; }
   .courtBar input { width: 64px; }
-  .courtBar.placing { position: relative; box-sizing: border-box; min-height: 124px; padding-left: 232px; align-content: center; }
-  .courtSpots { position: absolute; left: 10px; top: 8px; width: 208px; height: 108px; }
+  .courtBar.placing { position: relative; box-sizing: border-box; min-height: 148px; padding-left: 276px; align-content: center; }
+  .spotsHint { flex-basis: 100%; color: #bdc1c6; }
+  .courtSpots { position: absolute; left: 10px; top: 8px; width: 254px; height: 132px; }
   .courtSpots[hidden] { display: none; }
   .courtSpots line { stroke: #8a7a3a; stroke-width: 1.5; }
   .courtSpots line.net { stroke: #4aa3ff; }
@@ -406,13 +407,15 @@
 <div class="courtBar" id="courtBar" hidden>
   <svg id="courtSpots" class="courtSpots" viewBox="0 4.5 208 108" hidden></svg>
   <span id="courtNote"></span>
+  <span id="spotsHint" class="spotsHint" hidden>Use the spots you see best: click any dot on the small court to place that one instead. Any four do, as long as they aren’t all on one line.</span>
   <button id="courtSkip" hidden title="It is hidden or outside the picture: another spot is asked instead">Can’t see it</button>
+  <button id="noAttackLines" hidden title="Ask for the corners, and where the sidelines pass under the net, instead">No 3 m lines here</button>
   <button id="courtEnough" hidden title="Stop here: the rest is worked out, and you can pull its lines onto the paint">That’s all I can see</button>
   <button id="courtCancel" hidden title="Stop, and keep the court as it was (Esc)">Keep the court as it was</button>
   <button id="goToMove" hidden>Go to where the camera moved</button>
   <button id="courtSave" hidden>Save court</button>
   <button id="undoCourt" title="Nothing to undo" disabled>Undo</button>
-  <button id="courtRestart" hidden title="Place the court again from the net posts. The court stays as it is until you finish">Start over</button>
+  <button id="courtRestart" hidden title="Place the court again from the net and spots you can see. The court stays as it is until you finish">Start over</button>
   <button id="cameraMoved" hidden title="The camera was knocked or moved at this moment: fit the court again from here on, keeping the fit before">Camera moved here</button>
   <details class="courtMore"><summary>More</summary>
     <label title="Optional: 18 m unless you say otherwise">Court length m <input type="number" id="courtLength" disabled min="10" max="30" step="0.1"></label>
@@ -2501,6 +2504,19 @@
     return PLACING_ORDER.find((place) => !placing.answers.some((answer) => answer.place === place)) ?? null;
   }
 
+  function isOnAttackLine(place) {
+    return place.includes("3 m");
+  }
+
+  function skipAttackLines() {
+    // Without them the far corners and the spots under the net place a court as well: 6 to 13 pixels off on five courts.
+    const unanswered = FLOOR_SPOTS.filter((place) => isOnAttackLine(place) && !placing.answers.some((answer) => answer.place === place));
+    placing.answers.push(...unanswered.map((place) => ({ place, point: null })));
+    placing.chosen = null;
+    placing.problem = "";
+    if (askedPlace()) showPlacing(); else finishPlacing();
+  }
+
   function askFor(place) {
     const cut = place.lastIndexOf(" ");
     const [row, side] = [place.slice(0, cut), place.slice(cut + 1)];
@@ -2687,6 +2703,7 @@
   courtShield.addEventListener("pointerleave", hideLoupe);
   document.getElementById("courtSkip").addEventListener("click", () => answerPlacing(null));
   document.getElementById("courtEnough").addEventListener("click", finishPlacing);
+  document.getElementById("noAttackLines").addEventListener("click", skipAttackLines);
   document.getElementById("courtRestart").addEventListener("click", () => startPlacing());
   document.getElementById("courtCancel").addEventListener("click", cancelPlacing);
 
@@ -2698,6 +2715,8 @@
     for (const id of ["courtLength", "courtWidth", "netHeight"]) document.getElementById(id).disabled = !courtMap;  // until it is loaded
     document.getElementById("courtSkip").hidden = placing === null;
     document.getElementById("courtSpots").toggleAttribute("hidden", placing === null);
+    document.getElementById("spotsHint").hidden = placing === null;
+    document.getElementById("noAttackLines").hidden = !placing || !isOnAttackLine(askedPlace() || "");
     document.getElementById("courtEnough").hidden = !placing?.answers.length;
     document.getElementById("courtCancel").hidden = placing === null || Boolean(courtMap?.isNew);
     document.getElementById("courtSave").hidden = placing !== null || !courtProblem;

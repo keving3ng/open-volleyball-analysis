@@ -120,7 +120,7 @@ def test_places_that_cannot_be_seen_are_skipped(new_court: Page, match: Match) -
     for place in ("near 3 m right", "far 3 m left", "far 3 m right", "far left"):
         _click(new_court, *_seen_by(new_court, BEHIND_THE_END_LINE, place))
     new_court.wait_for_function("courtSaved")
-    assert math.dist(*_shown(new_court, "near 3 m left"), *_seen_by(new_court, BEHIND_THE_END_LINE, "near 3 m left")) < 5
+    assert math.dist(*_shown(new_court, "near 3 m left"), *_seen_by(new_court, BEHIND_THE_END_LINE, "near 3 m left")) < 8  # clicks land on whole pixels of a smaller picture
     left, right = _saved(match)["posts"]
     assert left[1] > _saved(match)["net"][0][1]
     assert right[1] > _saved(match)["net"][1][1]
@@ -433,3 +433,26 @@ def test_every_spot_can_be_reached_on_the_small_court(new_court: Page) -> None:
     for spot in spots:
         assert around["x"] <= spot["x"] and spot["x"] + spot["width"] <= around["x"] + around["width"]
         assert around["y"] <= spot["y"] and spot["y"] + spot["height"] <= around["y"] + around["height"]
+
+
+def test_a_court_without_attack_lines_is_placed_from_its_corners_and_under_the_net(new_court: Page) -> None:
+    expect(new_court.get_by_role("button", name="No 3 m lines here")).to_be_hidden()  # the net is asked first
+    for _ in NET:
+        new_court.click("#courtSkip")
+    new_court.get_by_role("button", name="No 3 m lines here").click()
+    asked = []
+    for _ in range(4):
+        asked.append(new_court.evaluate("askedPlace()"))
+        new_court.click("#courtSkip")
+    assert asked == ["far left", "far right", "centre left", "centre right"]
+
+
+def test_attack_line_spots_already_placed_are_kept(new_court: Page) -> None:
+    new_court.evaluate("""() => {
+        placing.answers = [{ place: "net left", point: [400, 300] }, { place: "net right", point: [1500, 300] },
+                           { place: "near 3 m left", point: [100, 800] }];
+        showPlacing();
+    }""")
+    new_court.get_by_role("button", name="No 3 m lines here").click()
+    assert new_court.evaluate("placedPins().map((pin) => pin.place)") == ["net left", "net right", "near 3 m left"]
+    assert new_court.evaluate("askedPlace()") == "far left"

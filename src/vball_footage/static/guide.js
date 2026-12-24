@@ -17,7 +17,7 @@
     stats: () => `/stats?${ofThisVideo()}step=stats`,
   };
   const WHAT_TO_DO = {
-    court: "Click the top of the net and four painted spots, then pull any line that is off onto the paint. This is how players are told from spectators. Changes save by themselves.",
+    court: "Click the top of the net and any four painted spots you can see, then pull any line that is off onto the paint. This is how players are told from spectators. Changes save by themselves.",
     trim: "Cut off the warm-up before the first serve and anything after the last point. Play to each moment and press Match starts here (S) or Match ends here (E), or drag the white handles. Next saves it, and drops clips outside.",
     clips: "Look at each clip marked “check”. Press Looks right (L) or Not a clip (X), or Fix start or end (A). Add any rally that was missed with Add a missed rally here (N).",
     find: "The computer looks through the video and follows each player, which takes about as long as the video, sometimes twice that. Press Find players to start.",

@@ -62,7 +62,7 @@ def test_an_ending_is_fixed_and_undone_from_the_page(check: Page, match: Match) 
 
 
 def test_the_step_is_done_once_every_doubt_is_answered(check: Page) -> None:
-    onward = check.get_by_role("button", name="Next: Stats and export")
+    onward = check.get_by_role("button", name="Next: Match view")
     count = check.locator("#list button").count()
     assert count > 1
     for left in range(count, 0, -1):

@@ -2,47 +2,154 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Stats</title>
+<title>Match view</title>
 <style>
   body { margin: 0; background: #15171a; color: #e8e8e8; font: 14px system-ui, sans-serif; }
-  main { padding: 12px 16px 24px; }
-  h2 { font-size: 14px; margin: 20px 0 8px; }
-  .note { color: #aaa; margin: 0 0 12px; max-width: 80ch; }
-  .tiles, .cards { display: flex; flex-wrap: wrap; gap: 12px; }
-  .tile, .card { background: #1d2024; border: 1px solid #33363b; border-radius: 8px; padding: 10px 12px; }
-  .tile .value { font-size: 22px; font-weight: 600; }
-  .tile .label, .card .seen { color: #aaa; font-size: 12px; }
-  .endings { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 420px)); gap: 12px; margin-top: 12px; }
-  .bar { display: grid; grid-template-columns: 110px 1fr 20px; gap: 8px; align-items: center; margin-top: 6px; }
-  .bar i { display: block; height: 10px; border-radius: 0 4px 4px 0; }
+  main { display: grid; grid-template-columns: minmax(0, 1fr) 480px; gap: 16px; box-sizing: border-box; padding: 12px 16px;
+    height: calc(100vh - var(--guideHeight, 0px)); }
+  .watch, .explore { display: flex; flex-direction: column; min-height: 0; gap: 8px; }
+  .stage { position: relative; flex: 1; min-height: 0; background: #000; border-radius: 6px; overflow: hidden; }
+  .stage video { display: block; width: 100%; height: 100%; object-fit: contain; }
+  .overlay { position: absolute; left: 10px; padding: 4px 10px; border-radius: 6px; background: rgba(0, 0, 0, 0.7); pointer-events: none; }
+  .overlay:empty { display: none; }
+  #scoreNow { top: 10px; }
+  #touchNow { bottom: 10px; font-size: 18px; font-weight: 600; }
+  button { background: #2a2d32; color: #e8e8e8; border: 1px solid #44484f; border-radius: 6px; padding: 6px 10px; font: inherit; cursor: pointer; }
+  button:hover:enabled { border-color: #8ab4f8; }
+  button:disabled { opacity: 0.4; cursor: default; }
+  button[aria-pressed=true] { background: #8ab4f8; border-color: #8ab4f8; color: #10131a; }
+  kbd { font: 12px ui-monospace, monospace; opacity: 0.7; }
+  .timeline { position: relative; height: 34px; border-radius: 6px; background: #23262a; cursor: pointer; touch-action: none; }
+  .timeline .moment { position: absolute; top: 0; bottom: 0; background: #33445e; }
+  .timeline .dot { position: absolute; top: 9px; width: 12px; height: 12px; margin-left: -8px; border: 2px solid #15171a; border-radius: 50%; background: #7b8087; }
+  .timeline .dot.ours { background: #56c98e; }
+  .timeline .dot.found { background: #ffdc3c; }
+  .timeline .playhead { position: absolute; top: 0; bottom: 0; width: 2px; background: #fff; }
+  .controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .controls #playing { flex: 1 1 180px; color: #c4c7cc; }
+  .controls a { color: #8ab4f8; }
+  .controls select { background: #2a2d32; color: #e8e8e8; border: 1px solid #44484f; border-radius: 6px; padding: 6px; font: inherit; }
   .points { display: flex; flex-wrap: wrap; gap: 3px; }
-  .points a { width: 24px; padding: 3px 0; border-radius: 4px; text-align: center; font-size: 12px; text-decoration: none; }
-  .won { background: #2f6f4f; color: #fff; }
-  .lost { background: #3a3d43; color: #d0d0d0; }
-  .card { width: 232px; }
-  .card h3 { font-size: 14px; margin: 0 0 2px; }
-  .card h3 a { color: inherit; }
-  .card .seen { margin: 0 0 8px; }
-  .card table { width: 100%; border-collapse: collapse; font-size: 13px; margin-bottom: 10px; }
-  .card td { padding: 2px 0; border-top: 1px solid #2a2d32; }
-  .card td:last-child { text-align: right; font-variant-numeric: tabular-nums; }
-  .card canvas { display: block; margin: 0 auto; }
-  .warning { color: #ffb547; font-size: 12px; margin: 0 0 6px; }
+  .points button { width: 26px; padding: 3px 0; border: 0; border-radius: 4px; font-size: 12px; background: none; box-shadow: inset 0 0 0 1px #44484f; }
+  .points .won { background: #2f6f4f; box-shadow: none; }
+  .points .lost { background: #3a3d43; box-shadow: none; }
+  .points .leftOut { opacity: 0.35; }
+  .points [aria-current=true] { outline: 2px solid #ffdc3c; }
+  #filters:not([hidden]) { display: grid; gap: 6px; }
+  .filter { display: grid; grid-template-columns: 58px 1fr; gap: 6px; align-items: baseline; }
+  .filter > span { color: #9aa0a6; font-size: 13px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 4px; }
+  .chips button { padding: 3px 9px; border-radius: 14px; font-size: 13px; }
+  .tabs { display: flex; gap: 4px; border-bottom: 1px solid #33363b; align-items: center; }
+  .tabs button { border: 0; border-radius: 0; background: none; color: #9aa0a6; padding: 8px 12px; }
+  .tabs button[aria-selected=true] { color: #fff; font-weight: 600; box-shadow: inset 0 -2px #8ab4f8; }
+  .tabs #clear { margin-left: auto; color: #8ab4f8; }
+  .scroller { flex: 1; min-height: 0; overflow-y: auto; }
+  .moments { list-style: none; margin: 0; padding: 0; }
+  .moments button { display: grid; grid-template-columns: 62px 1fr auto; gap: 8px; width: 100%; text-align: left; border: 0; border-radius: 4px; background: none; padding: 7px 8px; }
+  .moments button:hover { background: #23262a; }
+  .moments button[aria-current=true] { background: #33445e; }
+  .moments .where, .moments .result { color: #aeb3b9; font-variant-numeric: tabular-nums; }
+  .note { color: #aaa; margin: 10px 0; }
+  h2 { font-size: 14px; margin: 18px 0 8px; }
+  .tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  .tile { background: #1d2024; border: 1px solid #33363b; border-radius: 8px; padding: 8px 10px; }
+  .tile .value { font-size: 20px; font-weight: 600; }
+  .tile .label, .seen { color: #aaa; font-size: 12px; }
+  .endings { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 8px; }
+  .endings button { display: grid; grid-template-columns: 82px 1fr 18px; gap: 6px; align-items: center; width: 100%; padding: 3px 0; border: 0; background: none; text-align: left; font-size: 13px; }
+  .endings button:hover { background: #2a2d32; }
+  .endings i { display: block; height: 10px; border-radius: 0 4px 4px 0; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th { color: #aaa; font-weight: 400; font-size: 12px; text-align: right; padding: 4px 2px; vertical-align: bottom; }
+  th:first-child { text-align: left; }
+  tbody th { color: #e8e8e8; font-size: 13px; }
+  td { padding: 0; text-align: right; border-top: 1px solid #2a2d32; font-variant-numeric: tabular-nums; }
+  tbody th { border-top: 1px solid #2a2d32; }
+  td button { width: 100%; padding: 5px 3px; border: 1px solid transparent; background: none; text-align: right; }
+  td button:disabled { opacity: 0.35; }
+  tbody a { color: inherit; }
+  .cards { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .card { background: #1d2024; border: 1px solid #33363b; border-radius: 8px; padding: 8px; }
+  .card h3 { font-size: 13px; margin: 0; }
+  .card canvas { display: block; margin: 6px auto 0; }
+  .warning { color: #ffb547; font-size: 12px; margin: 4px 0 0; }
+  @media (max-width: 1100px) { main { grid-template-columns: minmax(0, 1fr) 420px; } }
 </style>
 </head>
 <body>
 <main>
-  <section id="team"></section>
-  <h2>Players</h2>
-  <p class="note" id="playersNote"></p>
-  <div class="cards" id="cards"></div>
+  <section class="watch" aria-label="Video">
+    <div class="stage">
+      <video id="video" preload="auto" playsinline></video>
+      <div class="overlay" id="scoreNow"></div>
+      <div class="overlay" id="touchNow"></div>
+    </div>
+    <div class="timeline" id="timeline" title="This rally. Click to go there"></div>
+    <div class="controls">
+      <button id="previous" title="Previous">⏮ <kbd>←</kbd></button>
+      <button id="play">Play <kbd>Space</kbd></button>
+      <button id="next" title="Next">⏭ <kbd>→</kbd></button>
+      <span id="playing" role="status"></span>
+      <button id="backToList" hidden>Back to the list <kbd>B</kbd></button>
+      <select id="speed" aria-label="Speed"><option value="0.25">¼ speed</option><option value="0.5">½ speed</option><option value="1" selected>Normal speed</option><option value="1.5">1½ speed</option><option value="2">2× speed</option></select>
+      <button id="sound" aria-pressed="false">Sound <kbd>M</kbd></button>
+      <a id="fixLabels">Fix this rally’s labels</a>
+    </div>
+    <div class="points" id="points" aria-label="Rallies: green won, grey lost, outlined without a result"></div>
+  </section>
+  <section class="explore" aria-label="Filters and stats">
+    <div id="filters"></div>
+    <div class="tabs" role="tablist">
+      <button role="tab" id="momentsTab"></button>
+      <button role="tab" id="statsTab">Stats</button>
+      <button id="clear">Clear filters</button>
+    </div>
+    <div class="scroller" id="scroller">
+      <ol class="moments" id="moments"></ol>
+      <div id="stats"><div id="team"></div><div id="players"></div><div id="places"></div></div>
+    </div>
+  </section>
 </main>
 <script>
-  const CELL = 8;  // pixels a heatmap cell is drawn at
+  // Pick players, touches and points; what matches is listed and plays one after another. With no player or touch
+  // picked that is whole rallies, without the time between them; otherwise the moments around the touches.
+  // Every number in the stats is the length of such a list (match_view.py), and opens it.
+  const CELL = 7;  // pixels a heatmap cell is drawn at
+  const BEFORE_SECONDS = 2;
+  const AFTER_SECONDS = 2;
+  const LONG_AFTER_SECONDS = 3.5;  // a serve, often marked at the toss, or a set: until what came of it
+  const NAMED_FOR_SECONDS = 0.8;  // a touch is named on the picture this long
+  const NUDGE_SECONDS = 0.2;
+  const END_SLACK_SECONDS = 0.05;
+  const OTHER_TEAM = "other_team";
+  const OUR_TEAM = "our_team";  // any of the named players
+  const ERRORS = ["serve_errors", "attack_errors", "blocked", "other_errors"];
+  const TOUCH_KINDS = { serves: "Serves", aces: "Aces", receives: "Serves received", kills: "Kills", assists: "Assists", blocks: "Blocks", errors: "Errors" };
+  // What a touch did, the most telling first, for the list and the picture.
+  const TOUCH_WORDS = { aces: "ace", serve_errors: "serve error", kills: "kill", blocks: "block", attack_errors: "attack error",
+                        blocked: "blocked", other_errors: "error", assists: "assist", serves: "serve", receives: "serve received", touches: "touch" };
   const HOW_NAMES = { kill: "Kill", ace: "Ace", block: "Block", serve_error: "Serve error", attack_error: "Attack error",
                       other_error: "Other error", unsure: "Not sure" };
+  const RESULT_NAMES = { won: "Won", lost: "Lost" };
+  const SERVED_NAMES = { ours: "We served", theirs: "They served" };
+  const COLUMNS = [["touches", "Touch"], ["kills", "Kill"], ["assists", "Assist"], ["blocks", "Block"], ["serves", "Serve"],
+                   ["aces", "Ace"], ["serves_won", "Serve won"], ["receives", "Recv"], ["errors", "Error"]];
+  const COLUMN_TITLES = { serves_won: "Points their team won on their serve", receives: "Serves received",
+                          errors: "Serve errors, attack errors, attacks blocked and other errors" };
   const WON_COLOUR = "#3f9468";
   const LOST_COLOUR = "#7b8087";
+  const FILTERS = ["player", "kind", "result", "how", "served"];
+  const video = document.getElementById("video");
+  let match = null;
+  let names = {};
+  let filters = Object.fromEntries(FILTERS.map((name) => [name, null]));
+  let moments = [];  // what matches: { rally, touch (or null for a whole rally), start, end, stretch }
+  let stretches = [];  // what plays: moments that overlap play as one
+  let playingStretch = -1;
+  let isFollowing = true;  // going through the list; false once the timeline was clicked, and the video just plays on
+  let shownRally = null;
+  let shownMoment = null;
 
   function element(tag, properties = {}, children = []) {
     const made = Object.assign(document.createElement(tag), properties);
@@ -50,12 +157,294 @@
     return made;
   }
 
+  function press(button, isPressed) {
+    button.setAttribute("aria-pressed", String(isPressed));
+    return button;
+  }
+
   function clock(seconds) {
-    return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+    return `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, "0")}`;
   }
 
   function wonOf({ won, of }) {
     return of ? `${won} of ${of}` : "None yet";
+  }
+
+  // ---- What matches
+
+  function isPlayers(touch, player) {
+    if (player === OUR_TEAM) return touch.player !== null && touch.player !== OTHER_TEAM;
+    return touch.player === player;
+  }
+
+  function isKind(touch, kind) {
+    return kind === "errors" ? ERRORS.some((error) => touch.credits.includes(error)) : touch.credits.includes(kind);
+  }
+
+  function rallyFits(rally, wanted) {
+    return ["result", "how", "served"].every((name) => !wanted[name] || rally[name] === wanted[name]);
+  }
+
+  function momentsOf(wanted) {
+    const rallies = match.rallies.filter((rally) => rallyFits(rally, wanted));
+    if (!wanted.player && !wanted.kind) return rallies.map((rally) => ({ rally, touch: null, start: rally.start, end: rally.end }));
+    return rallies.flatMap((rally) => rally.touches
+      .filter((touch) => isKind(touch, wanted.kind || "touches") && (!wanted.player || isPlayers(touch, wanted.player)))
+      .map((touch) => {
+        const isLong = ["serves", "assists"].some((kind) => touch.credits.includes(kind));
+        const after = isLong ? LONG_AFTER_SECONDS : AFTER_SECONDS;
+        return { rally, touch, start: Math.max(rally.start, touch.t - BEFORE_SECONDS), end: Math.min(rally.end, touch.t + after) };
+      }));
+  }
+
+  function joinOverlapping(found) {
+    const joined = [];
+    for (const moment of found) {
+      const last = joined.at(-1);
+      if (last && last.rally === moment.rally && moment.start <= last.end) last.end = Math.max(last.end, moment.end);
+      else joined.push({ rally: moment.rally, start: moment.start, end: moment.end });
+      moment.stretch = joined.length - 1;
+    }
+    return joined;
+  }
+
+  function applyFilters(changed) {
+    filters = { ...filters, ...changed };
+    moments = momentsOf(filters);
+    stretches = joinOverlapping(moments);
+    drawFilters();
+    drawMoments();
+    drawPoints();
+    playStretch(0, !video.paused);
+  }
+
+  // ---- Playing
+
+  function playStretch(index, isPlaying = true, from = null) {
+    isFollowing = true;
+    const stretch = stretches[index];
+    playingStretch = stretch ? index : -1;
+    if (!stretch) { video.pause(); showWhere(); return; }
+    video.currentTime = from ?? stretch.start;
+    if (isPlaying) play(); else video.pause();
+    showWhere();
+  }
+
+  function play() {
+    video.play().catch(() => {});  // refused until the page is clicked, or cut short by the next jump
+  }
+
+  function goAlong(steps) {
+    if (!stretches.length) return;
+    // From wherever the timeline was clicked: to the one before or after that moment.
+    let from = playingStretch;
+    if (!isFollowing) from = steps > 0 ? stretches.findLastIndex((stretch) => stretch.start <= video.currentTime) : stretches.findIndex((stretch) => stretch.end >= video.currentTime);
+    if (from < 0 && steps < 0) from = stretches.length;
+    playStretch(Math.min(stretches.length - 1, Math.max(0, from + steps)), !video.paused);
+  }
+
+  function togglePlay() {
+    if (!video.paused) { video.pause(); return; }
+    const stretch = stretches[playingStretch];
+    if (isFollowing && stretch && video.currentTime >= stretch.end - END_SLACK_SECONDS) playStretch(0); else play();
+  }
+
+  function followAlong() {
+    // While it seeks the time shown can still be the old one's, past the end.
+    const stretch = stretches[playingStretch];
+    if (isFollowing && stretch && !video.paused && !video.seeking && video.currentTime >= stretch.end) {
+      if (playingStretch + 1 < stretches.length) playStretch(playingStretch + 1); else video.pause();
+    }
+    showWhere();
+  }
+
+  function eachFrame() {
+    if (!video.paused) followAlong();
+    requestAnimationFrame(eachFrame);
+  }
+
+  function seekFromTimeline(event) {
+    const rally = shownRally;
+    if (!rally) return;
+    const { left, width } = document.getElementById("timeline").getBoundingClientRect();
+    const share = Math.min(1, Math.max(0, (event.clientX - left) / width));
+    video.currentTime = rally.start + share * (rally.end - rally.start);
+    if (filters.player || filters.kind) isFollowing = false;  // whole rallies go on to the next either way
+    showWhere();
+  }
+
+  // ---- Where it is
+
+  function rallyNow() {
+    const stretch = stretches[playingStretch];
+    if (isFollowing && stretch) return stretch.rally;
+    const time = video.currentTime;
+    return match.rallies.findLast((rally) => rally.start <= time) || match.rallies[0] || null;
+  }
+
+  function momentNow() {
+    if (!isFollowing) return null;
+    const within = moments.filter((moment) => moment.stretch === playingStretch);
+    return within.findLast((moment) => moment.start <= video.currentTime + END_SLACK_SECONDS) || within[0] || null;
+  }
+
+  function showWhere() {
+    if (!match) return;
+    const rally = rallyNow();
+    if (rally !== shownRally) { shownRally = rally; drawTimeline(); drawRally(); }
+    const moment = momentNow();
+    if (moment !== shownMoment) { shownMoment = moment; markMoment(); }
+    const playhead = document.getElementById("playhead");
+    if (rally && playhead) playhead.style.left = `${100 * Math.min(1, Math.max(0, (video.currentTime - rally.start) / (rally.end - rally.start)))}%`;
+    const touch = rally?.touches.find(({ t }) => video.currentTime >= t && video.currentTime < t + NAMED_FOR_SECONDS);
+    setText("touchNow", touch ? touchText(touch) : "");
+    setText("playing", playingText());
+    document.getElementById("backToList").hidden = isFollowing;
+  }
+
+  function setText(id, text) {
+    const node = document.getElementById(id);
+    if (node.textContent !== text) node.textContent = text;
+  }
+
+  function playingText() {
+    if (!moments.length) return "Nothing matches these filters";
+    if (!isFollowing) return "Playing on from where you clicked";
+    const place = moments.indexOf(shownMoment) + 1;
+    return `${filters.player || filters.kind ? "Moment" : "Rally"} ${place} of ${moments.length}`;
+  }
+
+  function touchText(touch) {
+    const word = Object.keys(TOUCH_WORDS).find((credit) => touch.credits.includes(credit)) || "touch";
+    return `${touch.player === null ? "Someone" : names[touch.player] || "Someone"}: ${TOUCH_WORDS[word]}`;
+  }
+
+  function resultText(rally) {
+    if (rally.result === "replayed") return "Replayed";
+    return rally.result ? `${RESULT_NAMES[rally.result]}: ${(HOW_NAMES[rally.how] || rally.how).toLowerCase()}` : "No result yet";
+  }
+
+  // ---- Drawing
+
+  function drawRally() {
+    const number = shownRally?.number;
+    setText("scoreNow", shownRally ? [`Rally ${number}`, shownRally.score?.join("–"), resultText(shownRally)].filter(Boolean).join(" · ") : "");
+    const videoId = document.documentElement.dataset.video || "";
+    document.getElementById("fixLabels").href = `/rallies?video=${encodeURIComponent(videoId)}&step=rallies&rally=${number || 1}`;
+    for (const button of document.querySelectorAll("#points button")) button.setAttribute("aria-current", String(Number(button.textContent) === number));
+    keepInAddress();
+  }
+
+  function drawTimeline() {
+    const rally = shownRally;
+    const timeline = document.getElementById("timeline");
+    if (!rally) { timeline.replaceChildren(); return; }
+    const place = (time) => `${100 * (time - rally.start) / (rally.end - rally.start)}%`;
+    const isPicking = Boolean(filters.player || filters.kind);
+    const bands = isPicking ? stretches.filter((stretch) => stretch.rally === rally).map((stretch) => {
+      const band = element("div", { className: "moment" });
+      band.style.left = place(stretch.start);
+      band.style.width = `${100 * (stretch.end - stretch.start) / (rally.end - rally.start)}%`;
+      return band;
+    }) : [];
+    const found = new Set(moments.map((moment) => moment.touch));
+    const dots = rally.touches.map((touch) => {
+      const side = touch.player !== null && touch.player !== OTHER_TEAM ? "ours" : "";
+      const dot = element("div", { className: `dot ${found.has(touch) ? "found" : side}`, title: touchText(touch) });
+      dot.style.left = place(touch.t);
+      return dot;
+    });
+    timeline.replaceChildren(...bands, ...dots, element("div", { className: "playhead", id: "playhead" }));
+  }
+
+  function markMoment() {
+    const rows = document.querySelectorAll("#moments button");
+    const at = moments.indexOf(shownMoment);
+    rows.forEach((row, index) => row.setAttribute("aria-current", String(index === at)));
+    if (at >= 0 && !document.getElementById("moments").hidden) rows[at].scrollIntoView({ block: "nearest" });
+  }
+
+  function drawPoints() {
+    const matching = new Set(moments.map((moment) => moment.rally));
+    document.getElementById("points").replaceChildren(...match.rallies.map((rally) => {
+      const button = element("button", { className: `${rally.result || ""} ${matching.has(rally) ? "" : "leftOut"}`, textContent: rally.number,
+                                         title: [`Rally ${rally.number}`, resultText(rally), rally.score?.join("–")].filter(Boolean).join(". ") });
+      button.addEventListener("click", () => openRally(rally));
+      button.setAttribute("aria-current", String(rally === shownRally));
+      return button;
+    }));
+  }
+
+  function openRally(rally, isPlaying = true) {
+    // One that the filters leave out can still be watched.
+    const index = stretches.findIndex((stretch) => stretch.rally === rally);
+    if (index >= 0) { playStretch(index, isPlaying); return; }
+    isFollowing = false;
+    video.currentTime = rally.start;
+    if (isPlaying) play();
+    showWhere();
+  }
+
+  function filterRow(name, title, choices) {
+    const chips = choices.map(([value, label]) => {
+      const count = momentsOf({ ...filters, [name]: value }).length;
+      const isPicked = filters[name] === value;
+      const chip = element("button", { textContent: label, title: `${count}`, disabled: count === 0 && !isPicked });
+      chip.dataset.value = value;
+      chip.addEventListener("click", () => { chip.blur(); applyFilters({ [name]: isPicked ? null : value }); });
+      return press(chip, isPicked);
+    });
+    const row = element("div", { className: "filter" }, [element("span", { textContent: title }), element("div", { className: "chips" }, chips)]);
+    row.dataset.filter = name;
+    return row;
+  }
+
+  function drawFilters() {
+    const endings = Object.entries(HOW_NAMES).filter(([how]) => match.rallies.some((rally) => rally.how === how));
+    const rows = match.team ? [
+      filterRow("player", "Player", [[OUR_TEAM, "Our team"], ...match.players.map(({ id, name }) => [id, name]), [OTHER_TEAM, "Other team"]]),
+      filterRow("kind", "Touch", Object.entries(TOUCH_KINDS)),
+      filterRow("result", "Point", Object.entries(RESULT_NAMES)),
+      filterRow("served", "Serve", Object.entries(SERVED_NAMES)),
+      filterRow("how", "Ended by", endings),
+    ] : [element("p", { className: "note", textContent: "Filters and stats appear once rallies are labelled. Until then you can watch every rally." })];
+    const holder = document.getElementById("filters");
+    holder.replaceChildren(...rows);
+    document.getElementById("clear").hidden = FILTERS.every((name) => !filters[name]);
+  }
+
+  function drawMoments() {
+    const isPicking = filters.player || filters.kind;
+    document.getElementById("momentsTab").textContent = `${isPicking ? "Moments" : "Rallies"} (${moments.length})`;
+    document.getElementById("moments").replaceChildren(...moments.map((moment) => {
+      const { rally, touch } = moment;
+      const score = rally.score?.join("–") || "";
+      const cells = touch ? [`Rally ${rally.number}`, touchText(touch), `${clock(touch.t)} · ${score}`]
+        : [`Rally ${rally.number}`, resultText(rally), `${clock(rally.start)} · ${rally.touches.length ? `${rally.touches.length} touches · ` : ""}${score}`];
+      const row = element("button", {}, cells.map((text, index) => element("span", { className: ["where", "", "result"][index], textContent: text })));
+      row.addEventListener("click", () => { row.blur(); playStretch(moment.stretch, true, moment.start); });
+      return element("li", {}, [row]);
+    }));
+    shownMoment = null;
+    shownRally = null;  // so its timeline marks what matches now
+  }
+
+  function showOnly(wanted) {
+    // From a number in the stats: exactly the moments it counts, playing.
+    applyFilters({ ...Object.fromEntries(FILTERS.map((name) => [name, null])), ...wanted });
+    showTab("moments");
+    playStretch(0);
+  }
+
+  function showTab(tab) {
+    const isStats = tab === "stats";
+    document.getElementById("moments").hidden = isStats;
+    document.getElementById("stats").hidden = !isStats;
+    document.getElementById("filters").hidden = isStats;  // the stats are of the whole match, whatever is picked
+    document.getElementById("momentsTab").setAttribute("aria-selected", String(!isStats));
+    document.getElementById("statsTab").setAttribute("aria-selected", String(isStats));
+    document.getElementById("scroller").scrollTop = 0;
+    keepInAddress();
   }
 
   function tile(value, label) {
@@ -63,38 +452,27 @@
       [element("div", { className: "value", textContent: value }), element("div", { className: "label", textContent: label })]);
   }
 
-  function endingBars(title, counts, colour, most) {
+  function endingBars(title, result, counts, colour, most) {
     const bars = Object.entries(counts).map(([how, count]) => {
       const bar = element("i");
       bar.style.cssText = `width: ${100 * count / most}%; background: ${colour}`;
-      return element("div", { className: "bar" },
+      const button = element("button", { title: "Watch these" },
         [element("span", { textContent: HOW_NAMES[how] || how }), element("span", {}, [bar]), element("span", { textContent: count })]);
+      button.addEventListener("click", () => showOnly({ result, how }));
+      return button;
     });
     return element("div", { className: "tile" }, [element("strong", { textContent: title }), ...bars]);
   }
 
-  function pointsStrip(rallies) {
-    let ours = 0;
-    let theirs = 0;
-    return element("div", { className: "points" }, rallies.map((rally) => {
-      if (rally.won) ours += 1; else theirs += 1;
-      const how = `${rally.won ? "Won" : "Lost"}: ${(HOW_NAMES[rally.how] || rally.how).toLowerCase()}`;
-      return element("a", { className: rally.won ? "won" : "lost", href: `/rallies?video=${encodeURIComponent(document.documentElement.dataset.video || "")}&rally=${rally.number}`, textContent: rally.number,
-                            title: `Rally ${rally.number}. ${how}. Score ${ours}–${theirs}` });
-    }));
-  }
-
-  function drawTeam(team, ofRallies) {
+  function drawTeam(team) {
     const section = document.getElementById("team");
     if (!team) {
-      section.replaceChildren(element("p", { className: "note",
-        textContent: "Team and touch stats appear once rallies are labelled in Label rallies." }));
+      section.replaceChildren(element("p", { className: "note", textContent: "Team and touch stats appear once rallies are labelled in Label rallies." }));
       return;
     }
-    const counted = team.rallies.length;
     const most = Math.max(1, ...Object.values(team.won_by), ...Object.values(team.lost_by));
     section.replaceChildren(
-      element("p", { className: "note", textContent: `From ${counted} of ${ofRallies} rallies: the ones labelled, less any replayed.` }),
+      element("p", { className: "note", textContent: `From ${team.rallies.length} of ${match.rallies.length} rallies: the ones labelled, less any replayed. Click a number to watch what it counts.` }),
       element("div", { className: "tiles" }, [
         tile(`${team.score[0]}–${team.score[1]}`, "Points won and lost"),
         tile(wonOf(team.serving), "Won when serving"),
@@ -104,29 +482,41 @@
         tile(team.longest.touches, `Touches in the longest, rally ${team.longest.rally}`),
       ]),
       element("div", { className: "endings" }, [
-        endingBars("How points were won", team.won_by, WON_COLOUR, most),
-        endingBars("How points were lost", team.lost_by, LOST_COLOUR, most),
+        endingBars("Points won by", "won", team.won_by, WON_COLOUR, most),
+        endingBars("Points lost by", "lost", team.lost_by, LOST_COLOUR, most),
       ]),
-      element("h2", { textContent: "Point by point (green won, grey lost)" }),
-      pointsStrip(team.rallies),
     );
   }
 
-  function numberRows(numbers) {
-    const errors = numbers.serve_errors + numbers.attack_errors + numbers.blocked + numbers.other_errors;
-    const parts = [["serve", numbers.serve_errors], ["attack", numbers.attack_errors], ["blocked", numbers.blocked],
-                   ["other", numbers.other_errors]].filter(([, count]) => count).map(([name, count]) => `${count} ${name}`);
-    return [
-      ["Touches", numbers.touches],
-      ["Kills", numbers.kills],
-      ["Assists", numbers.assists],
-      ["Blocks", numbers.blocks],
-      ["Serves", numbers.serves],
-      ["Aces", numbers.aces],
-      ["Points won on their serve", numbers.serves ? wonOf({ won: numbers.serves_won, of: numbers.serves }) : "–"],
-      ["Serves received", numbers.receives],
-      ["Errors", errors ? `${errors} (${parts.join(", ")})` : 0],
-    ];
+  function wantedFor(player, column) {
+    if (column === "touches") return { player };
+    // Points are won and lost from our side of the net.
+    if (column === "serves_won") return { player, kind: "serves", result: player === OTHER_TEAM ? "lost" : "won" };
+    return { player, kind: column };
+  }
+
+  function numberCell(player, column, count) {
+    const button = element("button", { textContent: count, disabled: count === 0 });
+    button.dataset.cell = `${player} ${column}`;
+    button.addEventListener("click", () => showOnly(wantedFor(player, column)));
+    return element("td", {}, [button]);
+  }
+
+  function drawPlayers() {
+    const listed = [...match.players, { id: OTHER_TEAM, name: "Other team" }].filter(({ id }) => match.numbers[id]);
+    const section = document.getElementById("players");
+    if (!listed.length) { section.replaceChildren(); return; }
+    const head = element("tr", {}, [element("th", { textContent: "Player" }),
+      ...COLUMNS.map(([column, title]) => element("th", { textContent: title, title: COLUMN_TITLES[column] || "" }))]);
+    const rows = listed.map(({ id, name }) => {
+      const numbers = { ...match.numbers[id], errors: ERRORS.reduce((sum, error) => sum + match.numbers[id][error], 0) };
+      // The name opens the person's page across every video they're named in.
+      const nameKey = name.split(/\s+/).filter(Boolean).join(" ").toLowerCase();
+      const title = id === OTHER_TEAM ? name : element("a", { href: `/player?name=${encodeURIComponent(nameKey)}`, textContent: name });
+      return element("tr", {}, [element("th", {}, [title]), ...COLUMNS.map(([column]) => numberCell(id, column, numbers[column]))]);
+    });
+    section.replaceChildren(element("h2", { textContent: "Players" }), element("table", {}, [element("thead", {}, [head]), element("tbody", {}, rows)]),
+      element("p", { className: "note", textContent: "Kills, blocks and errors go to the last player on the team to touch the ball." }));
   }
 
   function heatColour(share) {
@@ -178,38 +568,114 @@
     return canvas;
   }
 
-  function playerCard(player, court) {
-    // The name opens the person's page across every video they're named in.
-    const nameKey = player.name.split(/\s+/).filter(Boolean).join(" ").toLowerCase();
-    const link = element("a", { href: `/player?name=${encodeURIComponent(nameKey)}`, textContent: player.name });
+  function placeCard(player, court) {
     const card = element("div", { className: "card" }, [
-      element("h3", {}, [link]),
-      element("p", { className: "seen", textContent: `${clock(player.seconds)} seen in ${player.rallies} rallies` }),
+      element("h3", { textContent: player.name }),
+      element("div", { className: "seen", textContent: `${clock(player.seconds)} seen in ${player.rallies} rallies` }),
     ]);
-    if (player.seen_little) {
-      card.append(element("p", { className: "warning", textContent: "Seen far less than teammates: a sub, or check their guesses" }));
-    }
-    if (player.numbers) {
-      card.append(element("table", {}, numberRows(player.numbers).map(([name, value]) =>
-        element("tr", {}, [element("td", { textContent: name }), element("td", { textContent: value })]))));
-    }
+    if (player.seen_little) card.append(element("p", { className: "warning", textContent: "Seen far less than teammates: a sub, or check their guesses" }));
     const heat = court.players[player.id];
     if (heat) card.append(heatPicture(heat, court, player.name));
     return card;
   }
 
-  async function load() {
-    const { players, team, court, of_rallies: ofRallies } = await (await fetch("/api/stats")).json();
-    drawTeam(team, ofRallies);
-    const isPartlyUnseen = court.unseen.length > 0;
-    document.getElementById("playersNote").textContent =
-      "Kills, blocks and errors go to the last player on your team to touch the ball. The pictures show where each player spent "
-      + "rallies on your half: the net is at the top and brighter means longer."
-      + (isPartlyUnseen ? " Striped floor is out of the camera's view, so time there is missing." : "");
-    document.getElementById("cards").replaceChildren(...players.map((player) => playerCard(player, court)));
+  async function drawPlaces() {
+    // Slower than the rest, so nothing waits for it.
+    const section = document.getElementById("places");
+    const response = await fetch("/api/stats").catch(() => null);
+    if (!response || !response.ok) {
+      section.replaceChildren(element("p", { className: "note", textContent: "Couldn’t work out where players were. Reload to try again." }));
+      return;
+    }
+    const { players, court } = await response.json();
+    if (!players.length) return;
+    const unseen = court.unseen.length > 0 ? " Striped floor is out of the camera’s view, so time there is missing." : "";
+    section.replaceChildren(element("h2", { textContent: "Where they played" }),
+      element("p", { className: "note", textContent: `Your half of the court: the net is at the top and brighter means longer.${unseen}` }),
+      element("div", { className: "cards" }, players.map((player) => placeCard(player, court))));
   }
 
+  // ---- The address keeps what is picked, so a reload comes back to it
+
+  function keepInAddress() {
+    const address = new URLSearchParams(window.location.search);
+    const kept = { ...filters, rally: shownRally?.number, tab: document.getElementById("stats").hidden ? null : "stats" };
+    for (const [name, value] of Object.entries(kept)) {
+      if (value) address.set(name, value); else address.delete(name);
+    }
+    history.replaceState(null, "", `${window.location.pathname}?${address}`);
+  }
+
+  function filtersInAddress(address) {
+    const allowed = { player: [OUR_TEAM, OTHER_TEAM, ...match.players.map(({ id }) => id)], kind: Object.keys(TOUCH_KINDS),
+                      result: Object.keys(RESULT_NAMES), how: Object.keys(HOW_NAMES), served: Object.keys(SERVED_NAMES) };
+    return Object.fromEntries(FILTERS.map((name) => [name, match.team && allowed[name].includes(address.get(name)) ? address.get(name) : null]));
+  }
+
+  async function load() {
+    const address = new URLSearchParams(window.location.search);
+    const response = await fetch("/api/match").catch(() => null);
+    if (!response || !response.ok) {
+      document.getElementById("playing").textContent = "Couldn’t load this match. Reload to try again.";
+      return;
+    }
+    match = await response.json();
+    names = { ...Object.fromEntries(match.players.map(({ id, name }) => [id, name])), [OTHER_TEAM]: "Other team" };
+    drawTeam(match.team);
+    drawPlayers();
+    document.getElementById("stats").hidden = address.get("tab") !== "stats";
+    applyFilters(filtersInAddress(address));
+    const rally = match.rallies.find(({ number }) => number === Number(address.get("rally")));
+    if (rally) openRally(rally, false);
+    showTab(address.get("tab") === "stats" ? "stats" : "moments");
+    drawPlaces();
+  }
+
+  function setSound(isOn) {
+    video.muted = !isOn;
+    press(document.getElementById("sound"), isOn);
+  }
+
+  const KEYS = {
+    " ": togglePlay, ArrowLeft: () => goAlong(-1), ArrowRight: () => goAlong(1), m: () => setSound(video.muted),
+    b: () => { if (!isFollowing) playStretch(Math.max(0, playingStretch)); },
+    ",": () => { video.currentTime -= NUDGE_SECONDS; }, ".": () => { video.currentTime += NUDGE_SECONDS; },
+  };
+
+  document.addEventListener("keydown", (event) => {
+    const action = KEYS[event.key.length === 1 ? event.key.toLowerCase() : event.key];
+    if (!action || event.metaKey || event.ctrlKey || event.altKey || event.target.matches("select, input")) return;
+    if (event.key === " " && event.target.matches("button, a")) return;  // presses that one
+    event.preventDefault();
+    action();
+  });
+  // The original has the sound and the smaller copy doesn't, but not every browser plays every original.
+  video.addEventListener("error", () => { if (video.getAttribute("src") === "/video") { const at = video.currentTime; video.src = "/proxy"; video.currentTime = at; } });
+  video.addEventListener("click", togglePlay);
+  video.addEventListener("seeked", showWhere);
+  video.addEventListener("timeupdate", followAlong);  // also while the tab is hidden, when there are no frames
+  for (const type of ["play", "pause"]) {
+    video.addEventListener(type, () => { document.getElementById("play").firstChild.textContent = video.paused ? "Play " : "Pause "; });
+  }
+  function onPress(id, action) {
+    document.getElementById(id).addEventListener("click", (event) => { event.currentTarget.blur(); action(); });
+  }
+  onPress("previous", () => goAlong(-1));
+  onPress("next", () => goAlong(1));
+  onPress("play", togglePlay);
+  onPress("backToList", KEYS.b);
+  onPress("sound", KEYS.m);
+  onPress("clear", () => applyFilters(Object.fromEntries(FILTERS.map((name) => [name, null]))));
+  onPress("momentsTab", () => showTab("moments"));
+  onPress("statsTab", () => showTab("stats"));
+  document.getElementById("speed").addEventListener("change", (event) => { video.playbackRate = Number(event.target.value); event.target.blur(); });
+  document.getElementById("timeline").addEventListener("pointerdown", seekFromTimeline);
+  document.getElementById("timeline").addEventListener("pointermove", (event) => { if (event.buttons) seekFromTimeline(event); });
+
+  video.src = "/video";
+  setSound(false);
   load();
+  requestAnimationFrame(eachFrame);
 </script>
 <script src="/guide.js"></script>
 <script src="/newer_version.js"></script>

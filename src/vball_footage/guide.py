@@ -35,7 +35,7 @@ TRIMMED_SECONDS = 1.0  # cutting less than this off either end isn't a trim
 MOST_NAMED = 0.8  # of the time on court: enough to go from naming people to checking the leftovers
 STEP_TITLES = {"court": "Fit the court", "trim": "Trim start and end", "clips": "Check clips", "find": "Find players", "names": "Name everyone",
                "guesses": "Check guesses", "rallies": "Label rallies",
-               "check": "Final check", "stats": "Stats and export"}
+               "check": "Final check", "stats": "Match view"}
 OLD_RALLY_STEPS = {"outcomes", "touches"}  # one step now; both called finished before means it is
 COLOURS_ENTRY = "colours.npy"  # in person_detections.npz only when it was made by the current player finder
 

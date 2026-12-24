@@ -59,7 +59,7 @@ from vball_footage.export import (
 from vball_footage.fill_names import names_to_fill
 from vball_footage.find_players_job import FindPlayersJob
 from vball_footage.guide import clips_to_check, finish_step, guide_state
-from vball_footage.match_stats import played_rallies, player_numbers, team_numbers
+from vball_footage.match_view import match_view
 from vball_footage.people import Clip, card_json, cards_left, clips_from, person_picture
 from vball_footage.player_pages import LibraryVideo, players_across
 from vball_footage.player_stats import player_stats
@@ -381,6 +381,8 @@ def make_handler(session: EditorSession, port: int) -> type[BaseHTTPRequestHandl
                 moves = camera_moves(files.proxy, files.spans_json.parent)
                 body = {"moves": [{"start": start, "end": end} for start, end in moves]}
                 self._send_bytes(json.dumps(body).encode(), "application/json")
+            elif self.path == "/api/match":
+                self._send_bytes(json.dumps(_match_page(files)).encode(), "application/json")
             elif self.path == "/api/stats":
                 self._send_bytes(json.dumps(_stats_page(files)).encode(), "application/json")
             elif self.path == "/api/doubts":
@@ -1152,15 +1154,18 @@ def _change_ending(review: Path, start: float, how: object) -> bool:
         return set_ending(review / OUTCOMES_FILE_NAME, start, how)
 
 
+def _match_page(files: EditorFiles) -> dict[str, object]:
+    review = files.spans_json.parent
+    return match_view(_saved_spans(files), read_touches(review / TOUCHES_FILE_NAME), read_outcomes(review / OUTCOMES_FILE_NAME),
+                      read_roster(review / ROSTER_FILE_NAME))
+
+
 def _stats_page(files: EditorFiles) -> dict[str, object]:
-    """The team's numbers, each player's, and where on the court each one plays."""
+    """How long each player was seen, and where on the court. Slow beside /api/match: it reads where everyone was."""
     spans = _saved_spans(files)
     _, tracks, roster = _touch_inputs(files)
     labels = read_touches(files.spans_json.parent / TOUCHES_FILE_NAME)
-    rallies = played_rallies(spans, labels, read_outcomes(files.spans_json.parent / OUTCOMES_FILE_NAME))
-    numbers = player_numbers(rallies)
-    players = [entry | {"numbers": numbers.get(str(entry["id"]))} for entry in player_stats(tracks, roster, spans, labels.touches)]
-    return {"players": players, "team": team_numbers(rallies), "of_rallies": len(spans),
+    return {"players": player_stats(tracks, roster, spans, labels.touches),
             "court": court_heat(tracks, roster, spans, read_court_maps(_court_path(files)))}
 
 

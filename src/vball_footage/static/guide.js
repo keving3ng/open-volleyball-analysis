@@ -25,7 +25,7 @@
     guesses: "Take out the pictures that aren’t them, then press Enter to name the rest. Not sure? Take it out: it stays unnamed or comes back under another player.",
     rallies: "For each rally, say who touched the ball at each marked moment, then who won the point and how.",
     check: "These can’t be right by the rules, or rarely are. Watch each one, then fix it, or say it’s right as it is.",
-    stats: "See each player’s time and place on court, or export the video.",
+    stats: "Watch the match: pick a player, a kind of touch or how points ended, and what matches plays one after another.",
   };
   const ACTIONS = {
     trim: { label: "Nothing to trim", run: () => finishAndGo(state.steps.find((step) => step.name === "trim")) },
@@ -125,7 +125,7 @@
   }
 
   // What still keeps a step shut, or "" when it can be opened. Steps open in order, each once those before it are
-  // complete; one already done stays open. Stats and export need only the clips, not the labels.
+  // complete; one already done stays open. The match view needs only the clips, not the labels.
   function whatBlocks(step) {
     if (step.done) return "";
     const before = state.steps.slice(0, state.steps.indexOf(step));

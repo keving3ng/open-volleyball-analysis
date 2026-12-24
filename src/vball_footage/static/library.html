@@ -27,6 +27,7 @@
   .card:hover .thumb img { transform: scale(1.03); }
   .duration { position: absolute; right: 8px; bottom: 8px; background: rgba(0,0,0,0.8); color: #fff; font-size: 12px; font-weight: 500; padding: 2px 5px; border-radius: 4px; font-variant-numeric: tabular-nums; }
   .open { position: absolute; left: 8px; top: 8px; background: #2c3f36; color: #56c98e; font-size: 12px; padding: 2px 6px; border-radius: 4px; }
+  .watch { position: absolute; left: 8px; bottom: 8px; background: rgba(0,0,0,0.8); color: #fff; font-size: 12px; font-weight: 500; padding: 2px 6px; border-radius: 4px; }
   .title { margin: 10px 2px 2px; font-size: 15px; font-weight: 600; line-height: 1.3; word-break: break-word; }
   .meta { margin: 0 2px; color: #9aa0a6; font-size: 13px; font-variant-numeric: tabular-nums; }
   .actions { display: flex; align-items: center; gap: 8px; margin: 8px 2px 0; }
@@ -101,8 +102,12 @@
   function nextAction(steps) {
     // The last step (stats and export) is never "done": it is what's left once the rest are.
     const next = steps.slice(0, -1).find((step) => !step.done);
-    if (!next) return { label: "See stats", detail: "All steps done" };
+    if (!next) return { label: "Watch match", detail: "All steps done" };
     return { label: `${steps[0].done ? "Continue" : "Start"}: ${next.title}`, detail: next.progress };
+  }
+
+  function isLabelled(video) {
+    return video.steps.find((step) => step.name === "rallies").done;
   }
 
   async function setArchived(video, archived) {
@@ -128,6 +133,7 @@
     image.alt = "";
     image.src = `/api/thumb/${index}?name=${encodeURIComponent(video.name)}`;
     thumb.append(image, element("span", "duration", clockText(video.duration_seconds)));
+    if (isLabelled(video)) thumb.append(element("span", "watch", "▶ Watch match"));
     if (isOpen) thumb.append(element("span", "open", "open"));
     const share = video.duration_seconds > 0 ? Math.round((video.kept_seconds / video.duration_seconds) * 100) : 0;
     // The heading of its collection already says the date.
@@ -143,8 +149,10 @@
       actions.append(cardButton(next.label, "next", () => openVideo(video)), cardButton("Archive", "archive", () => setArchived(video, true)));
     }
     card.append(actions);
-    card.addEventListener("click", () => openVideo(video));
-    card.addEventListener("keydown", (event) => { if (event.key === "Enter") openVideo(video); });
+    // The button is the next step; the card itself is for watching, once there is something to watch by.
+    const open = isLabelled(video) ? watchVideo : openVideo;
+    card.addEventListener("click", () => open(video));
+    card.addEventListener("keydown", (event) => { if (event.key === "Enter") open(video); });
     return card;
   }
 
@@ -162,6 +170,10 @@
   function openVideo(video) {
     // The video's id goes in the address, so reloading the editor stays on this video.
     window.location.href = `/edit?video=${encodeURIComponent(video.id)}`;
+  }
+
+  function watchVideo(video) {
+    window.location.href = `/stats?video=${encodeURIComponent(video.id)}&step=stats`;
   }
 
   function dateText(date) {

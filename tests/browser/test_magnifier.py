@@ -67,3 +67,30 @@ def test_the_magnifier_is_only_shown_over_the_picture(court: Page) -> None:
     court.mouse.move(middle, picture["y"] + picture["height"] + 12, steps=3)
     expect(court.locator("#courtLoupe")).to_be_hidden()
     court.mouse.up()
+
+
+def test_lines_through_the_point_cross_the_whole_picture_while_it_is_held(court: Page) -> None:
+    picture = court.locator("#courtStill").bounding_box()
+    handle = court.locator(NET_TOP).bounding_box()
+    court.mouse.move(handle["x"] + handle["width"] / 2, handle["y"] + handle["height"] / 2)
+    court.mouse.down()
+    x, y = picture["x"] + 0.4 * picture["width"], picture["y"] + 0.3 * picture["height"]
+    court.mouse.move(x, y, steps=3)
+    lines = court.locator("#courtCross .lines").bounding_box()
+    for side in ("x", "y", "width", "height"):
+        assert lines[side] == pytest.approx(picture[side], abs=5)  # the lines have a thickness
+    court.mouse.up()
+    expect(court.locator("#courtCross")).to_be_hidden()
+
+
+def test_a_line_joins_the_two_ends_of_the_net_while_the_second_is_placed(court: Page) -> None:
+    court.evaluate("startPlacing()")
+    picture = court.locator("#courtStill").bounding_box()
+    left, right = ((picture["x"] + across * picture["width"], picture["y"] + down * picture["height"]) for across, down in [(0.3, 0.3), (0.7, 0.35)])
+    court.mouse.move(*left)
+    assert court.locator("#courtCross .net").get_attribute("d") == ""
+    court.mouse.click(*left)
+    court.mouse.move(*right, steps=3)
+    net = court.locator("#courtCross .net").bounding_box()
+    assert (net["x"], net["y"]) == pytest.approx(left, abs=2)
+    assert (net["x"] + net["width"], net["y"] + net["height"]) == pytest.approx(right, abs=2)

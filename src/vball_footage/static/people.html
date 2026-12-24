@@ -14,6 +14,7 @@
   .team summary { cursor: pointer; }
   .team .names { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0; }
   .team .names button[aria-pressed="true"] { background: #2e7d32; border-color: #81c995; }
+  .team .names button.theirs[aria-pressed="true"] { background: #8a4b12; border-color: #f0a35e; }
   .team .line input { flex: 0 1 220px; }
   .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(420px, 1fr)); gap: 12px; padding: 0 16px 24px; }
   .card { background: #1d2024; border: 2px solid #33363b; border-radius: 8px; padding: 10px; }
@@ -49,6 +50,7 @@
 </header>
 <details class="team" id="team" hidden>
   <summary id="teamSummary"></summary>
+  <p class="note">Click a name once for your team, and again for the other team if you know them. Leave strangers out: they are just the other team.</p>
   <div class="names" id="teamNames"></div>
   <form class="line" id="teamForm">
     <input id="newcomer" placeholder="Someone new" aria-label="Someone new" maxlength="60" autocomplete="off">
@@ -203,20 +205,29 @@
 
   // ---- Who is on the team, so they can be named from how they looked in other games.
   let team = new Set();
+  let opponents = new Set();  // those on the other team known by name
   let newcomers = [];  // on the team, but in no other game: nothing to know them by
 
   function drawTeam() {
-    const all = [...new Set([...team, ...namesUsed])];
+    const all = [...new Set([...team, ...opponents, ...namesUsed])];
     document.getElementById("team").hidden = all.length === 0;
-    document.getElementById("teamSummary").textContent = team.size
-      ? `Your team: ${[...team].join(", ")}` : "Who played on your team? Tick them, and the app looks for them from your other games";
+    const theirs = opponents.size ? ` · Other team: ${[...opponents].join(", ")}` : "";
+    document.getElementById("teamSummary").textContent = team.size || opponents.size
+      ? `Your team: ${[...team].join(", ") || "nobody ticked"}${theirs}` : "Who played on your team? Tick them, and the app looks for them from your other games";
     document.getElementById("teamNames").replaceChildren(...all.map((name) => {
-      const button = Object.assign(document.createElement("button"), { type: "button", textContent: name });
-      button.setAttribute("aria-pressed", String(team.has(name)));
+      const button = Object.assign(document.createElement("button"), { type: "button" });
+      const show = () => {
+        button.textContent = opponents.has(name) ? `${name} · other team` : name;
+        button.setAttribute("aria-pressed", String(team.has(name) || opponents.has(name)));
+        button.classList.toggle("theirs", opponents.has(name));
+      };
       button.addEventListener("click", () => {
-        if (!team.delete(name)) team.add(name);
-        button.setAttribute("aria-pressed", String(team.has(name)));
+        // Not playing, then your team, then the other team, then back.
+        if (team.delete(name)) opponents.add(name);
+        else if (!opponents.delete(name)) team.add(name);
+        show();
       });
+      show();
       return button;
     }));
   }
@@ -226,7 +237,8 @@
     const input = document.getElementById("newcomer");
     const typed = input.value.trim();
     if (!typed) return;
-    team.add(namesUsed.find((name) => name.toLowerCase() === typed.toLowerCase()) || typed);
+    const known = [...opponents, ...namesUsed].find((name) => name.toLowerCase() === typed.toLowerCase()) || typed;
+    if (!opponents.has(known)) team.add(known);
     input.value = "";
     drawTeam();
   }
@@ -236,7 +248,7 @@
     setBusy(true);
     if (!await saveAllAnswers()) { setBusy(false); return; }
     const response = await whileUnderWay(fetch("/api/people/team", { method: "PUT", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ team: [...team] }) }).catch(() => null));
+      body: JSON.stringify({ team: [...team], opponents: [...opponents] }) }).catch(() => null));
     if (!response || !response.ok) {
       setBusy(false);
       document.getElementById("progress").textContent = "Your team wasn't saved: try again.";
@@ -522,6 +534,7 @@
     namesVersion = answer.version;
     namesUsed = state.names;
     team = new Set(state.team || []);
+    opponents = new Set(state.opponents || []);
     newcomers = state.newcomers || [];
     drawTeam();
     document.getElementById("team").open = !state.team && state.named === 0;

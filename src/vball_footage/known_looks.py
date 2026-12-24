@@ -26,12 +26,9 @@ from vball_footage.roster import (
     read_roster,
     stretches_of,
 )
-from vball_footage.whole_file import version_of, write_whole
+from vball_footage.whole_file import version_of
 
-TEAM_FILE_NAME = "team.json"
 ON_TEAM = 0.22  # likeness to the nearest teammate: strangers reached 0.19, teammates were never under 0.24
-MAX_TEAM = 30
-MAX_NAME_LENGTH = 60
 TINY = 1e-9
 
 Looks = dict[str, np.ndarray]
@@ -113,23 +110,3 @@ def guess_on_team(tracks: list[int], video: SeenLooks, team: Looks) -> TeamGuess
     alike = {name: float(theirs @ _unit(look - video.average)) for name, theirs in team.items()}
     best = max(alike, key=alike.__getitem__)
     return TeamGuess(best if alike[best] >= ON_TEAM else None)
-
-
-def read_team(review: Path) -> list[str] | None:
-    """Who a person said played for their team; None when nobody has said."""
-    path = review / TEAM_FILE_NAME
-    return list(json.loads(path.read_text())["team"]) if path.exists() else None
-
-
-def team_from(payload: object) -> list[str] | None:
-    """The names in a request; None for anything that isn't a team."""
-    names = payload.get("team") if isinstance(payload, dict) else None
-    if not isinstance(names, list) or len(names) > MAX_TEAM:
-        return None
-    if not all(isinstance(name, str) and name.strip() and len(name) <= MAX_NAME_LENGTH for name in names):
-        return None
-    return list(dict.fromkeys(name.strip() for name in names))
-
-
-def write_team(review: Path, team: list[str]) -> None:
-    write_whole(review / TEAM_FILE_NAME, json.dumps({"team": team}) + "\n")

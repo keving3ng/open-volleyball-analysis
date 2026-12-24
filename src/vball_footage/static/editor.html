@@ -3762,6 +3762,7 @@
   // Someone off the court in play is a referee, a substitute or watching: in four games so were 3 of 2638 clips of
   // teammates, and in one of them 29 of the 33 clips marked not playing that weren't already across the net.
   const OFF_COURT_METRES = 0.5;
+  let opponentIds = new Set();  // named players on the other team
   let courtsForSides = null;  // null until asked for
 
   async function loadCourtsForSides() {
@@ -3811,7 +3812,7 @@
     // Per rally, 1 when the team is beyond the net and -1 when it is this side; a rally with nobody named goes by the nearest.
     const seen = playWindows.map(() => []);
     for (const track of shownTracks) {
-      if (!ownerByTrack.has(track.id)) continue;
+      if (!ownerByTrack.has(track.id) || opponentIds.has(ownerByTrack.get(track.id))) continue;
       for (const sample of track.samples) {
         const rally = rallyOf(sample);
         const past = rally < 0 ? null : pastNet(sample);
@@ -3838,10 +3839,12 @@
 
   let notOnTeamSide = 0;
 
-  function onTeamSide(tracks) {
+  function onTeamSide(tracks, isOpponent) {
+    // `isOpponent` says whether a clip is guessed to be a named opponent: they belong across the net.
     if (!courtsForSides?.length) { notOnTeamSide = 0; return tracks; }
     const sides = teamSides();
-    const kept = tracks.filter((track) => !isAcrossNet(track, sides) && !isOffCourt(track));
+    const theirSides = sides.map((side) => -side);
+    const kept = tracks.filter((track) => !isAcrossNet(track, isOpponent(track) ? theirSides : sides) && !isOffCourt(track));
     notOnTeamSide = tracks.length - kept.length;
     return kept;
   }
@@ -3853,7 +3856,8 @@
     const byPlayer = new Map();
     const score = new Map();
     reviewSecondGuess.clear();
-    for (const track of onTeamSide(namingQueue().filter((each) => likeliestGuess(each.id, choices)))) {
+    for (const track of onTeamSide(namingQueue().filter((each) => likeliestGuess(each.id, choices)),
+      (each) => opponentIds.has(likeliestGuess(each.id, choices).player_id))) {
       const guess = likeliestGuess(track.id, choices);
       score.set(track.id, guess.score);
       const second = (choices[track.id] || []).find((choice) => choice.score !== null && choice.player_id !== guess.player_id);
@@ -5162,8 +5166,9 @@
     if (playerTracks === null) {
       const response = await fetch("/api/tracks");
       playerTracks = response.ok ? (await response.json()).tracks : null;
-      const { ids_in_labels: labelled, ...names } = await readSaved("/api/roster");
+      const { ids_in_labels: labelled, opponents, ...names } = await readSaved("/api/roster");
       roster = names;
+      opponentIds = new Set(opponents);
       idsInLabels = labelled;
       playersEver.push(...roster.players);
       roster.not_named = roster.not_named || [];

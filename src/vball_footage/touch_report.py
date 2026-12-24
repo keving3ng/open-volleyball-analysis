@@ -26,12 +26,12 @@ from vball_footage.review import BALL_TRACK_FILE_NAME
 from vball_footage.roster import ROSTER_FILE_NAME, TRACKS_FILE_NAME, read_roster
 from vball_footage.touch_guesses import TouchGuesser, touches_state
 from vball_footage.touches import (
-    OTHER_TEAM,
     SAME_TOUCH_SECONDS,
     TOUCHES_FILE_NAME,
     read_touches,
 )
 from vball_footage.turn_rules import shown_guesses
+from vball_footage.two_teams import is_theirs, opponents_in
 
 HASH_LENGTH = 12
 SCORED_FILES = (TOUCHES_FILE_NAME, ROSTER_FILE_NAME, OUTCOMES_FILE_NAME, "spans.json", BALL_TRACK_FILE_NAME, SPOTS_FILE_NAME, TRACKS_FILE_NAME,
@@ -94,7 +94,12 @@ def match_proposals(touch_times: list[float], proposed_times: list[float]) -> di
     return matches
 
 
+def _shown(before: list[str | None], guess: dict[str, object], opponents: frozenset[str]) -> list[str]:
+    return shown_guesses(before, guess["choices"], guess.get("their_choices", ()), opponents)
+
+
 def score_touches(state: dict[str, object]) -> TouchReport:
+    opponents = frozenset(state.get("opponents", []))
     serves, our_serves, rally_touches, unaided, their_touches, shown = (Tally() for _ in range(6))
     found = labelled = proposed = 0
     for rally in state["rallies"]:
@@ -110,9 +115,9 @@ def score_touches(state: dict[str, object]) -> TouchReport:
             player = touch["player"]
             if player is None:
                 continue
-            is_ours = player != OTHER_TEAM
-            at_the_moment = shown_guesses(touchers[:index], touch["choices"])
-            with_no_help = shown_guesses(touchers[:index], proposals[matches[index]]["choices"]) if index in matches else []
+            is_ours = not is_theirs(player, opponents)
+            at_the_moment = _shown(touchers[:index], touch, opponents)
+            with_no_help = _shown(touchers[:index], proposals[matches[index]], opponents) if index in matches else []
             shown.add(with_no_help, player)
             if is_ours:
                 unaided.add(with_no_help, player)
@@ -133,7 +138,7 @@ def report_for(review: Path, first: int = 1, last: int | None = None) -> TouchRe
     roster = read_roster(review / ROSTER_FILE_NAME)
     ball = read_ball_path(review / BALL_TRACK_FILE_NAME)
     guesser = TouchGuesser(spans, ball, tracks, roster, read_court_maps(review / COURT_FILE_NAME),
-                           read_camera(review / CAMERA_FILE_NAME), read_body_poses(review / POSES_FILE_NAME))
+                           read_camera(review / CAMERA_FILE_NAME), read_body_poses(review / POSES_FILE_NAME), opponents_in(review, roster))
     state = touches_state(
         spans, guesser, roster, read_touches(review / TOUCHES_FILE_NAME), read_outcomes(review / OUTCOMES_FILE_NAME))
     return score_touches({"rallies": state["rallies"][first - 1:last]})

@@ -1,0 +1,50 @@
+"""A game where people on both sides are known by name."""
+
+import json
+
+import pytest
+from conftest import VIDEO_ID, Match
+from playwright.sync_api import Page, expect
+
+from vball_footage.rally_outcomes import RallyOutcome, write_outcomes
+from vball_footage.touches import OTHER_TEAM, Touch, TouchLabels, write_touches
+
+
+@pytest.fixture
+def both(match: Match) -> Match:
+    """Cy Dunn (p3) plays for the other team."""
+    (match.review / "team.json").write_text(json.dumps({"team": ["Ana Lima", "Bo Chen"], "opponents": ["Cy Dunn"]}))
+    return match
+
+
+def test_the_buttons_are_split_by_team(page: Page, both: Match) -> None:
+    page.goto(both.rallies_page)
+    expect(page.locator("#choices button .label")).to_have_text(["Ana Lima", "Bo Chen"])
+    expect(page.locator("#theirChoices button .label")).to_have_text(["Cy Dunn"])
+    expect(page.locator("#theirTitle")).to_be_visible()
+    expect(page.locator("#otherTeam")).to_contain_text("Someone else on their team")
+    page.keyboard.press("1")  # our serve, so it is theirs to receive
+    expect(page.locator("#theirChoices button.guess .label")).to_have_text("Cy Dunn")
+    page.keyboard.press("Enter")
+    expect(page.locator("#theirChoices button.guess .label")).to_have_text("Cy Dunn")  # the only one of theirs to guess
+
+
+def test_with_no_opponent_named_there_is_one_list(page: Page, match: Match) -> None:
+    page.goto(match.rallies_page)
+    expect(page.locator("#choices button")).to_have_count(3)
+    expect(page.locator("#theirTitle")).to_be_hidden()
+    expect(page.locator("#otherTeam")).to_have_text("Other team O")
+
+
+def test_the_match_lists_opponents_under_their_team(page: Page, both: Match) -> None:
+    spans = [(span["start"], span["end"]) for span in json.loads((both.review / "spans.json").read_text())["spans"][:2]]
+    (start, end), (next_start, next_end) = spans
+    touches = [Touch(start + 1, "p1"), Touch(start + 2, "p3"), Touch(start + 3, OTHER_TEAM), Touch(start + 4, "p2")]
+    write_touches(TouchLabels([*touches, Touch(next_start + 1, "p1")], spans), both.review / "touches.json")
+    outcomes = [RallyOutcome(start, end, "near", "block"), RallyOutcome(next_start, next_end, "far", "serve_error")]
+    write_outcomes(outcomes, both.review / "rally_outcomes.json")
+    page.goto(f"{both.address}/stats?video={VIDEO_ID}&step=stats&tab=stats")
+    expect(page.locator("#players tbody tr.theirs th")).to_have_text(["Cy Dunn", "Others on their team"])
+    page.goto(f"{both.address}/stats?video={VIDEO_ID}&step=stats&player=their_team")
+    expect(page.locator('[data-filter="player"]')).to_contain_text("Other team")
+    assert page.evaluate("moments.map(({ touch }) => touch.player)") == ["p3", OTHER_TEAM]

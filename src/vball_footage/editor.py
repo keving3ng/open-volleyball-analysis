@@ -64,9 +64,6 @@ from vball_footage.known_looks import (
     guess_on_team,
     known_looks,
     looks_in,
-    read_team,
-    team_from,
-    write_team,
 )
 from vball_footage.match_view import match_view
 from vball_footage.people import (
@@ -139,6 +136,15 @@ from vball_footage.touches import (
     write_touches,
 )
 from vball_footage.tracking import DETECTIONS_FILE_NAME
+from vball_footage.two_teams import (
+    TEAM_FILE_NAME,
+    by_side,
+    keep_sides_of_renamed,
+    opponents_in,
+    read_sheet,
+    sheet_from,
+    write_sheet,
+)
 from vball_footage.whole_file import version_of
 
 STATIC_DIR = Path(__file__).parent / "static"
@@ -651,6 +657,7 @@ def make_handler(session: EditorSession, port: int) -> type[BaseHTTPRequestHandl
             review = files.spans_json.parent
 
             def write() -> None:
+                keep_sides_of_renamed(review, read_roster(review / ROSTER_FILE_NAME), roster)
                 write_roster(roster, review / ROSTER_FILE_NAME)
                 write_named_boxes(review / TRACKS_FILE_NAME, roster, review / BOXES_FILE_NAME)
 
@@ -666,11 +673,11 @@ def make_handler(session: EditorSession, port: int) -> type[BaseHTTPRequestHandl
             self._change_names(files, lambda: _change_roster(files, lambda roster: apply_answer(roster, answer, touching)))
 
         def _put_team(self, files: EditorFiles) -> None:
-            team = team_from(self._read_json()) if self._is_json() else None
-            if team is None:
+            sheet = sheet_from(self._read_json()) if self._is_json() else None
+            if sheet is None:
                 self.send_error(400, "Bad team")
                 return
-            write_team(files.spans_json.parent, team)
+            write_sheet(files.spans_json.parent, sheet)
             self._send_bytes(b'{"saved": true}', "application/json")
 
         def _change_names(self, files: EditorFiles, change: Callable[[], dict[str, object] | None]) -> None:
@@ -1058,17 +1065,19 @@ def _people_found(files: EditorFiles) -> _PeopleFound | None:
 def _people_state(files: EditorFiles, rosters: list[Path]) -> dict[str, object]:
     """Cards for everyone on court not named or set aside yet; not ready until tracked with looks saved."""
     review = files.spans_json.parent
-    team = read_team(review)
+    sheet = read_sheet(review)
+    ticked = sheet.everyone if sheet else []
+    sides = {"team": sheet.team if sheet else None, "opponents": sheet.opponents if sheet else []}
     found = _people_found(files)
     if found is None:
-        return {"ready": False, "cards": [], "named": 0, "filled": 0, "team": team, "newcomers": []}
+        return {"ready": False, "cards": [], "named": 0, "filled": 0, "newcomers": []} | sides
     cards = cards_left([clip for clip in found.clips if clip.track not in found.aside], found.names)
-    known = known_looks([path.parent for path in rosters if path.parent != review]) if team else {}
-    looks = {name: known[name] for name in team or [] if name in known}
+    known = known_looks([path.parent for path in rosters if path.parent != review]) if ticked else {}
+    looks = {name: known[name] for name in ticked if name in known}
     return {"ready": True, "cards": [card_json(card) | _team_guess(card, review, looks) for card in cards],
             "named": len(set(found.names.values())),
             "filled": len(still_filled(read_roster(review / ROSTER_FILE_NAME))),
-            "team": team, "newcomers": [name for name in team or [] if name not in known]}
+            "newcomers": [name for name in ticked if name not in known]} | sides
 
 
 def _team_guess(card: Card, review: Path, team: dict[str, np.ndarray]) -> dict[str, object]:
@@ -1084,7 +1093,8 @@ def _roster_page(files: EditorFiles) -> dict[str, object]:
     """The names, with the ids a new player must not get: those of people joined away that a label still has."""
     review = files.spans_json.parent
     roster = read_roster(review / ROSTER_FILE_NAME)
-    return asdict(roster) | {"ids_in_labels": sorted(_players_touching(review) | ids_in_marks(roster))}
+    return asdict(roster) | {"ids_in_labels": sorted(_players_touching(review) | ids_in_marks(roster)),
+                             "opponents": sorted(opponents_in(review, roster))}
 
 
 def _players_touching(review: Path) -> frozenset[str]:
@@ -1197,8 +1207,9 @@ def _change_ending(review: Path, start: float, how: object) -> bool:
 
 def _match_page(files: EditorFiles) -> dict[str, object]:
     review = files.spans_json.parent
+    roster = read_roster(review / ROSTER_FILE_NAME)
     return match_view(_saved_spans(files), read_touches(review / TOUCHES_FILE_NAME), read_outcomes(review / OUTCOMES_FILE_NAME),
-                      read_roster(review / ROSTER_FILE_NAME))
+                      roster, opponents_in(review, roster))
 
 
 def _stats_page(files: EditorFiles) -> dict[str, object]:
@@ -1207,14 +1218,14 @@ def _stats_page(files: EditorFiles) -> dict[str, object]:
     _, tracks, roster = _touch_inputs(files)
     labels = read_touches(files.spans_json.parent / TOUCHES_FILE_NAME)
     return {"players": player_stats(tracks, roster, spans, labels.touches),
-            "court": court_heat(tracks, roster, spans, read_court_maps(_court_path(files)))}
+            "court": court_heat(tracks, roster, spans, read_court_maps(_court_path(files)), opponents_in(files.spans_json.parent, roster))}
 
 
 def _guesser(files: EditorFiles) -> TouchGuesser:
     """Made once and kept until a file it reads changes: labelling a rally changes none of them."""
     review = files.spans_json.parent
     paths = [files.spans_json, review / TRACKS_FILE_NAME, review / ROSTER_FILE_NAME, _court_path(files), files.ball_track,
-             review / SPOTS_FILE_NAME, review / CAMERA_FILE_NAME, review / POSES_FILE_NAME]
+             review / SPOTS_FILE_NAME, review / CAMERA_FILE_NAME, review / POSES_FILE_NAME, review / TEAM_FILE_NAME]
     return _guesser_as_of(files, tuple(path.stat().st_mtime_ns if path is not None and path.exists() else None for path in paths))
 
 
@@ -1223,7 +1234,7 @@ def _guesser_as_of(files: EditorFiles, changed: tuple[int | None, ...]) -> Touch
     ball, tracks, roster = _touch_inputs(files)
     return TouchGuesser(_saved_spans(files), ball, tracks, roster, read_court_maps(_court_path(files)),
                         read_camera(files.spans_json.parent / CAMERA_FILE_NAME),
-                        read_body_poses(files.spans_json.parent / POSES_FILE_NAME))
+                        read_body_poses(files.spans_json.parent / POSES_FILE_NAME), opponents_in(files.spans_json.parent, roster))
 
 
 def _checks_beside(review: Path) -> list[dict[str, object]]:
@@ -1245,7 +1256,9 @@ def _touches_page(files: EditorFiles) -> dict[str, object]:
 def _outcomes_page(files: EditorFiles) -> dict[str, object]:
     """Every clip's result and guessed winner, with how it likely ended for either winner."""
     state = outcomes_state(files.spans_json, files.ball_track, _court_path(files))
-    touches = sorted(read_touches(files.spans_json.parent / TOUCHES_FILE_NAME).touches, key=lambda touch: touch.t)
+    review = files.spans_json.parent
+    labels = by_side(read_touches(review / TOUCHES_FILE_NAME), opponents_in(review, read_roster(review / ROSTER_FILE_NAME)))
+    touches = sorted(labels.touches, key=lambda touch: touch.t)
     rallies = state["rallies"]
     touched = [[touch for touch in touches if rally["start"] <= touch.t <= rally["end"]] for rally in rallies]
     last_gaps = [each[-1].t - each[-2].t if len(each) > 1 else None for each in touched]

@@ -31,6 +31,7 @@ from vball_footage.touches import (
     TouchLabels,
     read_touches,
 )
+from vball_footage.two_teams import by_side, opponents_in
 from vball_footage.whole_file import write_whole
 
 CHECKS_FILE_NAME = "final_check.json"
@@ -268,7 +269,9 @@ def answer_doubt(review: Path, key: str, is_right: bool) -> None:
 
 
 def _read_rallies(review: Path, spans: list[tuple[float, float]]) -> list[LabelledRally]:
-    return labelled_rallies(spans, read_touches(review / TOUCHES_FILE_NAME), read_outcomes(review / OUTCOMES_FILE_NAME))
+    opponents = opponents_in(review, read_roster(review / ROSTER_FILE_NAME))
+    labels = by_side(read_touches(review / TOUCHES_FILE_NAME), opponents)
+    return labelled_rallies(spans, labels, read_outcomes(review / OUTCOMES_FILE_NAME))
 
 
 def doubts_left(review: Path, spans: list[tuple[float, float]]) -> int:

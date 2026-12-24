@@ -29,8 +29,9 @@ def _touches(rally: Rally) -> list[dict[str, object]]:
             for time, toucher, credited in zip(rally.touch_times, rally.touchers, touch_credits(rally), strict=True)]
 
 
-def match_view(spans: list[tuple[float, float]], labels: TouchLabels, outcomes: list[RallyOutcome], roster: Roster) -> dict[str, object]:
-    played = {rally.number: rally for rally in played_rallies(spans, labels, outcomes)}
+def match_view(spans: list[tuple[float, float]], labels: TouchLabels, outcomes: list[RallyOutcome], roster: Roster,
+               opponents: frozenset[str] = frozenset()) -> dict[str, object]:
+    played = {rally.number: rally for rally in played_rallies(spans, labels, outcomes, opponents)}
     rallies = []
     score = [0, 0]
     for number, (start, end) in enumerate(spans, start=1):
@@ -43,5 +44,5 @@ def match_view(spans: list[tuple[float, float]], labels: TouchLabels, outcomes: 
             "score": list(score) if rally else None, "touches": _touches(rally) if rally else [],
         })
     finished = list(played.values())
-    return {"rallies": rallies, "players": [{"id": player.id, "name": player.name} for player in roster.players],
-            "numbers": player_numbers(finished), "team": team_numbers(finished)}
+    return {"rallies": rallies, "numbers": player_numbers(finished), "team": team_numbers(finished),
+            "players": [{"id": player.id, "name": player.name, "is_opponent": player.id in opponents} for player in roster.players]}

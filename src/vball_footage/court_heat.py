@@ -145,19 +145,21 @@ def _unseen_cells(court: CourtMap, net: float, is_far: bool) -> list[list[int]]:
     return unseen
 
 
-def court_heat(tracks: list[dict], roster: Roster, spans: list[Span], maps: list[CourtMap] | None) -> dict[str, object]:
+def court_heat(tracks: list[dict], roster: Roster, spans: list[Span], maps: list[CourtMap] | None,
+               opponents: frozenset[str] = frozenset()) -> dict[str, object]:
     """Each named player's heatmap, by player id, and which cells the camera can't see."""
     if not maps:
         return {"players": {}, "unseen": [], "side_cells": SIDE_CELLS, "margin_cells": MARGIN_CELLS}
     sightings = _sightings(tracks, roster, spans, maps)
-    far = _far_rallies(sightings)
+    ours = {player.id for player in roster.players} - opponents
+    far = _far_rallies([seen for seen in sightings if seen.owner in ours])
     on_court = [seen for seen in sightings if 0 <= seen.place[0] <= 1 and seen.place[1] <= FAR_END]
-    net = net_place((seen.place[1] for seen in on_court if (seen.owner is not None) != (seen.rally in far)),
-                    (seen.place[1] for seen in on_court if (seen.owner is not None) == (seen.rally in far)))
+    net = net_place((seen.place[1] for seen in on_court if (seen.owner in ours) != (seen.rally in far)),
+                    (seen.place[1] for seen in on_court if (seen.owner in ours) == (seen.rally in far)))
     places: dict[str, list[Place]] = {}
     for seen in sightings:
         if seen.owner is not None:
-            places.setdefault(seen.owner, []).append(_own_half(_stretched(seen.place, net), seen.rally in far))
+            places.setdefault(seen.owner, []).append(_own_half(_stretched(seen.place, net), (seen.owner in ours) == (seen.rally in far)))
     is_mostly_far = len(far) * 2 > len(spans)
     return {"players": {owner: _heat(stood) for owner, stood in places.items()},
             "unseen": _unseen_cells(maps[0], net, is_mostly_far),

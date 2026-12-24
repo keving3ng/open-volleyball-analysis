@@ -13,6 +13,7 @@ from itertools import groupby
 from vball_footage.ending_guess import Touchers, our_side_at, our_sides
 from vball_footage.rally_outcomes import SIDES, RallyOutcome, label_for
 from vball_footage.touches import OTHER_TEAM, SAME_CLIP_SECONDS, TouchLabels
+from vball_footage.two_teams import is_theirs
 
 WON_BY = {"kill": "kills", "block": "blocks"}
 SERVE_ENDINGS = {("ace", True): "aces", ("serve_error", False): "serve_errors"}
@@ -43,36 +44,40 @@ class Rally:
     touchers: Touchers
     won: bool
     how: str
+    opponents: frozenset[str] = frozenset()  # those on the other team known by name
 
     @property
     def is_our_serve(self) -> bool | None:
         server = self.touchers[0] if self.touchers else None
-        return None if server is None else server != OTHER_TEAM
+        return None if server is None else not is_theirs(server, self.opponents)
 
 
-def played_rallies(spans: list[tuple[float, float]], labels: TouchLabels, outcomes: list[RallyOutcome]) -> list[Rally]:
+def played_rallies(spans: list[tuple[float, float]], labels: TouchLabels, outcomes: list[RallyOutcome],
+                   opponents: frozenset[str] = frozenset()) -> list[Rally]:
     """The finished rallies someone won, from the named team's side of the net."""
     touches = [[touch for touch in labels.touches if start <= touch.t <= end] for start, end in spans]
     touchers = [[touch.player for touch in within] for within in touches]
     found = [label_for(span, outcomes) for span in spans]
     winners = {index: outcome.winner for index, outcome in enumerate(found) if outcome and outcome.winner in SIDES}
-    sides = our_sides(touchers, winners)
+    sides = our_sides([[OTHER_TEAM if is_theirs(toucher, opponents) else toucher for toucher in each] for each in touchers], winners)
     rallies = []
     for index, (start, _) in enumerate(spans):
         our_side = our_side_at(index, sides)
         is_done = any(abs(start - checked[0]) <= SAME_CLIP_SECONDS for checked in labels.checked)
         if index in winners and is_done and our_side is not None:
-            rallies.append(Rally(index + 1, start, tuple(touch.t for touch in touches[index]), touchers[index], winners[index] == our_side, found[index].how))
+            rallies.append(Rally(index + 1, start, tuple(touch.t for touch in touches[index]), touchers[index], winners[index] == our_side, found[index].how,
+                                 opponents))
     return rallies
 
 
 def touch_credits(rally: Rally) -> list[set[str]]:
     """What each touch of the rally counts as: names of PlayerNumbers' fields. The other team is credited like ours."""
     credits: list[set[str]] = [set() for _ in rally.touchers]
-    for is_theirs in (False, True):
-        places = [place for place, toucher in enumerate(rally.touchers) if toucher is not None and (toucher == OTHER_TEAM) == is_theirs]
+    for is_other_team in (False, True):
+        places = [place for place, toucher in enumerate(rally.touchers) 
+                  if toucher is not None and is_theirs(toucher, rally.opponents) == is_other_team]
         if places:
-            _credit_team(rally, places, rally.won != is_theirs, credits)
+            _credit_team(rally, places, rally.won != is_other_team, credits)
     return credits
 
 
@@ -97,7 +102,7 @@ def _credit_team(rally: Rally, places: list[int], won: bool, credits: list[set[s
 
 
 def player_numbers(rallies: Sequence[Rally]) -> dict[str, dict[str, int]]:
-    """How often each player was credited with each thing, the other team counted as one player."""
+    """How often each player was credited with each thing, those of the other team nobody named counted as one player."""
     counts: dict[str, Counter[str]] = {}
     for rally in rallies:
         for toucher, credited in zip(rally.touchers, touch_credits(rally), strict=True):

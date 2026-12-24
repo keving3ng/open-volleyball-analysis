@@ -13,14 +13,12 @@ from vball_footage.known_looks import (
     guess_on_team,
     known_looks,
     looks_in,
-    read_team,
-    team_from,
-    write_team,
 )
 from vball_footage.person_change import BAND_BINS
 from vball_footage.reid import FEATURE_DIM, write_track_embeddings
 from vball_footage.roster import Player, Roster, write_roster
 from vball_footage.tracking import APPEARANCE_BINS, Detection, save_frames
+from vball_footage.two_teams import TeamSheet, write_sheet
 
 PEOPLE = {name: place for place, name in enumerate(["Ana", "Bo", "Cy", "stranger", "another stranger"])}
 GYM = 20  # the first of the places only a gym's light and camera change
@@ -79,25 +77,6 @@ def test_a_video_without_players_found_teaches_nothing(tmp_path: Path) -> None:
     assert known_looks([tmp_path]) == {}
 
 
-def test_the_team_is_remembered(tmp_path: Path) -> None:
-    assert read_team(tmp_path) is None
-    write_team(tmp_path, ["Ana", "Bo"])
-    assert read_team(tmp_path) == ["Ana", "Bo"]
-
-
-@pytest.mark.parametrize(("payload", "team"), [
-    ({"team": [" Ana ", "Bo", "Ana"]}, ["Ana", "Bo"]),
-    ({"team": []}, []),
-    ({"team": "Ana"}, None),
-    ({"team": [""]}, None),
-    ({"team": [1]}, None),
-    ({"team": ["x" * 61]}, None),
-    (["Ana"], None),
-])
-def test_a_team_in_a_request(payload: object, team: list[str] | None) -> None:
-    assert team_from(payload) == team
-
-
 def test_the_cards_say_who_on_the_team_they_look_like(tmp_path: Path, earlier: Path) -> None:
     people = {11: "Ana", 12: "Bo", 13: "another stranger"}
     new = _video(tmp_path / "new", 1, people, [])
@@ -111,7 +90,7 @@ def test_the_cards_say_who_on_the_team_they_look_like(tmp_path: Path, earlier: P
     black = np.eye(APPEARANCE_BINS)[-3]
     save_frames([(time, [Detection(boxes[track], 0.9, black, _look(person, 1), np.eye(BAND_BINS, dtype=np.float32)[track])
                          for track, person in people.items()]) for time in times], new / "person_detections.npz")
-    write_team(new, ["Ana", "Bo", "Zoe"])
+    write_sheet(new, TeamSheet(["Ana", "Zoe"], ["Bo"]))
 
     state = _people_state(SimpleNamespace(spans_json=new / "spans.json"), [earlier / "roster.json", new / "roster.json"])
 

@@ -135,7 +135,9 @@
       <div id="toucher">
       <div class="choices" id="choices"></div>
       <div class="choices apart">
-        <button id="otherTeam" class="wide" title="Key: the letter O">Other team <kbd>O</kbd></button>
+        <h3 id="theirTitle" hidden>Other team</h3>
+        <div class="choices" id="theirChoices"></div>
+        <button id="otherTeam" class="wide" title="Key: the letter O"><span id="otherTeamName">Other team</span> <kbd>O</kbd></button>
       </div>
       <div class="choices apart">
         <button id="unknown" title="Someone touched it, but you can't tell who">Can't tell <kbd>0</kbd></button>
@@ -252,6 +254,7 @@
   let touchAt = null;  // the touch's moment, played slowest each time round
   let touchNamed = false;  // a named touch loops at normal speed: there's nothing left to make out
   let team = [];  // the named players' ids, in button order
+  let opponents = new Set();  // the named players on the other team
   let nicknames = {};  // reminders of who a letter stands for, such as "purple shorts"
   let shortNames = {};  // what each player's touch marker says
   const SHARED_INITIALS_LETTERS = 3;
@@ -282,7 +285,9 @@
     nicknames = await readNicknames();
     touchChecks = state.checks;
     // Always the same order, so each player keeps their number key from touch to touch.
-    team = Object.keys(players).sort((first, second) => players[first].localeCompare(players[second]));
+    opponents = new Set(state.opponents);
+    const byName = Object.keys(players).sort((first, second) => players[first].localeCompare(players[second]));
+    team = [...byName.filter((id) => !opponents.has(id)), ...byName.filter((id) => opponents.has(id))];
     players[OTHER_TEAM] = "Other team";
     shortNames = shortNamesOf(players);
   }
@@ -722,10 +727,10 @@
     const rally = rallies[current];
     loadBallPath();
     items = rally.touches.map((touch) => ({ ...touch }));
-    if (rally.left) items.push(...rally.left.map((touch) => ({ t: touch.t, player: undefined, choices: touch.choices, chance: touch.chance, chance_of_second: touch.chance_of_second })));
+    if (rally.left) items.push(...rally.left.map((touch) => ({ t: touch.t, player: undefined, choices: touch.choices, chance: touch.chance, chance_of_second: touch.chance_of_second, their_choices: touch.their_choices })));
     else if (!rally.checked) {
       for (const proposal of rally.proposed) {
-        if (!items.some((item) => Math.abs(item.t - proposal.t) < SAME_TOUCH_SECONDS)) items.push({ t: proposal.t, player: undefined, choices: proposal.choices, chance: proposal.chance, chance_of_second: proposal.chance_of_second });
+        if (!items.some((item) => Math.abs(item.t - proposal.t) < SAME_TOUCH_SECONDS)) items.push({ t: proposal.t, player: undefined, choices: proposal.choices, chance: proposal.chance, chance_of_second: proposal.chance_of_second, their_choices: proposal.their_choices });
       }
     }
     items.sort((first, second) => first.t - second.t);
@@ -776,7 +781,7 @@
   const TOUCHES_A_TURN = 3;
 
   function isTheirs(playerId) {
-    return playerId === OTHER_TEAM;
+    return playerId === OTHER_TEAM || opponents.has(playerId);
   }
 
   function isTheirTurn(index) {
@@ -799,11 +804,14 @@
   }
 
   function guessesFor(item) {
-    // The boxes nearest the ball are only ever our named players, so whose turn it is says when it was the other team.
+    // `choices` are only ever our own players, so whose turn it is says when it was the other team.
     const index = items.indexOf(item);
     const guesses = [...(item.choices || [])];
     if (firstJustTouchedIt(item)) guesses.push(guesses.shift());
-    return index > 0 && isTheirTurn(index) ? [OTHER_TEAM, ...guesses] : guesses;
+    if (index === 0 || !isTheirTurn(index)) return guesses;
+    const theirs = [...(item.their_choices || [])];
+    if (theirs.length && theirs[0] === items[index - 1].player) theirs.push(theirs.shift());
+    return [...theirs, OTHER_TEAM, ...guesses];
   }
 
   // How often the other team did touch it when it was their turn, on 80 rallies of the three videos CHANCE_BY_LEAD in touches.py was measured on.
@@ -831,8 +839,9 @@
     if (index === 0) return item.chance ?? null;
     const isTheirNext = isTheirTurn(index);
     if (isTheirNext === null) return null;
+    if (isTheirNext && item.their_choices?.length) return null;  // how often a named opponent is right isn't measured
     if (!isTheirNext) return (firstJustTouchedIt(item) ? item.chance_of_second : item.chance) ?? null;
-    if (items[index - 1].player === OTHER_TEAM) return THEIR_CHANCE.playingOn;
+    if (isTheirs(items[index - 1].player)) return THEIR_CHANCE.playingOn;
     return index === 1 ? THEIR_CHANCE.receiving : THEIR_CHANCE.ballCameOver;
   }
 
@@ -873,7 +882,11 @@
       button.addEventListener("click", () => name(playerId));
       return button;
     });
-    document.getElementById("choices").replaceChildren(...buttons);
+    const ours = team.filter((playerId) => !opponents.has(playerId)).length;
+    document.getElementById("choices").replaceChildren(...buttons.slice(0, ours));
+    document.getElementById("theirChoices").replaceChildren(...buttons.slice(ours));
+    document.getElementById("theirTitle").hidden = opponents.size === 0;
+    document.getElementById("otherTeamName").textContent = opponents.size ? "Someone else on their team" : "Other team";
     document.getElementById("otherTeam").classList.toggle("picked", item.player === OTHER_TEAM);
     document.getElementById("otherTeam").classList.toggle("guess", guesses[0] === OTHER_TEAM);
   }
@@ -1287,7 +1300,7 @@
     if (rally.checked || moved.player !== undefined || Math.abs(moved.t - time) < SAME_TOUCH_SECONDS) return;
     const guess = rally.proposed.find((proposal) => Math.abs(proposal.t - time) < ROUNDING_SECONDS);
     if (!guess || items.some((item) => Math.abs(item.t - time) < SAME_TOUCH_SECONDS)) return;
-    items.push({ t: guess.t, player: undefined, choices: guess.choices, chance: guess.chance, chance_of_second: guess.chance_of_second });
+    items.push({ t: guess.t, player: undefined, choices: guess.choices, chance: guess.chance, chance_of_second: guess.chance_of_second, their_choices: guess.their_choices });
   }
   async function putDown(item, index) {
     focusOn(index);
@@ -1300,11 +1313,12 @@
     const time = item.t;
     const response = await fetch(`/api/touches/choices?t=${time}`).catch(() => null);
     if (!response || !response.ok) return;
-    const { choices, chance, chance_of_second } = await response.json();
+    const { choices, chance, chance_of_second, their_choices } = await response.json();
     if (item.t !== time) return;  // moved again since
     item.choices = choices;
     item.chance = chance;
     item.chance_of_second = chance_of_second;
+    item.their_choices = their_choices;
     if (items[focus] === item && !choosingResult) drawTouch();
   }
 
@@ -1537,9 +1551,9 @@
     // Puts what shows now into this rally's labels.
     const rally = rallies[current];
     rally.touches = items.filter((item) => item.player !== undefined)
-      .map((item) => ({ t: item.t, player: item.player, choices: item.choices, chance: item.chance, chance_of_second: item.chance_of_second }));
+      .map((item) => ({ t: item.t, player: item.player, choices: item.choices, chance: item.chance, chance_of_second: item.chance_of_second, their_choices: item.their_choices }));
     // Once anything here has changed, what is left to name is what shows now, not what was first proposed.
-    rally.left = rallyFinished ? null : items.filter((item) => item.player === undefined).map(({ t, choices, chance, chance_of_second }) => ({ t, choices, chance, chance_of_second }));
+    rally.left = rallyFinished ? null : items.filter((item) => item.player === undefined).map(({ t, choices, chance, chance_of_second, their_choices }) => ({ t, choices, chance, chance_of_second, their_choices }));
     if (rallyFinished) rally.checked = true;
   }
 

@@ -123,7 +123,8 @@
   const NUDGE_SECONDS = 0.2;
   const END_SLACK_SECONDS = 0.05;
   const OTHER_TEAM = "other_team";
-  const OUR_TEAM = "our_team";  // any of the named players
+  const OUR_TEAM = "our_team";  // any of our named players
+  const THEIR_TEAM = "their_team";  // anyone on the other team, named or not
   const ERRORS = ["serve_errors", "attack_errors", "blocked", "other_errors"];
   const TOUCH_KINDS = { serves: "Serves", aces: "Aces", receives: "Serves received", kills: "Kills", assists: "Assists", blocks: "Blocks", errors: "Errors" };
   // What a touch did, the most telling first, for the list and the picture.
@@ -172,8 +173,24 @@
 
   // ---- What matches
 
+  function isTheirs(playerId) {
+    return playerId === OTHER_TEAM || opponentsNamed().some(({ id }) => id === playerId);
+  }
+
+  function opponentsNamed() {
+    return match.players.filter((player) => player.is_opponent);
+  }
+
+  function playersBySide() {
+    // Our own, then the other team: those known by name, and the rest of them as one.
+    const opponents = opponentsNamed();
+    const rest = { id: OTHER_TEAM, name: opponents.length ? "Others on their team" : "Other team" };
+    return [...match.players.filter((player) => !player.is_opponent), ...opponents, rest];
+  }
+
   function isPlayers(touch, player) {
-    if (player === OUR_TEAM) return touch.player !== null && touch.player !== OTHER_TEAM;
+    if (player === OUR_TEAM) return touch.player !== null && !isTheirs(touch.player);
+    if (player === THEIR_TEAM) return isTheirs(touch.player);
     return touch.player === player;
   }
 
@@ -349,7 +366,7 @@
     }) : [];
     const found = new Set(moments.map((moment) => moment.touch));
     const dots = rally.touches.map((touch) => {
-      const side = touch.player !== null && touch.player !== OTHER_TEAM ? "ours" : "";
+      const side = touch.player !== null && !isTheirs(touch.player) ? "ours" : "";
       const dot = element("div", { className: `dot ${found.has(touch) ? "found" : side}`, title: touchText(touch) });
       dot.style.left = place(touch.t);
       return dot;
@@ -402,7 +419,8 @@
   function drawFilters() {
     const endings = Object.entries(HOW_NAMES).filter(([how]) => match.rallies.some((rally) => rally.how === how));
     const rows = match.team ? [
-      filterRow("player", "Player", [[OUR_TEAM, "Our team"], ...match.players.map(({ id, name }) => [id, name]), [OTHER_TEAM, "Other team"]]),
+      filterRow("player", "Player", [[OUR_TEAM, "Our team"], ...(opponentsNamed().length ? [[THEIR_TEAM, "Other team"]] : []),
+                                      ...playersBySide().map(({ id, name }) => [id, name])]),
       filterRow("kind", "Touch", Object.entries(TOUCH_KINDS)),
       filterRow("result", "Point", Object.entries(RESULT_NAMES)),
       filterRow("served", "Serve", Object.entries(SERVED_NAMES)),
@@ -491,7 +509,7 @@
   function wantedFor(player, column) {
     if (column === "touches") return { player };
     // Points are won and lost from our side of the net.
-    if (column === "serves_won") return { player, kind: "serves", result: player === OTHER_TEAM ? "lost" : "won" };
+    if (column === "serves_won") return { player, kind: "serves", result: isTheirs(player) ? "lost" : "won" };
     return { player, kind: column };
   }
 
@@ -503,7 +521,7 @@
   }
 
   function drawPlayers() {
-    const listed = [...match.players, { id: OTHER_TEAM, name: "Other team" }].filter(({ id }) => match.numbers[id]);
+    const listed = playersBySide().filter(({ id }) => match.numbers[id]);
     const section = document.getElementById("players");
     if (!listed.length) { section.replaceChildren(); return; }
     const head = element("tr", {}, [element("th", { textContent: "Player" }),
@@ -513,7 +531,7 @@
       // The name opens the person's page across every video they're named in.
       const nameKey = name.split(/\s+/).filter(Boolean).join(" ").toLowerCase();
       const title = id === OTHER_TEAM ? name : element("a", { href: `/player?name=${encodeURIComponent(nameKey)}`, textContent: name });
-      return element("tr", {}, [element("th", {}, [title]), ...COLUMNS.map(([column]) => numberCell(id, column, numbers[column]))]);
+      return element("tr", { className: isTheirs(id) ? "theirs" : "" }, [element("th", {}, [title]), ...COLUMNS.map(([column]) => numberCell(id, column, numbers[column]))]);
     });
     section.replaceChildren(element("h2", { textContent: "Players" }), element("table", {}, [element("thead", {}, [head]), element("tbody", {}, rows)]),
       element("p", { className: "note", textContent: "Kills, blocks and errors go to the last player on the team to touch the ball." }));
@@ -607,7 +625,7 @@
   }
 
   function filtersInAddress(address) {
-    const allowed = { player: [OUR_TEAM, OTHER_TEAM, ...match.players.map(({ id }) => id)], kind: Object.keys(TOUCH_KINDS),
+    const allowed = { player: [OUR_TEAM, THEIR_TEAM, OTHER_TEAM, ...match.players.map(({ id }) => id)], kind: Object.keys(TOUCH_KINDS),
                       result: Object.keys(RESULT_NAMES), how: Object.keys(HOW_NAMES), served: Object.keys(SERVED_NAMES) };
     return Object.fromEntries(FILTERS.map((name) => [name, match.team && allowed[name].includes(address.get(name)) ? address.get(name) : null]));
   }

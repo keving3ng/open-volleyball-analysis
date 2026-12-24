@@ -22,6 +22,7 @@ from vball_footage.touches import (
     CHANCE_BY_LEAD_WITH_DEPTH,
     CHANCE_BY_LEAD_WITH_HANDS,
     CHANCE_WITH_NO_FLIGHT,
+    OTHER_TEAM,
     SAME_CLIP_SECONDS,
     TOUCHER_CHOICES,
     Box,
@@ -39,6 +40,7 @@ from vball_footage.touches import (
     toucher_distances,
     unnamed_boxes,
 )
+from vball_footage.two_teams import by_side, from_their_side, only_our_team
 
 DEPTH_WEIGHT = 0.4  # box heights in the picture that one metre on the floor counts for
 HAND_WEIGHT = 2.0  # box heights that one body height between hand and ball counts for
@@ -76,14 +78,18 @@ class TouchGuesser:
 
     def __init__(self, spans: list[tuple[float, float]], ball: list[BallSample], tracks: list[dict], roster: Roster,
                  maps: list[CourtMap] | None, solved: SolvedCamera | None = None,
-                 poses: BodyPoses | None = None) -> None:
-        """`ball` has had its misreads taken out."""
+                 poses: BodyPoses | None = None, opponents: frozenset[str] = frozenset()) -> None:
+        """`ball` has had its misreads taken out. `opponents` are the named players on the other team."""
         everyone = boxes_by_tenth(tracks)
         self._ball = ball
         self._maps = maps or []
         self._poses = poses
-        self.sightings = sightings_of(tracks, roster)
-        self._unnamed = unnamed_boxes(tracks, roster)
+        self.opponents = opponents
+        ours = only_our_team(roster, opponents)
+        self.sightings = sightings_of(tracks, ours)
+        self._unnamed = unnamed_boxes(tracks, ours)
+        self._opponents_seen = {player: seen for player, seen in sightings_of(tracks, roster).items() if player in opponents}
+        self._nobody_known = unnamed_boxes(tracks, roster) if opponents else {}
         self.proposed = [beside_someone(propose_touches(ball, *span), ball, everyone) for span in spans]
         moments = [time for times in self.proposed for time in times]
         self._told: dict[float, dict[str, object]] = {}  # every rally's guesses are asked for again after each one labelled
@@ -95,6 +101,15 @@ class TouchGuesser:
         is_sure = is_sure_server(past, self.sightings, time, court)
         return {"choices": likely_servers(past, self.sightings, time, court)[:TOUCHER_CHOICES],
                 "chance": SURE_CHANCE if is_sure else UNSURE_CHANCE}
+
+    def opponents_serving_at(self, past: list[PastRally], time: float) -> list[str]:
+        """Which named opponent likely served at this moment, once it is their serve. `past` is as seen from their side:
+        whoever served the last rally serves again when they won it, even in full view behind the far end line."""
+        if not self.opponents:
+            return []
+        last = past[-1].server if past else None
+        servers = [last, *likely_servers(past, self._opponents_seen, time, map_at(self._maps, time))]
+        return list(dict.fromkeys(player for player in servers if player in self.opponents))[:TOUCHER_CHOICES]
 
     def at(self, time: float) -> dict[str, object]:
         """What _guess says of this moment, worked out once."""
@@ -116,8 +131,14 @@ class TouchGuesser:
         costs = {player: cost + HAND_WEIGHT * hands.get(player, 0.0) for player, cost in costs.items()}
         ordered = sorted(costs.values())
         chances = CHANCE_BY_LEAD_WITH_HANDS if hands else self._chances(time, far is not None)
-        return {"choices": nearest_first(costs), "chance": chance_of_nearest(ordered, chances),
-                "chance_of_second": chance_of_nearest(ordered[1:], chances)}
+        guess = {"choices": nearest_first(costs), "chance": chance_of_nearest(ordered, chances),
+                 "chance_of_second": chance_of_nearest(ordered[1:], chances)}
+        return guess | {"their_choices": self._nearest_opponents(place, time)} if self.opponents else guess
+
+    def _nearest_opponents(self, place: tuple[float, float] | None, time: float) -> list[str]:
+        if place is None:
+            return []
+        return nearest_first(toucher_distances(self._opponents_seen, place, time, boxes_near(self._nobody_known, time)))
 
     def _lately(self, players: Iterable[str], time: float) -> dict[str, list[Box]]:
         return {player: [box for at, box in self.sightings[player] if abs(at - time) <= JUMP_SECONDS] for player in players}
@@ -131,11 +152,19 @@ class TouchGuesser:
         return CHANCE_BY_LEAD_WITH_CAMERA if self._depth.is_solved(time) else CHANCE_BY_LEAD_WITH_DEPTH
 
 
+def _name_their_server(serve: dict[str, object], servers: list[str]) -> None:
+    """When it's the other team's serve, the opponents known by name come first. How often that is right isn't measured."""
+    if servers and serve["choices"][:1] == [OTHER_TEAM]:
+        serve.update({"choices": [*servers, *serve["choices"]], "chance": None})
+
+
 def touches_state(spans: list[tuple[float, float]], guesser: TouchGuesser, roster: Roster, labels: TouchLabels,
                   outcomes: list[RallyOutcome]) -> dict[str, object]:
     """`guesser` was made for these same clips."""
     guess = guesser.at
-    past = past_rallies(spans, labels, outcomes)
+    opponents = guesser.opponents
+    past = past_rallies(spans, by_side(labels, opponents), outcomes)
+    past_to_them = past_rallies(spans, from_their_side(labels, opponents), outcomes) if opponents else []
     rallies = []
     for index, span in enumerate(spans):
         labelled = [{"t": touch.t, "player": touch.player, **guess(touch.t)} for touch in _touches_in(span, labels)]
@@ -145,7 +174,9 @@ def touches_state(spans: list[tuple[float, float]], guesser: TouchGuesser, roste
         serve_is_left = bool(left) and (not labelled or left[0]["t"] < labelled[0]["t"])
         for touches in (labelled, proposed, left if serve_is_left else None):
             if touches and span[0] >= MID_RALLY_SECONDS:
-                touches[0].update(guesser.servers_at(past[:index], float(touches[0]["t"])))
+                serve = float(touches[0]["t"])
+                touches[0].update(guesser.servers_at(past[:index], serve))
+                _name_their_server(touches[0], guesser.opponents_serving_at(past_to_them[:index], serve))
         rallies.append({"start": span[0], "end": span[1], "touches": labelled, "proposed": proposed, "left": left,
                         "checked": _is_checked(span, labels)})
-    return {"rallies": rallies, "players": {player.id: player.name for player in roster.players}}
+    return {"rallies": rallies, "players": {player.id: player.name for player in roster.players}, "opponents": sorted(opponents)}

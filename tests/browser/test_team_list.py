@@ -38,7 +38,7 @@ def test_ticking_the_team_saves_it_with_the_video(page: Page, match: Match) -> N
     page.get_by_placeholder("Someone new").fill("Zoe")
     with page.expect_response("**/api/people/team"):
         page.get_by_role("button", name="Find them").click()
-    assert json.loads((match.review / "team.json").read_text()) == {"team": ["Bo Chen", "Zoe"]}
+    assert json.loads((match.review / "team.json").read_text()) == {"team": ["Bo Chen", "Zoe"], "opponents": []}
     with urlopen(f"{match.address}/api/people") as response:
         assert json.load(response)["team"] == ["Bo Chen", "Zoe"]
 
@@ -64,3 +64,14 @@ def test_a_new_teammate_may_be_one_of_the_strangers(page: Page, match: Match) ->
     _open(page, match, {"team": ["Ana Lima", "Zoe"], "newcomers": ["Zoe"], "cards": [_card(1, is_stranger=True), _card(2, is_stranger=True)]})
     expect(page.locator(".card").first).to_contain_text("Zoe, or not on your team")
     expect(page.locator("#asideStrangers")).to_be_hidden()
+
+
+def test_a_second_click_puts_someone_on_the_other_team(page: Page, match: Match) -> None:
+    _open(page, match, {"cards": [_card(1)]})
+    page.get_by_role("button", name="Ana Lima").click()
+    page.get_by_role("button", name="Bo Chen").click()
+    page.get_by_role("button", name="Bo Chen").click()
+    expect(page.get_by_role("button", name="Bo Chen")).to_have_text("Bo Chen · other team")
+    with page.expect_response("**/api/people/team"):
+        page.get_by_role("button", name="Find them").click()
+    assert json.loads((match.review / "team.json").read_text()) == {"team": ["Ana Lima"], "opponents": ["Bo Chen"]}

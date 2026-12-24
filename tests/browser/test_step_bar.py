@@ -437,15 +437,16 @@ def test_guesses_step_waits_until_no_pictures_are_left(page: Page, match: Match)
     expect(onward).to_be_enabled()
 
 
-@pytest.mark.parametrize(("feet", "asked"), [(640.0, 1), (900.0, 2)])  # beyond the net, and on the team's side of it
-def test_nobody_across_the_net_is_guessed_to_be_a_teammate(page: Page, match: Match, feet: float, asked: int) -> None:
+@pytest.mark.parametrize(("left", "feet", "asked"), [(900.0, 640.0, 1), (900.0, 900.0, 2), (70.0, 900.0, 1), (1700.0, 900.0, 1)],
+                         ids=["across the net", "on the team's side", "past the left line", "past the right line"])
+def test_nobody_across_the_net_or_off_the_court_is_guessed_to_be_a_teammate(page: Page, match: Match, left: float, feet: float, asked: int) -> None:
     _finished(match, "trim", "clips", "names")
     tracks = json.loads((match.review / "tracks.json").read_text())
     ana = tracks["tracks"][0]
     seen_at = [sample["t"] for sample in ana["samples"]]
     middle = seen_at[len(seen_at) // 2]
     ana["samples"] = [sample for sample in ana["samples"] if sample["t"] > middle]  # so she can also be the other clip
-    likeness = {"id": 5, "group": 5, "samples": [{"t": time, "box": [900.0, feet - 150, 960.0, feet]} for time in seen_at if time < middle - 1]}
+    likeness = {"id": 5, "group": 5, "samples": [{"t": time, "box": [left, feet - 150, left + 60, feet]} for time in seen_at if time < middle - 1]}
     tracks["tracks"].append(likeness)
     (match.review / "tracks.json").write_text(json.dumps(tracks))
     page.route("**/api/stretch*", lambda route: route.abort())
@@ -454,7 +455,7 @@ def test_nobody_across_the_net_is_guessed_to_be_a_teammate(page: Page, match: Ma
     page.goto(match.rallies_page)
     page.wait_for_function("window.guessPicturesLeft && document.querySelectorAll('.reviewTile').length > 0")
     assert page.evaluate("[...document.querySelectorAll('.reviewTile')].length") == asked
-    expect(page.locator("#acrossNet")).to_be_visible(visible=asked == 1)
+    expect(page.locator("#leftOut")).to_be_visible(visible=asked == 1)
 
 
 def test_a_spectator_can_be_set_aside_among_the_guesses(page: Page, match: Match) -> None:

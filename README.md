@@ -158,7 +158,7 @@ box misses the person, **Other team** or **Not playing** to set someone aside fo
 likeliest player instead; Enter names the rest. ⤢ shows that stretch bigger, at six moments. Those you took out come
 back under their next guess, and that player is never guessed for them again.
 
-Anyone who stays across the net from your team during a rally isn't asked about at all. That needs a fitted court, and
+Anyone who stays across the net from your team during a rally, or off the court, isn't asked about at all. That needs a fitted court, and
 reads your team's side rally by rally from those already named.
 
 **Edit player list** (in this step's More tools) shows everyone named in the video side by side: drag a card onto

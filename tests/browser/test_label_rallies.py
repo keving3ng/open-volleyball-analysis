@@ -120,10 +120,27 @@ def test_earlier_and_later_move_only_the_playhead(rally: Page) -> None:
 def test_move_here_moves_the_outlined_touch(rally: Page) -> None:
     before = _times(rally)
     rally.evaluate("focusOn(3)")
+    _press_and_save(rally, "1")
+    rally.evaluate("focusOn(3)")
     _seek(rally, 22.0)
     _press_and_save(rally, "m")
     assert _times(rally) == [*before[:3], 22.0, *before[4:]]
     assert rally.evaluate("focus") == 3
+
+
+@pytest.mark.parametrize(("away", "is_another_touch"), [(-0.2, False), (-0.6, True)])
+def test_a_guess_moved_far_from_its_bend_leaves_one_there(rally: Page, away: float, is_another_touch: bool) -> None:
+    # M pressed at a touch that was missed took the next one's ring away, so a clear bend had none.
+    before = _times(rally)
+    rally.evaluate("focusOn(2)")
+    _seek(rally, before[2] + away)
+    _press_and_save(rally, "m")
+    after = _times(rally)
+    assert len(after) == len(before) + is_another_touch
+    assert (before[2] in after) == is_another_touch
+    assert rally.evaluate("items[focus].t") == pytest.approx(before[2] + away, abs=0.002)
+    _reload(rally)
+    assert _times(rally) == after
 
 
 def test_dragging_a_touch_moves_it_and_keeps_its_name(rally: Page) -> None:
@@ -190,7 +207,7 @@ def test_touches_taken_out_moved_or_added_stay_so_after_a_reload(rally: Page) ->
     _seek(rally, 25.0)
     _press_and_save(rally, "t")
     changed = _times(rally)
-    assert changed == [before[0], 14.0, before[3], 25.0, *before[4:]]
+    assert changed == [before[0], before[2], 14.0, before[3], 25.0, *before[4:]]  # the moved guess leaves one behind
     _reload(rally)
     assert _times(rally) == changed
     assert _named(rally) == ["unnamed"] * len(changed)

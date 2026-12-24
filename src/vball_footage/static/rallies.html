@@ -176,7 +176,7 @@
         <kbd>Space</kbd> pauses and plays on from the playhead, <kbd>W</kbd> plays the whole rally,
         <kbd>B</kbd> hides or shows the ball's pink tail: a dot for each place we saw it.
         Drag a touch along the timeline to move it, or go to the moment with <kbd>,</kbd> and <kbd>.</kbd> and press
-        <kbd>M</kbd> to move the outlined touch there, or <kbd>T</kbd> to add a new one.
+        <kbd>M</kbd> to move the outlined touch there, or <kbd>T</kbd> to add a new one. A guess moved far with <kbd>M</kbd> leaves a ring where it was: <kbd>X</kbd> removes it.
         Scroll the timeline to look along a long rally; pinch it, or press <kbd>-</kbd> and <kbd>=</kbd>, to zoom.
         <kbd>←</kbd> <kbd>→</kbd> move between touches, <kbd>[</kbd> <kbd>]</kbd> between rallies.
       </p>
@@ -1261,6 +1261,14 @@
     marker.classList.add("focus", "dragged");
   }
 
+  function keepGuessAt(time, moved) {
+    // M at a touch that was missed takes the outlined ring there, often the next one's: its bend keeps a ring too.
+    const rally = rallies[current];
+    if (rally.checked || moved.player !== undefined || Math.abs(moved.t - time) < SAME_TOUCH_SECONDS) return;
+    const guess = rally.proposed.find((proposal) => Math.abs(proposal.t - time) < ROUNDING_SECONDS);
+    if (!guess || items.some((item) => Math.abs(item.t - time) < SAME_TOUCH_SECONDS)) return;
+    items.push({ t: guess.t, player: undefined, choices: guess.choices, chance: guess.chance, chance_of_second: guess.chance_of_second });
+  }
   async function putDown(item, index) {
     focusOn(index);
     await save();
@@ -1436,7 +1444,9 @@
     const time = playheadTime();
     const item = items[focus];
     if (!item || time === null) return;
+    const from = item.t;
     item.t = time;
+    keepGuessAt(from, item);
     items.sort((first, second) => first.t - second.t);
     await putDown(item, items.indexOf(item));
   }

@@ -801,3 +801,38 @@ def test_a_winner_worked_out_wrongly_is_asked_for_after_undo(rally: Page) -> Non
     expect(rally.locator("#howChoices button.picked")).to_contain_text("Serve error")
     rally.keyboard.press("n")
     rally.wait_for_function("rallies[2].how === 'serve_error' && rallies[2].winner === 'near'")
+
+
+def test_s_labels_a_whole_missed_serve(rally: Page, match: Match) -> None:
+    rally.keyboard.press("1")
+    rally.keyboard.press("s")
+    expect(rally.locator("#winnerTitle")).to_contain_text("Serve error: who won the point?")  # nothing says yet which side is ours
+    rally.keyboard.press("f")
+    rally.wait_for_function("current === 1 && !finishing && !choosingResult")
+    rally.keyboard.press("o")
+    rally.keyboard.press("s")  # they served, as the far side won the rally before: this time the point is known to be ours
+    rally.wait_for_function("current === 2 && !finishing && savesLeft === 0")
+    assert rally.evaluate("[rallies[1].how, rallies[1].winner]") == ["serve_error", "near"]
+    saved = json.loads((match.review / "touches.json").read_text())["touches"]
+    assert [touch["player"] for touch in saved if touch["t"] < LONG[1]] == ["p1"]
+    assert [touch["player"] for touch in saved if touch["t"] > LONG[1]] == ["other_team"]
+
+
+def test_a_serve_error_is_offered_only_until_someone_else_touches_it(rally: Page) -> None:
+    rally.keyboard.press("1")
+    expect(rally.locator("#serveError")).to_be_visible()
+    rally.keyboard.press("2")
+    expect(rally.locator("#serveError")).to_be_hidden()
+    rally.keyboard.press("s")
+    assert _named(rally)[:3] == ["p1", "p2", "unnamed"]
+    assert not rally.evaluate("choosingResult")
+
+
+def test_one_undo_brings_back_the_touches_a_serve_error_left_out(rally: Page) -> None:
+    rally.keyboard.press("1")
+    before = _named(rally)
+    rally.keyboard.press("s")
+    expect(rally.locator("#winnerTitle")).to_contain_text("Serve error")
+    rally.keyboard.press("ControlOrMeta+z")
+    rally.wait_for_function("!choosingResult && savesLeft === 0")
+    assert _named(rally) == before

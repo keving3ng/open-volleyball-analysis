@@ -155,7 +155,8 @@
         <button id="later" title="Move the playhead on a twentieth of a second">Later <kbd>.</kbd></button>
         <button id="addTouch" title="Add a new touch at the playhead">Add touch <kbd>T</kbd></button>
         <button id="moveTouch" title="Move the selected touch, the outlined one, to the playhead">Move here <kbd>M</kbd></button>
-        <button id="touchesDone" class="wide" title="Go on to who won; touches still unnamed are left out">Done <kbd>D</kbd></button>
+        <button id="serveError" title="The serve missed: name who served, leave out the other touches, and give the other side the point">Serve error <kbd>S</kbd></button>
+        <button id="touchesDone" title="Go on to who won; touches still unnamed are left out">Done <kbd>D</kbd></button>
       </div>
     </div>
     <div id="resultStep" class="waiting">
@@ -182,7 +183,7 @@
         we think it was has a yellow border: the one nearest the ball, or the other team when it's their turn; for a serve, the one missing from the
         picture whose turn it likely is. The guess is on the ball too, with how often
         guesses like it were right: in a yellow box we're rarely wrong, in a dark one have a look. <kbd>Enter</kbd> takes the suggestion marked ↵, here and for how it ended and who won;
-        <kbd>D</kbd> is Done, when the touches left don't need a name. Once every touch is named, the rally plays on a loop: pick how it ended.
+        <kbd>D</kbd> is Done, when the touches left don't need a name. <kbd>S</kbd> on a missed serve is the whole rally: the server suggested, no other touches, and the point to the other side. Once every touch is named, the rally plays on a loop: pick how it ended.
         When the touches and the next serve agree on who won, that is all, and the next rally starts; otherwise it asks who won.
         To say who won yourself, press <kbd>N</kbd> or <kbd>F</kbd> first.
         <kbd>Space</kbd> pauses and plays on from the playhead, <kbd>W</kbd> plays the whole rally,
@@ -518,6 +519,7 @@
     document.getElementById("resultStep").classList.toggle("waiting", !choosingResult);
     document.getElementById("toucher").classList.toggle("waiting", choosingResult);
     document.getElementById("touchesDone").style.visibility = choosingResult ? "hidden" : "";  // its place is kept
+    drawServeError();
     const winnerGuess = guessedWinner();
     for (const side of ["near", "far"]) {
       const button = document.getElementById(side);
@@ -784,6 +786,30 @@
     else showTitle(`No suggestion for touch ${focus + 1}: pick who touched it.`);
   }
 
+  function drawServeError() {
+    document.getElementById("serveError").style.visibility = missedServer() ? "" : "hidden";  // its place is kept
+  }
+
+  function missedServer() {
+    // Who a serve error would go to: null once a touch after the serve has a name, or when nobody can say who served.
+    if (choosingResult || !items.length || items.slice(1).some((item) => item.player !== undefined)) return null;
+    return items[0].player || (items[0].player === undefined && guessesFor(items[0])[0]) || null;
+  }
+
+  async function serveError() {
+    // The whole rally at once: who served, nobody touching it after, and the point to the other side.
+    const server = missedServer();
+    if (!server || finishing) return;
+    forgetPassed();
+    rememberStep();
+    items[0].player = server;
+    items.splice(1);
+    focusOn(0);
+    save();
+    chooseResult();
+    await pickHow("serve_error");
+  }
+
   function markReplayed() {
     if (!choosingResult || finishing) return;
     resultProblem = "";
@@ -834,6 +860,7 @@
 
   function drawTouch() {
     const item = items[focus];
+    drawServeError();
     if (!item) {
       showTitle("No touches found in this rally: add any with T, then press D");
       drawTouchers({ choices: [] });
@@ -1752,12 +1779,13 @@
   document.getElementById("moveTouch").addEventListener("click", moveTouch);
   video.addEventListener("seeked", showPlayhead);
   document.getElementById("touchesDone").addEventListener("click", chooseResult);
+  document.getElementById("serveError").addEventListener("click", serveError);
   document.getElementById("near").addEventListener("click", () => pickWinner("near"));
   document.getElementById("far").addEventListener("click", () => pickWinner("far"));
   document.getElementById("replayed").addEventListener("click", markReplayed);
   document.getElementById("otherTeam").addEventListener("click", () => name(OTHER_TEAM));
 
-  const CHANGING_KEYS = /^([0-9oxtmdnfr]|enter|backspace|delete)$/;  // held down, these must not go on to change the next touch
+  const CHANGING_KEYS = /^([0-9oxtmdnfrs]|enter|backspace|delete)$/;  // held down, these must not go on to change the next touch
 
   document.addEventListener("keydown", (event) => {
     if (dragging || trimDialog.open) return;
@@ -1787,6 +1815,7 @@
     else if (key === "t") addTouch();
     else if (key === "m") moveTouch();
     else if (key === "d") { if (!choosingResult) chooseResult(); }
+    else if (key === "s") serveError();
     else if (key === "enter") enter();
     else if (key === " ") playOrPause();
     else if (key === "w") playWhole();

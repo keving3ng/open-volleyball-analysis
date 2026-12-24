@@ -38,7 +38,11 @@
   .lineup .number { width: 20px; text-align: right; color: #aaa; }
   .lineup .row input { width: 100%; box-sizing: border-box; background: #111; color: #fff; border: 1px solid #44484f; border-radius: 6px; padding: 6px 8px; font: inherit; }
   .lineup select { background: #2a2d32; color: #e8e8e8; border: 1px solid #44484f; border-radius: 6px; padding: 6px 4px; font: inherit; }
-  .lineup .turn { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
+  .lineup .choice { display: inline-flex; gap: 6px; align-items: center; margin-right: 12px; }
+  .lineup .choice[hidden] { display: none; }
+  .lineup .choice button[aria-pressed="true"] { background: #8ab4f8; color: #10131a; }
+  .cards.knowsBoth button[data-aside="other_team"]:not(.picked) { display: none; }  /* everyone gets a name */
+  .lineup .turn { align-items: center; display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
   .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(420px, 1fr)); gap: 12px; padding: 0 16px 24px; }
   .card { background: #1d2024; border: 2px solid #33363b; border-radius: 8px; padding: 10px; }
   .card:focus-within { border-color: #ffdc3c; }
@@ -76,17 +80,23 @@
 </header>
 <section class="lineup" id="lineup" hidden>
   <div class="turn">
-    <button type="button" id="lineupSide"></button>
+    <span class="choice" role="group" aria-label="Who can you name?">Who can you name?
+      <button type="button" id="knowsMine">Just my team</button><button type="button" id="knowsBoth">Both teams</button>
+    </span>
+    <span class="choice" role="group" aria-label="My team is on the" id="lineupSides">My team is on the
+      <button type="button" data-side="near">Near side</button><button type="button" data-side="far">Far side</button>
+    </span>
     <button type="button" id="lineupNext"></button>
     <button type="button" id="lineupKeep" class="picked" hidden></button>
-    <span class="note">Name everyone you know, on both teams: click a person, type, press Enter. Position is optional. <span id="lineupNote"></span></span>
+    <button type="button" id="lineupAside" hidden></button>
+    <span class="note">Click a person, type their name, press Enter. Position is optional. <span id="lineupNote"></span></span>
   </div>
   <div class="who">
     <div class="picture" id="lineupPicture"><img alt="Both teams at the start of a rally"></div>
     <div>
-      <h2 class="oursTitle">Your team</h2>
+      <h2 class="oursTitle" id="lineupOursTitle"></h2>
       <div id="lineupOurs"></div>
-      <h2 class="theirsTitle">Other team</h2>
+      <h2 class="theirsTitle" id="lineupTheirsTitle"></h2>
       <div id="lineupTheirs"></div>
       <img class="closeUp" id="lineupCloseUp" alt="The person being named, close up" hidden>
     </div>
@@ -256,6 +266,7 @@
   let team = new Set();
   let opponents = new Set();  // those on the other team known by name
   let positions = {};  // by name: "setter", "outside" and so on, for those whose position was said
+  let knowsBoth = false;  // everyone gets a name, not only the person's own team
   let newcomers = [];  // on the team, but in no other game: nothing to know them by
 
   function drawTeam() {
@@ -298,7 +309,7 @@
   function saveSheet() {
     // One at a time, so the last one sent is the one that stays.
     lastSheet = lastSheet.then(() => fetch("/api/people/team", { method: "PUT", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ team: [...team], opponents: [...opponents], positions }) }).then((response) => response.ok, () => false));
+      body: JSON.stringify({ team: [...team], opponents: [...opponents], positions, knows_both: knowsBoth }) }).then((response) => response.ok, () => false));
     return whileUnderWay(lastSheet);
   }
 
@@ -622,6 +633,7 @@
     team = new Set(state.team || []);
     opponents = new Set(state.opponents || []);
     positions = state.positions || {};
+    knowsBoth = Boolean(state.knows_both);
     newcomers = state.newcomers || [];
     drawTeam();
     document.getElementById("team").open = !state.team && state.named === 0;

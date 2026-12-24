@@ -1096,7 +1096,7 @@ def _people_state(files: EditorFiles, rosters: list[Path]) -> dict[str, object]:
     sheet = read_sheet(review)
     ticked = sheet.everyone if sheet else []
     sides = {"team": sheet.team if sheet else None, "opponents": sheet.opponents if sheet else [],
-             "positions": sheet.positions if sheet else {}}
+             "positions": sheet.positions if sheet else {}, "knows_both": sheet.knows_both if sheet else False}
     found = _people_found(files)
     if found is None:
         return {"ready": False, "cards": [], "named": 0, "filled": 0, "newcomers": []} | sides

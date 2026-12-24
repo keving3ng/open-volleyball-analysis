@@ -24,6 +24,7 @@ class TeamSheet:
     team: list[str]
     opponents: list[str] = field(default_factory=list)
     positions: dict[str, str] = field(default_factory=dict)  # by name, for those whose position was said
+    knows_both: bool = False  # the person can name everyone, not only their own team
 
     @property
     def everyone(self) -> list[str]:
@@ -36,7 +37,8 @@ def read_sheet(review: Path) -> TeamSheet | None:
     if not path.exists():
         return None
     saved = json.loads(path.read_text())
-    return TeamSheet(list(saved["team"]), list(saved.get("opponents", [])), dict(saved.get("positions", {})))
+    return TeamSheet(list(saved["team"]), list(saved.get("opponents", [])), dict(saved.get("positions", {})),
+                     bool(saved.get("knows_both", False)))
 
 
 def write_sheet(review: Path, sheet: TeamSheet) -> None:
@@ -65,7 +67,8 @@ def sheet_from(payload: object) -> TeamSheet | None:
     if team is None or opponents is None or {name.lower() for name in team} & {name.lower() for name in opponents}:
         return None
     positions = _positions_from(payload.get("positions", {}), {*team, *opponents})
-    return None if positions is None else TeamSheet(team, opponents, positions)
+    knows_both = payload.get("knows_both", False)
+    return None if positions is None or not isinstance(knows_both, bool) else TeamSheet(team, opponents, positions, knows_both)
 
 
 def opponents_in(review: Path, roster: Roster) -> frozenset[str]:
@@ -86,7 +89,7 @@ def keep_sides_of_renamed(review: Path, before: Roster, after: Roster) -> None:
     team, opponents = (list(dict.fromkeys(renamed.get(name.lower(), name) for name in side)) for side in (sheet.team, sheet.opponents))
     if (team, opponents) != (sheet.team, sheet.opponents):
         positions = {renamed.get(name.lower(), name): position for name, position in sheet.positions.items()}
-        write_sheet(review, TeamSheet(team, opponents, positions))
+        write_sheet(review, replace(sheet, team=team, opponents=opponents, positions=positions))
 
 
 def is_theirs(toucher: str | None, opponents: frozenset[str]) -> bool:

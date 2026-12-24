@@ -4,6 +4,7 @@
   const POSITIONS = [["", "Position"], ["setter", "Setter"], ["outside", "Outside"], ["middle", "Middle"], ["opposite", "Opposite"], ["libero", "Libero"]];
   const PICTURE_WIDTH = 1920, PICTURE_HEIGHT = 1080;  // boxes are in these pixels, whatever the video's size
   const panel = document.getElementById("lineup"), picture = document.getElementById("lineupPicture");
+  const sideButtons = [...document.querySelectorAll("#lineupSides button")];
   let stills = [];
   let shown = 0;
   let mySide = "near";
@@ -17,6 +18,8 @@
     // The same card may have been named from another picture, or further down the page.
     return person.answered ?? person.name ?? cardWith(person)?.answer?.name ?? null;
   }
+
+  const needsName = (person) => !nameOf(person) && (knowsBoth || isMine(person));
 
   function sideFrom(still) {
     // From whoever is known already; the near side until then.
@@ -110,12 +113,48 @@
       document.getElementById(id).replaceChildren(...people.map((person, index) => [person, index])
         .filter(([person]) => isMine(person) === isOurs).map(([person, index]) => rowFor(person, index)));
     }
-    document.getElementById("lineupSide").textContent = `Your team is on the ${mySide} side. Swap`;
+    drawChoices(people);
     const keep = document.getElementById("lineupKeep"), unsaid = withoutTeam();
     keep.hidden = unsaid === 0;
     keep.textContent = `These teams are right (${unsaid} not on a team yet)`;
     document.getElementById("lineupNext").hidden = stills.length < 2;
     document.getElementById("lineupNext").textContent = `Another picture (${shown + 1} of ${stills.length})`;
+  }
+
+  function drawChoices(people) {
+    const other = mySide === "near" ? "Far" : "Near", mine = mySide === "near" ? "Near" : "Far";
+    document.getElementById("knowsMine").setAttribute("aria-pressed", String(!knowsBoth));
+    document.getElementById("knowsBoth").setAttribute("aria-pressed", String(knowsBoth));
+    document.getElementById("lineupSides").hidden = knowsBoth;
+    for (const button of sideButtons) button.setAttribute("aria-pressed", String(button.dataset.side === mySide));
+    document.getElementById("lineupOursTitle").textContent = knowsBoth ? `${mine} side team` : "My team";
+    document.getElementById("lineupTheirsTitle").textContent = knowsBoth ? `${other} side team` : "Other team";
+    document.getElementById("cards").classList.toggle("knowsBoth", knowsBoth);
+    const strangers = knowsBoth ? [] : strangersIn(people);
+    const aside = document.getElementById("lineupAside");
+    aside.hidden = strangers.length === 0;
+    aside.textContent = `Set aside the ${strangers.length} on the other team`;
+  }
+
+  function strangersIn(people) {
+    return people.filter((person) => !isMine(person) && !nameOf(person) && !cardWith(person)?.answer && !person.isAside);
+  }
+
+  async function asideOthers() {
+    const { people } = stills[shown];
+    setBusy(true);
+    for (const person of strangersIn(people)) {
+      if (!await saveAnswer(cardOf(person), { aside: "other_team" })) break;
+      person.isAside = true;
+    }
+    setBusy(false);
+    draw();
+  }
+
+  function choose(isBoth) {
+    knowsBoth = isBoth;
+    draw();
+    saveSides();
   }
 
   async function saveSides() {
@@ -126,7 +165,7 @@
 
   async function nameThem(person, name) {
     const { people } = stills[shown];
-    const next = people.slice(people.indexOf(person) + 1).find((other) => !nameOf(other));
+    const next = people.slice(people.indexOf(person) + 1).find(needsName);
     if (name) {
       if (person.answered) { team.delete(person.answered); opponents.delete(person.answered); }  // it was the wrong name
       person.answered = name;
@@ -154,8 +193,8 @@
     saveSides();
   }
 
-  function swap() {
-    mySide = mySide === "near" ? "far" : "near";
+  function putMyTeamOn(side) {
+    mySide = side;
     keepSides();
   }
 
@@ -169,7 +208,7 @@
     picked = null;
     document.getElementById("lineupCloseUp").hidden = true;
     draw();
-    const first = stills[shown].people.find((person) => !nameOf(person));
+    const first = stills[shown].people.find(needsName);
     if (first && !hasCardToComeBackTo) pick(first);
     hasCardToComeBackTo = false;
   }
@@ -181,7 +220,10 @@
     panel.hidden = stills.length === 0;
     if (stills.length) show(0);
   };
-  document.getElementById("lineupSide").addEventListener("click", swap);
+  document.getElementById("knowsMine").addEventListener("click", () => choose(false));
+  document.getElementById("knowsBoth").addEventListener("click", () => choose(true));
+  for (const button of sideButtons) button.addEventListener("click", () => putMyTeamOn(button.dataset.side));
+  document.getElementById("lineupAside").addEventListener("click", asideOthers);
   document.getElementById("lineupKeep").addEventListener("click", keepSides);
   document.getElementById("lineupNext").addEventListener("click", () => show((shown + 1) % stills.length));
 })();

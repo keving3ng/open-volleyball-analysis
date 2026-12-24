@@ -50,12 +50,12 @@ def _name(page: Page, name: str) -> None:
 
 
 def test_typing_names_down_the_picture_names_the_cards_and_both_teams(page: Page, match: Match) -> None:
-    saved = _open(page, match, FIRST)
+    saved = _open(page, match, FIRST, knows_both=True)
     expect(page.get_by_label("Name of person 1")).to_be_focused()
     for name in ("Ana Lima", "Zed", "Cy"):
         _name(page, name)
     assert [(answer["name"], answer["tracks"]) for answer in saved] == [("Ana Lima", [1, 11]), ("Zed", [2, 12]), ("Cy", [9])]
-    assert _sheet(match) == {"team": ["Ana Lima", "Cy"], "opponents": ["Zed"], "positions": {}}
+    assert _sheet(match) == {"team": ["Ana Lima", "Cy"], "opponents": ["Zed"], "positions": {}, "knows_both": True}
     with page.expect_response("**/api/people/team"):
         page.get_by_label("Position of Zed").select_option("setter")
     assert _sheet(match)["positions"] == {"Zed": "setter"}
@@ -65,8 +65,8 @@ def test_swapping_sides_moves_everyone_named_to_the_other_team(page: Page, match
     _open(page, match, FIRST)
     _name(page, "Ana Lima")
     with page.expect_response("**/api/people/team"):
-        page.locator("#lineupSide").click()
-    assert _sheet(match) == {"team": [], "opponents": ["Ana Lima"], "positions": {}}
+        page.get_by_role("button", name="Far side").click()
+    assert _sheet(match) == {"team": [], "opponents": ["Ana Lima"], "positions": {}, "knows_both": False}
 
 
 def test_another_picture_knows_who_was_named_and_that_the_teams_changed_sides(page: Page, match: Match) -> None:
@@ -74,7 +74,7 @@ def test_another_picture_knows_who_was_named_and_that_the_teams_changed_sides(pa
     _name(page, "Ana Lima")
     page.locator("#lineupNext").click()
     expect(page.locator("#lineupOurs input")).to_have_value("Ana Lima")
-    expect(page.locator("#lineupSide")).to_contain_text("far side")
+    expect(page.get_by_role("button", name="Far side")).to_have_attribute("aria-pressed", "true")
 
 
 def test_a_corrected_name_leaves_the_team_list(page: Page, match: Match) -> None:
@@ -91,10 +91,29 @@ def test_people_named_before_are_put_on_their_teams_in_one_click(page: Page, mat
     _open(page, match, named)
     with page.expect_response("**/api/people/team"):
         page.get_by_role("button", name="These teams are right (2 not on a team yet)").click()
-    assert _sheet(match) == {"team": ["Ana Lima"], "opponents": ["Zed"], "positions": {}}
+    assert _sheet(match) == {"team": ["Ana Lima"], "opponents": ["Zed"], "positions": {}, "knows_both": False}
     expect(page.locator("#lineupKeep")).to_be_hidden()
 
 
 def test_no_still_shows_no_panel(page: Page, match: Match) -> None:
     _open(page, match)
     expect(page.locator("#lineup")).to_be_hidden()
+
+
+def test_knowing_just_my_team_asks_only_for_them_and_sets_the_others_aside_together(page: Page, match: Match) -> None:
+    saved = _open(page, match, FIRST)
+    _name(page, "Ana Lima")
+    expect(page.get_by_label("Name of person 3")).to_be_focused()  # past the one across the net
+    page.get_by_role("button", name="Set aside the 1 on the other team").click()
+    expect(page.locator("#lineupAside")).to_be_hidden()
+    assert saved[-1]["tracks"] == [2, 12] and saved[-1]["aside"] == "other_team"
+
+
+def test_knowing_both_teams_is_kept_and_leaves_no_way_to_call_someone_a_stranger(page: Page, match: Match) -> None:
+    _open(page, match, FIRST)
+    with page.expect_response("**/api/people/team"):
+        page.get_by_role("button", name="Both teams").click()
+    assert _sheet(match)["knows_both"] is True
+    expect(page.locator("#lineupTheirsTitle")).to_have_text("Far side team")
+    expect(page.locator("#lineupSides")).to_be_hidden()
+    expect(page.locator(".card").first.get_by_role("button", name="Other team")).to_be_hidden()

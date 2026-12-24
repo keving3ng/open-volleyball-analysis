@@ -38,7 +38,7 @@ def test_ticking_the_team_saves_it_with_the_video(page: Page, match: Match) -> N
     page.get_by_placeholder("Someone new").fill("Zoe")
     with page.expect_response("**/api/people/team"):
         page.get_by_role("button", name="Find them").click()
-    assert json.loads((match.review / "team.json").read_text()) == {"team": ["Bo Chen", "Zoe"], "opponents": [], "positions": {}}
+    assert json.loads((match.review / "team.json").read_text()) == {"team": ["Bo Chen", "Zoe"], "opponents": [], "positions": {}, "knows_both": False}
     with urlopen(f"{match.address}/api/people") as response:
         assert json.load(response)["team"] == ["Bo Chen", "Zoe"]
 
@@ -74,4 +74,4 @@ def test_a_second_click_puts_someone_on_the_other_team(page: Page, match: Match)
     expect(page.get_by_role("button", name="Bo Chen")).to_have_text("Bo Chen · other team")
     with page.expect_response("**/api/people/team"):
         page.get_by_role("button", name="Find them").click()
-    assert json.loads((match.review / "team.json").read_text()) == {"team": ["Ana Lima"], "opponents": ["Bo Chen"], "positions": {}}
+    assert json.loads((match.review / "team.json").read_text()) == {"team": ["Ana Lima"], "opponents": ["Bo Chen"], "positions": {}, "knows_both": False}

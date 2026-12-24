@@ -2,6 +2,7 @@
 // Which steps are done comes from the server (guide.py); which one you are on is `step` in the address.
 (() => {
   const REFRESH_MS = 5000;
+  const DATE_FIRST = /^\d{4}-\d{2}-\d{2} · /;  // the whole name is in its tooltip
   const NAMED_ENOUGH = "80%";  // MOST_NAMED in guide.py
   const PAGES = { "/people": "names", "/rallies": "rallies", "/check": "check", "/stats": "stats" };
   const PLACES = {
@@ -17,11 +18,11 @@
   };
   const WHAT_TO_DO = {
     court: "Click the net posts to place the court, then pull its lines onto the painted ones. This is how players are told from spectators. Changes save by themselves.",
-    trim: "Cut off the warm-up before the first serve and anything after the last point. Play to the moment, press Start or End, then Set, and Save when both are right. Clips outside the trim are dropped.",
+    trim: "Cut off the warm-up before the first serve and anything after the last point. Play to each moment and press Match starts here (S) or Match ends here (E), or drag the white handles. Next saves it, and drops clips outside.",
     clips: "Look at each clip marked “check”. Press Looks right (L) or Not a clip (X), or Fix start or end (A). Add any rally that was missed with Add a missed rally here (N).",
     find: "Nothing to do here but wait: the computer looks through the video and follows each player. It takes about as long as the whole video, sometimes twice that. You can leave this page; the next step unlocks when players are found.",
     names: "Name each person once: type a name and press Enter. Press Other team for opponents, and leave repeats and anyone you don’t care about. If a card shows two people, click the pictures of the second one, then Split. Then press Fill in the rest to name everyone’s other cards and clips.",
-    guesses: "Clips it wasn’t sure about, one player at a time. Take out the wrong pictures and confirm the rest, until no pictures are left. Not sure? Take it out: it stays unnamed or comes back under another player.",
+    guesses: "Take out the pictures that aren’t them, then press Enter to name the rest. Not sure? Take it out: it stays unnamed or comes back under another player.",
     rallies: "For each rally, say who touched the ball at each marked moment, then who won the point and how.",
     check: "These can’t be right by the rules, or rarely are. Watch each one, then fix it, or say it’s right as it is.",
     stats: "See each player’s time and place on court, or export the video.",
@@ -36,6 +37,10 @@
     .guide { position: sticky; top: 0; z-index: 60; background: #1d2024; border-bottom: 1px solid #3a3e45; padding: 8px 16px;
       font: 14px system-ui, sans-serif; color: #e8e8e8; }
     .guide .steps { display: flex; flex-wrap: wrap; gap: 4px; }
+    .guide .steps { align-items: center; }
+    .guide .videos { color: #9aa0a6; text-decoration: none; padding: 4px 9px 4px 0; }
+    .guide .videos:hover { color: #e8e8e8; }
+    .guide .videoName { flex: 1 1 0; min-width: 120px; text-align: right; color: #9aa0a6; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .guide button { background: none; color: #9aa0a6; border: 1px solid transparent; border-radius: 6px; padding: 4px 9px;
       font: inherit; cursor: pointer; }
     .guide button:hover { border-color: #8ab4f8; }
@@ -225,6 +230,10 @@
       chip.disabled = chip.title !== "";
       steps.append(chip);
     });
+    // The same way out and the same name on every page, so it is always clear which video this is.
+    if (state.library) steps.prepend(Object.assign(document.createElement("a"), { className: "videos", href: "/", textContent: "← Videos" }));
+    if (state.name) steps.append(Object.assign(document.createElement("span"), { className: "videoName", textContent: state.name.replace(DATE_FIRST, ""), title: state.name }));
+    document.title = [shown.title, state.name].filter(Boolean).join(" · ");
     const now = document.createElement("div");
     now.className = "now";
     now.append(Object.assign(document.createElement("span"), { className: "what", textContent: WHAT_TO_DO[shown.name] }),

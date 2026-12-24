@@ -137,9 +137,6 @@
   .card h3 { margin: 0 0 6px; font-size: 15px; font-weight: 600; }
   kbd { display: inline-block; margin-left: 6px; padding: 0 5px; min-width: 10px; border: 1px solid #666; border-bottom-width: 2px; border-radius: 3px; background: #1a1c1f; color: #c8c8c8; font: 11px/16px ui-monospace, monospace; text-align: center; }
   button:disabled { opacity: 0.4; cursor: default; }
-  #libraryLink { color: #9aa0a6; font-size: 13px; text-decoration: none; margin-right: 12px; }
-  #libraryLink:hover { color: #e8e8e8; }
-  #videoName { color: #9aa0a6; font-weight: 400; font-size: 0.7em; }
   .courtTime { display: none; position: absolute; left: 10px; bottom: 8px; z-index: 5; padding: 2px 8px; border-radius: 4px; background: rgba(0, 0, 0, 0.7); font-variant-numeric: tabular-nums; pointer-events: none; }
   body[data-step="court"] .courtTime { display: block; }
   .handle { z-index: 2; position: absolute; top: -6px; bottom: -6px; width: 12px; margin-left: -6px; background: #fff; border-radius: 3px; cursor: ew-resize; }
@@ -242,7 +239,7 @@
   .hint { color: #9aa0a6; font-size: 13px; }
   .row { display: flex; }
   /* Step tools on the left, the video in the middle, clips on the right; the rest folds into More tools. */
-  .layout { display: grid; grid-template-columns: 280px minmax(0, 1fr) 240px; gap: 12px 16px; align-items: start;
+  .layout { display: grid; grid-template-columns: 280px minmax(0, 1fr) 240px; gap: 12px 16px; align-items: start; margin-top: 12px;
     grid-template-areas: "tools main side" "info main side" "more more more"; grid-template-rows: auto 1fr auto; }
   .stepTools { grid-area: tools; display: flex; flex-direction: column; gap: 8px; }
   .stepTools h2 { font-size: 14px; margin: 0; font-weight: 600; }
@@ -254,6 +251,13 @@
   .stepTools button { white-space: nowrap; padding: 5px 8px; }
   .stepTools .hint, .stepTools .card .row:first-child { margin-top: 0; }
   .layout > aside .legend { display: block; font-size: 12px; line-height: 1.6; color: #9aa0a6; }
+  .trimEdges { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; width: 100%; }
+  #trimPanel { flex-direction: column; align-items: stretch; }
+  #trimPanel .chosen { border-color: #ffd166; }
+  /* The list of clips, and what its colours mean, only where clips are worked on. */
+  body:is([data-step="trim"], [data-step="find"]) .layout > aside, body[data-step="trim"] :is(#back5, #forward5) { display: none; }
+  body:is([data-step="trim"], [data-step="find"]) .layout { grid-template-columns: 280px minmax(0, 1fr); grid-template-areas: "tools main" "info main" "more more"; }
+  body[data-step="find"] .layout > main > :not(.player) { display: none; }
   .videoInfo { grid-area: info; }
   .videoInfo .statusLine { flex-direction: column; gap: 2px; }
   .layout > aside { grid-area: side; }
@@ -291,9 +295,8 @@
     .layout > aside { position: static; max-height: none; min-height: 0; }
     #clipList, #guessPlayers { flex: 0 1 auto; min-height: 0; }
   }
-  header { display: flex; align-items: baseline; gap: 16px; margin-bottom: 10px; }
-  header h1 { font-size: 17px; margin: 0; font-weight: 600; }
-  #stats { color: #9aa0a6; font-size: 13px; }
+  .stepHead { display: flex; align-items: center; }
+  body:not([data-step="clips"], [data-step="stats"]) #stats { display: none; }
   .group { display: inline-flex; gap: 4px; align-items: center; padding-right: 10px; border-right: 1px solid #3a3d42; }
   .group:last-child { border-right: none; }
   .group > .label { color: #9aa0a6; font-size: 12px; margin-right: 2px; text-transform: uppercase; letter-spacing: 0.04em; }
@@ -314,22 +317,21 @@
 </style>
 </head>
 <body>
-<header><a id="libraryLink" href="/" hidden>&larr; All videos</a><h1>Rally editor <span id="videoName"></span></h1><span id="stats"></span><button id="keysButton" class="keysButton" title="Keyboard shortcuts (key: ?)">Keys ?</button></header>
 <div class="layout">
 <section class="stepTools" id="stepTools">
-  <h2 id="stepToolsTitle">Tools</h2>
+  <div class="stepHead"><h2 id="stepToolsTitle">Tools</h2><button id="keysButton" class="keysButton" title="Keyboard shortcuts (key: ?)">Keys ?</button></div>
   <p class="hint" id="stepHint"></p>
+  <p class="hint" id="stats"></p>
 <div class="row" id="trimPanel" style="display:none">
-  <button id="pickStart">Start</button>
-  <button id="pickEnd">End</button>
-  <span class="sep">|</span>
-  <button id="stepBack">&#9664; 1 s</button>
-  <button id="stepForward">1 s &#9654;</button>
-  <button id="setActive">Set</button>
-  <span class="sep">|</span>
+  <button id="startsHere" class="main">Match starts here</button>
+  <button id="endsHere" class="main">Match ends here</button>
+  <span class="trimEdges">
+    <button id="pickStart" title="Go to where the match starts">Starts at <strong id="trimStartText"></strong></button>
+    <button id="pickEnd" title="Go to where the match ends">Ends at <strong id="trimEndText"></strong></button>
+  </span>
+  <span class="trimEdges"><button id="stepBack">&#9664; 1 s</button> <button id="stepForward">1 s &#9654;</button></span>
   <button id="save">Save</button>
   <button id="back">Back</button>
-  <span>Active: <strong id="activeText">start</strong></span>
 </div>
 <div class="card" id="clipBar">
   <div class="row"><span>Clip <strong id="clipText">none</strong></span></div>
@@ -510,9 +512,6 @@
 </main>
 <div class="videoInfo">
 <div class="statusLine">
-  <span>Time <strong id="now">0.0</strong>s</span>
-  <span>Match trim <strong id="trimText"></strong></span>
-  <span>Showing <strong id="viewText"></strong></span>
   <span id="status"></span>
 </div>
 </div>
@@ -969,8 +968,8 @@
     placePlayhead();
     renderClipHandles();
     renderClipText();
-    document.getElementById("trimText").textContent = `${trim.start.toFixed(1)}s to ${trim.end.toFixed(1)}s`;
-    document.getElementById("viewText").textContent = `${view.start.toFixed(0)}s to ${view.end.toFixed(0)}s`;
+    document.getElementById("trimStartText").textContent = clock(trim.start);
+    document.getElementById("trimEndText").textContent = clock(trim.end);
   }
 
   function dragHandle(which, handle) {
@@ -999,7 +998,8 @@
     requestSeek(secondsFromClientX(event.clientX));
   });
 
-  function setActiveToPlayhead() {
+  function trimToPlayhead(which) {
+    activeTrim = which;
     if (activeTrim === "start") {
       trim.start = Math.min(video.currentTime, trim.end - MIN_TRIM_GAP);
       showStartZoom();
@@ -1007,14 +1007,15 @@
       trim.end = Math.max(video.currentTime, trim.start + MIN_TRIM_GAP);
       showEndZoom();
     }
+    writeAddress();
     window.refreshGuide();
-    showSnackbar(`${activeTrim === "start" ? "Trim start" : "Trim end"} set to ${video.currentTime.toFixed(1)}s`);
+    showSnackbar(`The match ${which}s at ${clock(which === "start" ? trim.start : trim.end)}. ${which === "start" ? "Now find where it ends." : "Press Next when both are right."}`);
   }
 
   function setActive(which) {
     activeTrim = which;
     writeAddress();
-    document.getElementById("activeText").textContent = which;
+    for (const [id, edge] of [["pickStart", "start"], ["pickEnd", "end"]]) document.getElementById(id).classList.toggle("chosen", which === edge);
     if (which === "start") showStartZoom(); else showEndZoom();
     requestSeek(which === "start" ? trim.start : trim.end);
   }
@@ -1038,7 +1039,8 @@
   document.getElementById("back").addEventListener("click", () => showPanel(false));
   document.getElementById("pickStart").addEventListener("click", () => setActive("start"));
   document.getElementById("pickEnd").addEventListener("click", () => setActive("end"));
-  document.getElementById("setActive").addEventListener("click", setActiveToPlayhead);
+  document.getElementById("startsHere").addEventListener("click", () => trimToPlayhead("start"));
+  document.getElementById("endsHere").addEventListener("click", () => trimToPlayhead("end"));
   document.getElementById("stepBack").addEventListener("click", () => stepBy(-SECOND));
   document.getElementById("stepForward").addEventListener("click", () => stepBy(SECOND));
 
@@ -1262,7 +1264,6 @@
     if (!video.paused && video.currentTime >= currentRange().end) video.pause();
     if (!video.paused && !adjusting && playRange === null) followPlayback();
     applyFastForward();
-    document.getElementById("now").textContent = video.currentTime.toFixed(1);
     if (duration > 0) followPlayhead();
   });
 
@@ -1854,7 +1855,8 @@
     { id: "adjustReject", keys: ["X"], badge: "X", label: "Not a clip" },
     { id: "stepBack", keys: ["ArrowLeft"], badge: "\u2190", label: "Back 1 s" },
     { id: "stepForward", keys: ["ArrowRight"], badge: "\u2192", label: "Forward 1 s" },
-    { id: "setActive", keys: ["S"], badge: "S", label: "Set the selected edge here" },
+    { id: "startsHere", keys: ["S"], badge: "S", label: "The match starts here" },
+    { id: "endsHere", keys: ["E"], badge: "E", label: "The match ends here" },
     { id: "back", keys: ["Escape"], badge: "Esc", label: "Close the trim panel" },
   ];
 
@@ -3872,7 +3874,9 @@
     const done = playSamples(inScope.filter(isDone));
     const left = namingQueue().length;
     const share = total ? Math.round((100 * done) / total) : 0;
-    note.textContent = `${share}% of time on court named. ${left === 0 ? "Every clip left is under 2 seconds" : `${left} clips without a name`}.`;
+    // The bar at the top says the share for the rallies, which is the one that opens the next step.
+    const named = document.body.dataset.step === "guesses" ? "" : `${share}% of time on court named. `;
+    note.textContent = `${named}${left === 0 ? "Every clip left is under 2 seconds" : `${left} clips without a name`}.`;
   }
 
   // Undo for names: each save first records the roster as it was at the previous save.
@@ -5098,7 +5102,6 @@
   });
 
   async function load() {
-    showLibraryLink();
     showRunningRender();
     const data = await readSaved("/api/spans");
     duration = data.duration;
@@ -5116,7 +5119,6 @@
     const savedTime = Number(new URLSearchParams(window.location.search).get("t"));
     if (autoSpans.length && !(savedTime > 0)) selectClip(0, true);
     updateOverlay();
-    setStatus(`${autoSpans.length} rally clips.`);
     await restoreFromAddress();
   }
 
@@ -5180,12 +5182,9 @@
   }
 
   // The left column holds only the tools of the guided step this page was opened for (`step` in the address).
+  // What to do is said once, in the bar at the top.
   const STEP_TOOLS = {
-    court: ["Court", "Fit the court in the big view. Save and go on from the bar at the top."],
-    trim: ["Trim", "Play to where the match starts, press Start then Set; the same for End. Then Save."],
-    clips: ["Clip", "Go through the clips marked check: Looks right, Not a clip, or drag its ends on the timeline."],
-    find: ["Find players", "Start it from the bar at the top. It runs in the background; you can leave this page."],
-    guesses: ["Check guesses", "Take out the pictures that aren't them, then press Enter to name the rest. Edit player list, under More tools, renames or joins people."],
+    court: ["Court", ""], trim: ["Trim", ""], clips: ["Clip", ""], find: ["Find players", ""], guesses: ["Check guesses", ""],
     stats: ["Export", "Export the saved clips from More tools below."],
   };
   const JUST_WATCHING = ["Watching", "Pick a step at the top to change something."];
@@ -5247,16 +5246,6 @@
   video.addEventListener("timeupdate", () => {
     if (Date.now() - lastAddressWrite > ADDRESS_WRITE_SECONDS * 1000) writeAddress();
   });
-  async function showLibraryLink() {
-    const state = await (await fetch("/api/library")).json();
-    if (!state.library) return;
-    document.getElementById("libraryLink").hidden = false;
-    const current = state.videos[state.current];
-    if (current) {
-      document.getElementById("videoName").textContent = "· " + current.name;
-      document.title = current.name + " · Rally editor";
-    }
-  }
   load();
 </script>
 <div id="snackbar" popover="manual"></div>

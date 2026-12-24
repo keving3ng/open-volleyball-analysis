@@ -227,8 +227,12 @@ class EditorSession:
     def guide(self, files: EditorFiles) -> dict[str, object]:
         """The open video's steps, for the bar at the top of every page."""
         review = files.spans_json.parent
-        return {"video": self.current_video_id(), "steps": guide_state(review, files.ball_track),
+        return {"video": self.current_video_id(), "name": self._current_name(), "library": self.has_library, "steps": guide_state(review, files.ball_track),
                 "find_players": asdict(self.find_players_job.status(review.parent))}
+
+    def _current_name(self) -> str:
+        videos = self._library.listing() if self._library else []
+        return next((str(video["name"]) for video in videos if video["id"] == self._current_id), "")
 
     def thumbnail(self, index: int) -> Path | None:
         return self._library.thumbnail(index) if self._library else None

@@ -55,7 +55,7 @@
       cell(person.touches, true), cell(person.serves, true),
     ]));
     return [
-      element("p", { className: "note", textContent: "Everyone named in any video, matched by name. Time and rallies come from the names; touches and serves from the Touches step." }),
+      element("p", { className: "note", textContent: "Everyone named in any video, matched by name. Time and rallies come from the names; touches and serves from the Label rallies step." }),
       element("table", {}, [headerRow(["Name", "Games", "Time on court", "Rallies", "Touches", "Serves"], 1), ...rows]),
     ];
   }

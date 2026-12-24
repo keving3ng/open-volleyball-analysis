@@ -45,3 +45,18 @@ def test_a_trim_that_cuts_a_clip_can_be_dragged_again(trimming: Page) -> None:
     before = trimming.evaluate("trim.start")
     _drag_start(trimming, 60)
     assert trimming.evaluate("trim.start") > before
+
+
+def test_the_match_is_trimmed_with_two_presses(trimming: Page, match: Match) -> None:
+    trimming.evaluate("requestSeek(3)")
+    trimming.wait_for_function("Math.abs(video.currentTime - 3) < 0.1 && !video.seeking")
+    trimming.keyboard.press("s")
+    trimming.evaluate("requestSeek(duration - 4)")
+    trimming.wait_for_function("Math.abs(video.currentTime - duration + 4) < 0.1 && !video.seeking")
+    trimming.keyboard.press("e")
+    end = trimming.evaluate("duration") - 4
+    trimming.get_by_role("button", name="Next: Check clips").click()
+    trimming.wait_for_url("**step=clips**")
+    saved = json.loads((match.review / "trim.json").read_text())
+    assert saved["trim_start"] == pytest.approx(3, abs=0.1)
+    assert saved["trim_end"] == pytest.approx(end, abs=0.1)

@@ -5,12 +5,9 @@
 <title>Label rallies</title>
 <style>
   body { margin: 0; background: #15171a; color: #e8e8e8; font: 14px system-ui, sans-serif; }
-  header { display: flex; gap: 16px; align-items: baseline; padding: 10px 16px; }
-  header h1 { font-size: 16px; margin: 0; }
-  header a { color: #8ab4f8; }
   /* The same places as the editor: this step's tools left, the video in the middle, the list right; one screen. */
   body { height: 100vh; display: flex; flex-direction: column; overflow: hidden; }
-  main { flex: 1; min-height: 0; display: grid; grid-template-columns: 300px minmax(0, 1fr) 200px; gap: 16px; padding: 0 16px 12px; }
+  main { flex: 1; min-height: 0; display: grid; grid-template-columns: 300px minmax(0, 1fr) 200px; gap: 16px; padding: 12px 16px; }
   @media (max-width: 1200px) { main { grid-template-columns: 250px minmax(0, 1fr) 160px; } }
   .centre { min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 10px; }
   .fixNote { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 12px; border-radius: 6px;
@@ -109,11 +106,6 @@
 </style>
 </head>
 <body>
-<header>
-  <h1>Label rallies</h1>
-  <span id="progress" class="note"></span>
-  <a href="/">All videos</a>
-</header>
 <main>
   <div class="side">
     <div id="touchStep">
@@ -190,6 +182,7 @@
     </div>
   </div>
   <div class="right">
+    <p id="progress" class="note"></p>
     <h2 id="listTitle">Rallies</h2>
     <ol class="rallyList" id="rallyList"></ol>
   </div>

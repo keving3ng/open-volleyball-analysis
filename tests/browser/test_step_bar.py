@@ -146,7 +146,7 @@ def test_a_name_typed_without_enter_is_saved_on_leaving_it(page: Page, match: Ma
     page.goto(match.rallies_page)
     page.wait_for_function("window.nobodyLeftToName && cards.length === 1")
     page.get_by_placeholder("Name").press_sequentially("Sam")
-    page.get_by_role("heading", name="Who's playing").click()
+    page.locator("#progress").click()
     expect(page.locator(".card.done")).to_have_count(1)
     assert [answer["name"] for answer in saved] == ["Sam"]
 
@@ -418,3 +418,10 @@ def test_a_shut_step_cannot_be_opened_by_its_address(page: Page, match: Match, a
     page.goto(match.address + address, wait_until="commit")  # it is sent on while still loading
     expect(page.locator("#courtSkip")).to_be_visible()
     expect(page.locator(".guide .steps .current")).to_contain_text("Fit the court")
+
+
+@pytest.mark.parametrize("step", ["edit?step=clips&", "rallies?", "people?", "stats?"])
+def test_every_page_says_which_video_it_is_and_leads_back(page: Page, match: Match, step: str) -> None:
+    page.goto(f"{match.address}/{step}video={VIDEO_ID}")
+    expect(page.locator(".guide .videoName")).not_to_be_empty()
+    expect(page.get_by_role("link", name="← Videos")).to_have_count(1)

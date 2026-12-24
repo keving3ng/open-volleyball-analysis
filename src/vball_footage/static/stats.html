@@ -5,10 +5,7 @@
 <title>Stats</title>
 <style>
   body { margin: 0; background: #15171a; color: #e8e8e8; font: 14px system-ui, sans-serif; }
-  header { display: flex; gap: 16px; align-items: baseline; padding: 10px 16px; }
-  h1 { font-size: 16px; margin: 0; }
-  header a { color: #8ab4f8; }
-  main { padding: 0 16px 24px; }
+  main { padding: 12px 16px 24px; }
   h2 { font-size: 14px; margin: 20px 0 8px; }
   .note { color: #aaa; margin: 0 0 12px; max-width: 80ch; }
   .tiles, .cards { display: flex; flex-wrap: wrap; gap: 12px; }
@@ -34,10 +31,6 @@
 </style>
 </head>
 <body>
-<header>
-  <h1>Stats</h1>
-  <a href="/" id="back">Back to the editor</a>
-</header>
 <main>
   <section id="team"></section>
   <h2>Players</h2>
@@ -216,9 +209,6 @@
     document.getElementById("cards").replaceChildren(...players.map((player) => playerCard(player, court)));
   }
 
-  document.getElementById("back").addEventListener("click", (event) => {
-    if (history.length > 1) { event.preventDefault(); history.back(); }
-  });
   load();
 </script>
 <script src="/guide.js"></script>

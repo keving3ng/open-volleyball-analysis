@@ -291,7 +291,8 @@ def test_a_picture_never_answered_does_not_hold_up_the_rest(page: Page, match: M
     page.route("**/api/stretch*", lambda route: route.abort())
     _finish(match, "trim", "clips", "names")
     page.goto(f"{match.address}/edit?video={VIDEO_ID}&mode=players&step=guesses")
-    page.wait_for_function("guessesLeft !== null && picturesLoading === 0")  # its own are done
+    page.wait_for_function("""guessesLeft !== null && !picturesLoading && !quickLoading
+      && !picturesWaiting.length && !quickWaiting.length && !picturesForLater.length""")  # its own are done
     page.evaluate("""() => {
       window.asked = [];
       for (let at = 0; at < 3; at += 1) loadPicture({ set src(url) { window.asked.push(url); } }, `picture ${at}`);

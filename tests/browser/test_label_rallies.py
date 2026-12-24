@@ -1,6 +1,7 @@
 """Label rallies: adding, moving, dragging and naming touches, the timeline, and what a reload keeps."""
 
 import json
+import re
 
 import pytest
 from conftest import BLOCKED, HITS, LONG, SHORT, Match, open_other_video
@@ -731,3 +732,13 @@ def test_a_nickname_shows_on_the_button_and_the_ball(rally: Page, match: Match) 
     _press_and_save(rally, "1")
     rally.evaluate("focusOn(0)")
     expect(rally.locator("#ballName")).to_have_text(named)
+
+
+def test_the_other_teams_touches_have_their_own_colour(rally: Page) -> None:
+    markers = rally.locator("#bar .marker")
+    rally.keyboard.press("1")
+    rally.keyboard.press("o")
+    expect(markers.nth(0)).not_to_have_class(re.compile("theirs"))
+    expect(markers.nth(1)).to_have_class(re.compile("theirs"))
+    ours, theirs = (markers.nth(place).evaluate("(marker) => getComputedStyle(marker).backgroundColor") for place in (0, 1))
+    assert ours != theirs

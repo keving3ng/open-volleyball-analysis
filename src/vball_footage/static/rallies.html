@@ -32,6 +32,7 @@
   .ballMark #ballName { top: auto; bottom: 48px; background: #ffdc3c; color: #15171a; font-size: 15px; font-weight: 700; padding: 3px 9px;
     box-shadow: 0 0 0 2px rgba(0,0,0,0.6); }
   .ballMark #ballName.named { background: #4caf50; }
+  .ballMark #ballName.named.theirs { background: #f0a35e; }
   .ballMark #ballName.unsure { background: rgba(0,0,0,0.75); color: #ffdc3c; font-weight: 500; }
   .ballMark.high #ballName { bottom: auto; top: 72px; }
   .ballMark.atLeft span { left: 0; transform: none; }
@@ -98,6 +99,7 @@
   .marker.labelled { background: #4caf50; border-color: #4caf50; }
   .marker.serve { border-radius: 3px; border-color: #c792ea; }
   .marker.serve.labelled { background: #c792ea; }
+  .marker.labelled.theirs { background: #f0a35e; border-color: #f0a35e; }  /* the other team's, the serve too */
   .marker.focus { outline: 3px solid #8ab4f8; outline-offset: 1px; z-index: 1; }
   /* The stretch playing over and over. */
   .loopBand { position: absolute; top: 0; bottom: 0; background: rgba(138,180,248,0.16); border: solid #8ab4f8; border-width: 0 2px;
@@ -118,6 +120,7 @@
   .trimHandle::before { content: ""; position: absolute; inset: 0 -8px; }  /* easier to catch */
   .trimTouch { position: absolute; top: 50%; width: 12px; height: 12px; margin: -6px 0 0 -6px; border-radius: 50%; box-sizing: border-box; border: 2px solid #ffdc3c; pointer-events: none; }
   .trimTouch.labelled { background: #4caf50; border-color: #4caf50; }
+  .trimTouch.labelled.theirs { background: #f0a35e; border-color: #f0a35e; }
   .trimTouch.dropped { opacity: 0.3; }
   .trimHead { position: absolute; top: 0; bottom: 0; width: 2px; background: #fff; pointer-events: none; }
   .trimButtons { display: flex; align-items: center; gap: 8px; }
@@ -775,17 +778,21 @@
   // The same rules are in turn_rules.py, for scoring: a test holds the two together.
   const TOUCHES_A_TURN = 3;
 
+  function isTheirs(playerId) {
+    return playerId === OTHER_TEAM;
+  }
+
   function isTheirTurn(index) {
     // Whether the other team should touch it next, from the touches named before: a serve goes to the other side, and a
     // side then has three touches. Right for 149 of 167 hand-labelled touches on two videos. null: can't tell.
     const before = items.slice(0, index).map((item) => item.player);
     const last = before[before.length - 1];
     if (last === undefined || last === null) return null;
-    const isTheirs = last === OTHER_TEAM;
+    const wasTheirs = isTheirs(last);
     let run = 1;
-    while (run < before.length && before[index - 1 - run] && (before[index - 1 - run] === OTHER_TEAM) === isTheirs) run += 1;
+    while (run < before.length && before[index - 1 - run] && isTheirs(before[index - 1 - run]) === wasTheirs) run += 1;
     const isTurnOver = run === before.length || run >= TOUCHES_A_TURN;  // all one side's so far: that was the serve
-    return isTurnOver ? !isTheirs : isTheirs;
+    return isTurnOver ? !wasTheirs : wasTheirs;
   }
 
   function firstJustTouchedIt(item) {
@@ -825,9 +832,9 @@
     // That the first guess is right, from 0 to 1; null when nothing before it says whose turn it is.
     const index = items.indexOf(item);
     if (index === 0) return item.chance ?? null;
-    const isTheirs = isTheirTurn(index);
-    if (isTheirs === null) return null;
-    if (!isTheirs) return (firstJustTouchedIt(item) ? item.chance_of_second : item.chance) ?? null;
+    const isTheirNext = isTheirTurn(index);
+    if (isTheirNext === null) return null;
+    if (!isTheirNext) return (firstJustTouchedIt(item) ? item.chance_of_second : item.chance) ?? null;
     if (items[index - 1].player === OTHER_TEAM) return THEIR_CHANCE.playingOn;
     return index === 1 ? THEIR_CHANCE.receiving : THEIR_CHANCE.ballCameOver;
   }
@@ -846,6 +853,7 @@
     const chance = suggested ? chanceOf(item) : null;
     const isSure = chance !== null && chance >= SURE && !checkFor(item);
     label.classList.toggle("named", isNamed);
+    label.classList.toggle("theirs", isNamed && isTheirs(item.player));
     label.classList.toggle("unsure", Boolean(suggested) && !isSure);
     const percent = chance === null ? "" : ` ${Math.round(chance * 20) * 5}%`;  // to the nearest 5: it's no more exact than that
     label.textContent = isNamed ? nameOf(item.player) : suggested ? `${nameOf(suggested)}${percent}${isSure ? " ↵" : ""}` : "";
@@ -879,6 +887,7 @@
     const markers = items.map((item, index) => {
       const marker = document.createElement("div");
       marker.className = "marker" + (index === 0 ? " serve" : "") + (item.player !== undefined ? " labelled" : "") + (index === focus ? " focus" : "");
+      marker.classList.toggle("theirs", isTheirs(item.player));
       if (index === 0) marker.title = "The serve";
       marker.style.left = `${((item.t - rally.start) / span) * 100}%`;
       marker.textContent = item.player ? (shortNames[item.player] || "?") : "";
@@ -1644,6 +1653,7 @@
       const dot = document.createElement("div");
       dot.className = "trimTouch";
       dot.classList.toggle("labelled", item.player !== undefined);
+      dot.classList.toggle("theirs", isTheirs(item.player));
       dot.dataset.t = item.t;
       return dot;
     }));

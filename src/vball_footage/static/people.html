@@ -29,8 +29,10 @@
   .lineup .theirs span { background: #f0a35e; }
   .lineup .person[aria-pressed="true"] { border-color: #ffdc3c; border-width: 4px; z-index: 1; }
   .lineup .person[aria-pressed="true"] span { background: #ffdc3c; }
-  .lineup .closeUp { display: block; height: 200px; margin: 12px auto 0; border-radius: 6px; }
+  .lineup .closeUpPlace { height: 200px; margin-bottom: 12px; display: flex; align-items: center; justify-content: center; }
+  .lineup .closeUp { display: block; height: 100%; border-radius: 6px; }
   .lineup .closeUp[hidden] { display: none; }
+  .lineup .closeUp:not([hidden]) + .note { display: none; }
   .lineup h2 { font-size: 14px; margin: 0 0 6px; }
   .lineup h2.theirsTitle { color: #f0a35e; margin-top: 14px; }
   .lineup h2.oursTitle { color: #81c995; }
@@ -89,16 +91,19 @@
     <button type="button" id="lineupNext"></button>
     <button type="button" id="lineupKeep" class="picked" hidden></button>
     <button type="button" id="lineupAside" hidden></button>
-    <span class="note">Click a person, type their name, press Enter. Position is optional. <span id="lineupNote"></span></span>
+    <span class="note">Click a person, type their name, press Enter. Position is optional, and fills itself in once only one kind is left on a team. <span id="lineupNote"></span></span>
   </div>
   <div class="who">
     <div class="picture" id="lineupPicture"><img alt="Both teams at the start of a rally"></div>
     <div>
+      <div class="closeUpPlace">
+        <img class="closeUp" id="lineupCloseUp" alt="The person being named, close up" hidden>
+        <span class="note">Click a person to see them close up.</span>
+      </div>
       <h2 class="oursTitle" id="lineupOursTitle"></h2>
       <div id="lineupOurs"></div>
       <h2 class="theirsTitle" id="lineupTheirsTitle"></h2>
       <div id="lineupTheirs"></div>
-      <img class="closeUp" id="lineupCloseUp" alt="The person being named, close up" hidden>
     </div>
   </div>
 </section>
@@ -675,6 +680,7 @@
   document.getElementById("teamForm").addEventListener("submit", addNewcomer);
   load().then(() => { if (window.refreshGuide) window.refreshGuide(); });  // the bar can load after the people
 </script>
+<script src="/positions.js"></script>
 <script src="/teams.js"></script>
 <script src="/guide.js"></script>
 <script src="/dock.js"></script>

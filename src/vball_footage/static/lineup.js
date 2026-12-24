@@ -1,7 +1,6 @@
 // Who's who: one still with everybody in it, so the two teams are named and told apart at a glance.
 // Uses the naming page's cards: naming someone in the picture answers the card their clip is on.
 (() => {
-  const POSITIONS = [["", "Position"], ["setter", "Setter"], ["outside", "Outside"], ["middle", "Middle"], ["opposite", "Opposite"], ["libero", "Libero"]];
   const PICTURE_WIDTH = 1920, PICTURE_HEIGHT = 1080;  // boxes are in these pixels, whatever the video's size
   const panel = document.getElementById("lineup"), picture = document.getElementById("lineupPicture");
   const sideButtons = [...document.querySelectorAll("#lineupSides button")];
@@ -43,6 +42,14 @@
     (isOurs ? team : opponents).add(name);
   }
 
+  function takeBack(wrong, right) {
+    // It was the wrong name: their position goes with them to the right one.
+    team.delete(wrong);
+    opponents.delete(wrong);
+    if (positions[wrong] && !positions[right]) positions[right] = positions[wrong];
+    delete positions[wrong];
+  }
+
   function boxFor(person, index) {
     const button = Object.assign(document.createElement("button"), { type: "button", className: `person ${isMine(person) ? "ours" : "theirs"}` });
     const [left, top, right, bottom] = person.box;
@@ -58,19 +65,22 @@
     return button;
   }
 
-  function positionFor(person) {
-    const select = document.createElement("select");
-    select.setAttribute("aria-label", `Position of ${nameOf(person)}`);
-    select.append(...POSITIONS.map(([value, text]) => new Option(text, value)));
-    select.value = positions[nameOf(person)] || "";
-    select.addEventListener("change", () => {
-      if (select.value) positions[nameOf(person)] = select.value; else delete positions[nameOf(person)];
-      saveSides();
-    });
-    return select;
+  function sayPosition(person, position) {
+    const name = nameOf(person);
+    if (position) positions[name] = position; else delete positions[name];
+    if (!team.has(name) && !opponents.has(name)) putOnSide(name, isMine(person));  // a position is kept only for someone on a team
+    draw();
+    person.position.focus();
+    saveSides();
   }
 
-  function rowFor(person, index) {
+  function positionsFollowing(people) {
+    // For those on one side of the net in this picture.
+    const names = [...new Set(people.map(nameOf).filter(Boolean))];
+    return window.playerPositions.following(names, positions, people.length);
+  }
+
+  function rowFor(person, index, follows) {
     const row = Object.assign(document.createElement("div"), { className: "row" });
     row.append(Object.assign(document.createElement("span"), { className: "number", textContent: index + 1 }));
     const input = Object.assign(document.createElement("input"), { maxLength: 60, autocomplete: "off", placeholder: "Name",
@@ -84,7 +94,9 @@
     person.input = input;
     row.append(nameBox({}, input, (name) => nameThem(person, name)));
     input.setAttribute("aria-label", `Name of person ${index + 1}`);
-    if (nameOf(person)) row.append(positionFor(person));
+    if (!nameOf(person)) return row;
+    person.position = window.playerPositions.select(nameOf(person), positions[nameOf(person)], follows[nameOf(person)], (position) => sayPosition(person, position));
+    row.append(person.position);
     return row;
   }
 
@@ -110,8 +122,9 @@
     picture.querySelectorAll(".person").forEach((button) => button.remove());
     picture.append(...people.map(boxFor));
     for (const [id, isOurs] of [["lineupOurs", true], ["lineupTheirs", false]]) {
+      const follows = positionsFollowing(people.filter((person) => isMine(person) === isOurs));
       document.getElementById(id).replaceChildren(...people.map((person, index) => [person, index])
-        .filter(([person]) => isMine(person) === isOurs).map(([person, index]) => rowFor(person, index)));
+        .filter(([person]) => isMine(person) === isOurs).map(([person, index]) => rowFor(person, index, follows)));
     }
     drawChoices(people);
     const keep = document.getElementById("lineupKeep"), unsaid = withoutTeam();
@@ -167,7 +180,7 @@
     const { people } = stills[shown];
     const next = people.slice(people.indexOf(person) + 1).find(needsName);
     if (name) {
-      if (person.answered) { team.delete(person.answered); opponents.delete(person.answered); }  // it was the wrong name
+      if (person.answered && person.answered !== name) takeBack(person.answered, name);
       person.answered = name;
       putOnSide(name, isMine(person));
     }

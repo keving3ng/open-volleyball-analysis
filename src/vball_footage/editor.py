@@ -389,7 +389,7 @@ def make_handler(session: EditorSession, port: int) -> type[BaseHTTPRequestHandl
                 self.end_headers()
             elif route.path in ("/rallies", "/check", "/stats", "/people"):
                 self._send_step_page(route)
-            elif route.path in ("/guide.js", "/newer_version.js", "/dock.js", "/teams.js", "/court_camera.js", "/lineup.js"):
+            elif route.path in ("/guide.js", "/newer_version.js", "/dock.js", "/teams.js", "/court_camera.js", "/lineup.js", "/positions.js"):
                 self._send_bytes((STATIC_DIR / route.path.removeprefix("/")).read_bytes(), "text/javascript; charset=utf-8")
             elif route.path == "/api/version":
                 self._send_bytes(json.dumps({"version": app_version(), "video": session.current_video_id()}).encode(), "application/json")

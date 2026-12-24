@@ -86,6 +86,68 @@ def test_a_corrected_name_leaves_the_team_list(page: Page, match: Match) -> None
     assert [answer["name"] for answer in saved] == ["Wrong", "Right"]
 
 
+def test_a_corrected_name_keeps_the_position(page: Page, match: Match) -> None:
+    _open(page, match, FIRST)
+    _name(page, "Wrong")
+    with page.expect_response("**/api/people/team"):
+        page.get_by_label("Position of Wrong").select_option("middle")
+    page.get_by_role("button", name="Wrong", exact=True).first.click()
+    _name(page, "Right")
+    assert _sheet(match)["positions"] == {"Right": "middle"}
+
+
+def test_a_position_puts_someone_named_before_on_the_team_they_stand_with_so_it_is_kept(page: Page, match: Match) -> None:
+    named = {"t": 5.0, "people": [_person(1, 200, "near", "Ana Lima"), _person(2, 600, "far", "Zed")]}
+    _open(page, match, named)
+    with page.expect_response("**/api/people/team"):
+        page.get_by_label("Position of Zed").select_option("setter")
+    assert _sheet(match) == {"team": [], "opponents": ["Zed"], "positions": {"Zed": "setter"}, "knows_both": False}
+    expect(page.get_by_label("Position of Zed")).to_be_focused()
+
+
+SIX = ["Ana", "Bo", "Cy", "Di", "Ed", "Flo"]
+
+
+def test_the_last_positions_on_a_team_fill_themselves_in_and_change_with_what_is_said(page: Page, match: Match) -> None:
+    six = {"t": 5.0, "people": [_person(track, 100 * track, "near", name) for track, name in enumerate(SIX, start=1)]}
+    said = {"Ana": "setter", "Bo": "outside", "Cy": "outside", "Di": "middle"}
+    _open(page, match, six, team=SIX, positions=said)
+    expect(page.get_by_label("Position of Ed")).to_have_value("")  # a middle and an opposite are left: either could be either
+    with page.expect_response("**/api/people/team"):
+        page.get_by_label("Position of Ed").select_option("middle")
+    expect(page.get_by_label("Position of Flo")).to_have_value("opposite")
+    expect(page.get_by_label("Position of Flo")).to_have_class("positionFollows")
+    assert _sheet(match)["positions"] == said | {"Ed": "middle"}  # only what was said is saved
+    with page.expect_response("**/api/people/team"):
+        page.get_by_label("Position of Ed").select_option("opposite")
+    expect(page.get_by_label("Position of Flo")).to_have_value("middle")
+    expect(page.get_by_label("Position of Ana")).to_have_value("setter")
+
+
+def test_positions_follow_only_when_one_kind_is_left_for_six(page: Page, match: Match) -> None:
+    _open(page, match)
+    cases = [
+        ({"Ana": "setter", "Bo": "opposite", "Cy": "middle", "Di": "middle"}, 6, {"Ed": "outside", "Flo": "outside"}),
+        ({"Ana": "setter", "Bo": "opposite", "Cy": "middle", "Di": "libero"}, 6, {"Ed": "outside", "Flo": "outside"}),
+        ({"Ana": "setter"}, 6, {}),
+        ({"Ana": "setter", "Bo": "setter", "Cy": "opposite", "Di": "middle", "Ed": "middle"}, 6, {}),  # not this line-up
+        ({"Ana": "setter", "Bo": "opposite", "Cy": "middle", "Di": "middle"}, 7, {}),  # someone is a substitute
+    ]
+    for said, size, follows in cases:
+        assert page.evaluate("([names, said, size]) => window.playerPositions.following(names, said, size)", [SIX, said, size]) == follows
+
+
+def test_the_list_of_names_leaves_the_close_up_in_view(page: Page, match: Match) -> None:
+    _open(page, match, FIRST, names=[f"Player {number}" for number in range(12)])
+    page.get_by_label("Name of person 1").click()
+    names, close_up = page.locator("#lineupOurs [role=listbox]").first, page.locator("#lineupCloseUp")
+    expect(names).to_be_visible()
+    expect(close_up).to_be_visible()
+    shown, picture = names.bounding_box(), close_up.bounding_box()
+    assert shown is not None and picture is not None
+    assert picture["y"] + picture["height"] <= shown["y"]
+
+
 def test_people_named_before_are_put_on_their_teams_in_one_click(page: Page, match: Match) -> None:
     named = {"t": 5.0, "people": [_person(1, 200, "near", "Ana Lima"), _person(2, 600, "far", "Zed"), _person(9, 900, "near")]}
     _open(page, match, named)

@@ -2,7 +2,6 @@
 // drag between the two teams. Opens sorted already: as last saved, or else by the side each person stands on.
 (() => {
   const PICTURE_WIDTH = 1920, PICTURE_HEIGHT = 1080;  // boxes are in these pixels, whatever the video's size
-  const POSITIONS = [["", "Position"], ["setter", "Setter"], ["outside", "Outside"], ["middle", "Middle"], ["opposite", "Opposite"], ["libero", "Libero"]];
   const NEARLY_A_TEAM = 5;  // named opponents, from which it is likely everyone gets a name
   const STYLE = `
     .teams { width: min(1180px, 94vw); max-height: 94vh; box-sizing: border-box; padding: 16px; background: #1b1d21; color: #e8e8e8;
@@ -80,16 +79,13 @@
     draw();
   }
 
-  function positionFor(name) {
-    const select = element("select");
-    select.setAttribute("aria-label", `Position of ${name}`);
-    select.append(...POSITIONS.map(([value, text]) => new Option(text, value)));
-    select.value = positions[name] || "";
-    select.addEventListener("change", () => { if (select.value) positions[name] = select.value; else delete positions[name]; });
-    return select;
+  function sayPosition(name, position) {
+    if (position) positions[name] = position; else delete positions[name];
+    draw();
+    dialog.querySelector(`select[aria-label="Position of ${CSS.escape(name)}"]`)?.focus();
   }
 
-  function rowFor(name) {
+  function rowFor(name, follows) {
     const row = element("div", "teamPlayer");
     row.draggable = true;
     row.addEventListener("dragstart", (event) => event.dataTransfer.setData("text/plain", name));
@@ -99,13 +95,17 @@
     const swap = button("⇄", () => move(name, other));
     swap.title = other === "ours" ? "Move to your team" : "Move to the other team";
     swap.setAttribute("aria-label", `${swap.title}: ${name}`);
-    row.append(element("span", "teamPlayerName", name), positionFor(name), swap);
+    row.append(element("span", "teamPlayerName", name));
+    // A position is kept only for someone on a team.
+    if (sideOf.get(name) !== "none") row.append(window.playerPositions.select(name, positions[name], follows[name], (position) => sayPosition(name, position)));
+    row.append(swap);
     return row;
   }
 
   function boxOfSide(side) {
     const box = element("div", `teamSide ${side}`);
-    box.append(element("h2", "", titleOf(side)), ...namesOn(side).map(rowFor));
+    const follows = side === "none" ? {} : window.playerPositions.following(namesOn(side), positions);
+    box.append(element("h2", "", titleOf(side)), ...namesOn(side).map((name) => rowFor(name, follows)));
     box.addEventListener("dragover", (event) => { event.preventDefault(); box.classList.add("over"); });
     box.addEventListener("dragleave", () => box.classList.remove("over"));
     box.addEventListener("drop", (event) => {

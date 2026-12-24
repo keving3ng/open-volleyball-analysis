@@ -48,6 +48,16 @@ def test_dragging_and_the_arrows_move_people_and_saving_keeps_it(page: Page, mat
     page.unroute_all(behavior="wait")
 
 
+def test_the_last_position_on_a_team_fills_itself_in_and_only_those_on_a_team_have_one(page: Page, match: Match) -> None:
+    six = ["Ana", "Bo", "Cy", "Di", "Ed", "Flo"]
+    _open(page, match, team=six, opponents=[], players=[*six, "Zed"],
+          positions={"Ana": "setter", "Bo": "outside", "Cy": "outside", "Di": "middle"})
+    page.get_by_label("Position of Ed").select_option("middle")
+    expect(page.get_by_label("Position of Flo")).to_have_value("opposite")
+    expect(page.get_by_label("Position of Zed")).to_have_count(0)
+    page.unroute_all(behavior="wait")
+
+
 def test_keys_do_nothing_to_the_rally_behind_it(page: Page, match: Match) -> None:
     before = match.saved_touches()
     _open(page, match)

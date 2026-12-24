@@ -4095,7 +4095,9 @@
     const pictures = [...document.querySelectorAll("#reviewTiles .reviewTile > img")];
     tracks.forEach((track, index) => loadQuickPicture(pictures[index], reviewTileUrl(track, reviewMoment(track))));
     tracks.forEach((track, index) => loadPicture(pictures[index], reviewTileUrl(track, reviewMoment(track))));
-    for (const track of tracks) prefetchStripIfCut(track, reviewMoment(track));
+    tracks.forEach((track, index) => {
+      if (index < STRIPS_AHEAD || isCutOffAt(track, reviewMoment(track))) loadPicture(new Image(), quickStripUrl(track));
+    });
     loadNextPlayer(ordered, playerId);
   }
 
@@ -4130,10 +4132,27 @@
     return (whole.length ? whole : usable).reduce((best, sample) => (height(sample) > height(best) ? sample : best)).t;
   }
 
-  function prefetchStripIfCut(track, time) {
-    // Only part of the person shows in the best moment: load the six-moment view now, so ⤢ opens at once.
+  // The six-moment view takes about 0.4 s with a box round the person and 3 s with the outline of their body. So ⤢ shows
+  // the boxes first, made ready for the pictures likeliest to need it: the least sure, and those showing only part of someone.
+  const STRIPS_AHEAD = 6;
+
+  function isCutOffAt(track, time) {
     const sample = track.samples.find((each) => each.t === time);
-    if (sample && cutOff(sample)) loadPicture(new Image(), stripUrl(track));
+    return Boolean(sample) && cutOff(sample);
+  }
+
+  function quickStripUrl(track) {
+    return `${stripUrl(track)}&quick=1`;
+  }
+
+  function openReviewZoom(track) {
+    const shown = document.getElementById("reviewZoomImage");
+    shown.src = quickStripUrl(track);
+    shown.dataset.track = track.id;
+    document.getElementById("reviewZoom").hidden = false;
+    const outlined = new Image();
+    outlined.onload = () => { if (shown.dataset.track === String(track.id)) shown.src = outlined.src; };
+    outlined.src = stripUrl(track);
   }
 
   function reviewTile(track, index) {
@@ -4167,8 +4186,7 @@
       { className: "reviewExpand", textContent: "⤢", title: "See this stretch bigger, at six moments" });
     expand.addEventListener("click", (event) => {
       event.stopPropagation();
-      document.getElementById("reviewZoomImage").src = stripUrl(track);
-      document.getElementById("reviewZoom").hidden = false;
+      openReviewZoom(track);
     });
     const opponent = asideButton(tile, "opponent", { className: "reviewOpponent", textContent: "Other team", title: "An opponent: set them aside for good" });
     const watching = asideButton(tile, "watching", { className: "reviewWatching", textContent: "Not playing",
@@ -4788,8 +4806,7 @@
     picture.addEventListener("click", () => {
       document.getElementById("unknownDialog").close();
       if (onGuessPage()) {
-        document.getElementById("reviewZoomImage").src = stripUrl(track);
-        document.getElementById("reviewZoom").hidden = false;
+        openReviewZoom(track);
         return;
       }
       video.currentTime = track.samples[Math.floor(track.samples.length / 2)].t;

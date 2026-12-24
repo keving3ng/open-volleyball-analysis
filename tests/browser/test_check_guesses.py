@@ -1,10 +1,11 @@
 """Check guesses: saying who it is when the guess is wrong."""
 
 import json
+import re
 
 import pytest
 from conftest import VIDEO_ID, Match
-from playwright.sync_api import Page, expect
+from playwright.sync_api import Page, Route, expect
 
 
 @pytest.fixture
@@ -65,3 +66,33 @@ def test_a_picture_guessed_wrong_twice_is_asked_about_once_and_never_named_by_en
     _confirm(guesses)
     assert all(track not in player["tracks"] for player in _roster(match)["players"])
     expect(guesses.locator(f"#reviewTiles [data-track='{track}']")).to_have_count(0)
+
+
+PIXEL = '<svg xmlns="http://www.w3.org/2000/svg" width="6" height="2"/>'
+
+
+def test_the_bigger_view_shows_boxes_at_once_and_the_outline_when_it_is_ready(guesses: Page, match: Match) -> None:
+    held: list[Route] = []
+    ahead: list[str] = []
+
+    def answer(route: Route) -> None:
+        url = route.request.url
+        is_strip = "moments=1" not in url
+        if is_strip and "quick=1" in url:
+            ahead.append(url)
+        if is_strip and "quick=1" not in url:
+            held.append(route)
+            return
+        route.fulfill(body=PIXEL, content_type="image/svg+xml")
+
+    guesses.route("**/api/stretch*", answer)
+    track = _open(guesses, match)
+    guesses.wait_for_timeout(500)
+    assert any(f"track={track}&" in url for url in ahead)  # made ready before anyone asks
+    assert held == []  # the slow ones are not
+    guesses.locator(".reviewExpand").first.click()
+    picture = guesses.locator("#reviewZoomImage")
+    expect(picture).to_have_attribute("src", re.compile("quick=1"))
+    guesses.wait_for_timeout(200)
+    held[0].fulfill(body=PIXEL, content_type="image/svg+xml")
+    expect(picture).not_to_have_attribute("src", re.compile("quick=1"))

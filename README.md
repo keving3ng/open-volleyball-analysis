@@ -121,7 +121,8 @@ the small court to use a spot you see better, **Can’t see it** for a hidden on
 without them. From those, `court_camera.js` works out
 about where the camera stands, and draws a full court and net as it would see them. Then drag any yellow line or dot
 onto the paint. The rest of the court follows, so corners outside the picture never need placing. Once three are placed,
-only what you drag moves. The saved corners are those of the real court that fits every dot best; a dot that can't be
+only what you drag moves. Click a dot and the arrow keys move it one pixel at a time, or ten with Shift. Put the lines on
+the outside edge of the paint, which is what a court is measured to. The saved corners are those of the real court that fits every dot best; a dot that can't be
 right together with the others turns red, and a click puts it where they say.
 A video filmed from the same spot as one you fitted before starts with that court, turned to match: look, and press Next.
 **Start over** places the court again from the net, and keeps the old one until you finish.

@@ -267,10 +267,13 @@ def test_only_what_is_in_the_picture_can_be_dragged(saved_court: Page) -> None:
         assert picture["y"] <= box["y"] + box["height"] / 2 <= picture["y"] + picture["height"]
 
 
-def test_a_dot_that_cannot_be_right_is_red_and_a_click_puts_it_back(saved_court: Page) -> None:
+def test_a_dot_that_cannot_be_right_is_red_and_two_clicks_put_it_back(saved_court: Page) -> None:
     centre = _shown(saved_court, "centre left")[0]
     _drag(saved_court, centre, [centre[0] - 90, centre[1] + 70])
     expect(saved_court.locator("#courtNote")).to_contain_text("red dot")
+    saved_court.keyboard.press("Escape")
+    _click(saved_court, [centre[0] - 90, centre[1] + 70])
+    assert saved_court.evaluate("heldNow().some(disagrees)")  # one click only selects it, for the arrow keys
     _click(saved_court, [centre[0] - 90, centre[1] + 70])
     saved_court.wait_for_function("courtSaved && !heldNow().some(disagrees)")
     assert math.dist(*_shown(saved_court, "centre left"), centre) < 6
@@ -471,3 +474,45 @@ def test_a_court_known_from_another_video_only_needs_a_look(page: Page, match: M
     [saved] = court_maps_from(json.loads((match.review / "court.json").read_text()))
     assert saved.corners == SAVED.corners
     assert saved.source == "person"
+
+
+@pytest.mark.parametrize("place", ["centre left", "net right"])
+def test_the_arrow_keys_move_the_dot_clicked_last(saved_court: Page, match: Match, place: str) -> None:
+    where = "[...courtMap.net][1]" if place == "net right" else f"shownPlaces(courtMap)['{place}']"
+    before, time = saved_court.evaluate(where), saved_court.evaluate("video.currentTime")
+    others = _shown(saved_court, "centre right", "far left")
+    _click(saved_court, before)
+    expect(saved_court.locator("#courtNote")).to_contain_text("arrow keys move the")
+    for key in ("ArrowRight", "ArrowRight", "Shift+ArrowUp"):
+        saved_court.keyboard.press(key)
+    saved_court.wait_for_function("courtSaved")
+    assert saved_court.evaluate(where) == pytest.approx([before[0] + 2, before[1] - 10], abs=0.11)
+    assert _shown(saved_court, "centre right", "far left") == others
+    assert saved_court.evaluate("video.currentTime") == time
+    [saved] = court_maps_from(json.loads((match.review / "court.json").read_text()))
+    kept = saved.net[1] if place == "net right" else dict(saved.placed)[place]
+    assert list(kept) == pytest.approx([before[0] + 2, before[1] - 10], abs=0.11)
+
+
+def test_holding_an_arrow_key_is_one_step_to_undo(saved_court: Page) -> None:
+    before = _shown(saved_court, "centre left")
+    _click(saved_court, before[0])
+    for _ in range(4):
+        saved_court.keyboard.down("ArrowRight")
+    saved_court.keyboard.up("ArrowRight")
+    assert _shown(saved_court, "centre left")[0][0] == pytest.approx(before[0][0] + 4, abs=0.11)
+    saved_court.keyboard.press("ControlOrMeta+z")
+    assert _shown(saved_court, "centre left")[0] == pytest.approx(before[0], abs=0.11)
+
+
+@pytest.mark.parametrize("leave", ["Escape", "a click beside it"])
+def test_the_arrow_keys_are_the_players_again_once_no_dot_is_selected(saved_court: Page, leave: str) -> None:
+    before = _shown(saved_court, "centre left")
+    _click(saved_court, before[0])
+    if leave == "Escape":
+        saved_court.keyboard.press("Escape")
+    else:
+        _click(saved_court, [960, 200])
+    expect(saved_court.locator("#courtLayer .selected")).to_have_count(0)
+    saved_court.keyboard.press("ArrowRight")
+    assert _shown(saved_court, "centre left") == before

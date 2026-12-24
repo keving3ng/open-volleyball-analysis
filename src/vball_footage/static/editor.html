@@ -407,7 +407,7 @@
 <div class="courtBar" id="courtBar" hidden>
   <svg id="courtSpots" class="courtSpots" viewBox="0 4.5 208 108" hidden></svg>
   <span id="courtNote"></span>
-  <span id="spotsHint" class="spotsHint" hidden>Use the spots you see best: click any dot on the small court to place that one instead. Any four do, as long as they aren’t all on one line.</span>
+  <span id="spotsHint" class="spotsHint" hidden>Use the spots you see best: click any dot on the small court to place that one instead. Any four do, as long as they aren’t all on one line. Aim for the outside edge of the paint: the lines are part of the court.</span>
   <button id="courtSkip" hidden title="It is hidden or outside the picture: another spot is asked instead">Can’t see it</button>
   <button id="noAttackLines" hidden title="Ask for the corners, and where the sidelines pass under the net, instead">No 3 m lines here</button>
   <button id="courtEnough" hidden title="Stop here: the rest is worked out, and you can pull its lines onto the paint">That’s all I can see</button>
@@ -2327,6 +2327,10 @@
 
   function addHandle(point, name, colour, isHeld, press) {
     const part = svgElement("g", { class: "courtPart", "data-place": name });
+    if (selectedPlace && name === placeName(selectedPlace)) {
+      part.append(svgElement("circle", { cx: point[0], cy: point[1], r: GRIP_SCREEN_RADIUS * framePerScreen(), class: "selected",
+        fill: "none", stroke: "#fff", "stroke-width": 2 * framePerScreen() }));
+    }
     const grip = svgElement("circle", { cx: point[0], cy: point[1], r: GRIP_SCREEN_RADIUS * framePerScreen(), class: "grip handle" });
     grip.appendChild(svgElement("title", {})).textContent = `Drag the ${name}`;
     grip.addEventListener("pointerdown", press);
@@ -2402,8 +2406,12 @@
     return { point: [Math.min(FRAME_W, Math.max(0, local.x)), Math.min(FRAME_H, Math.max(0, local.y))], isInside: isOnPicture([local.x, local.y]) };
   }
 
+  function isHeldPlace(pin) {
+    return Boolean(courtMap.placed) || isNetPlace(pin) || marksOf(courtMap).pins.includes(pin);
+  }
+
   function letGo(pin) {
-    // A click on a held mark lets it go; on a free place, it holds that place where it is.
+    // A click on a held mark, or a second one on a dot, lets it go; on a free place, it holds that place where it is.
     if (isNetPlace(pin)) return;
     if (courtMap.placed) { putWhereOthersSay(pin); return; }
     const { pins } = marksOf(courtMap);
@@ -2416,6 +2424,84 @@
     courtChanged();
     saveCourt();
   }
+
+  // ---- The dot clicked last: the arrow keys move it, a pixel of the video at a time.
+  const NUDGES = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
+  const LONG_NUDGE = 10;  // pixels, with Shift
+  const LOUPE_STAYS_MS = 1500;  // after the last arrow key
+  let selectedPlace = null;
+  let isNudging = false;  // from the first arrow key pressed until it is let go: one step to undo, and one save
+  let nudgeLoupeTimer = null;
+
+  function selectPlace(place) {
+    selectedPlace = place;
+    clearTimeout(nudgeLoupeTimer);
+    hideLoupe();
+  }
+
+  function selectedPoint() {
+    if (!courtShown || placing || !courtMap || !selectedPlace) return null;
+    const net = [...NET_PLACES, ...FOOT_PLACES].indexOf(selectedPlace);
+    const point = net >= 0 ? [...courtMap.net, ...courtMap.posts][net] : shownPlaces(courtMap)[selectedPlace];
+    return point && isOnPicture(point) ? point : null;
+  }
+
+  function moveMark(pin, point, others) {
+    if (isNetPlace(pin)) moveNet(pin.place, point);
+    else if (courtMap.placed) movePlaced(pin, point);
+    else useMarks([...others, { ...pin, point }]);
+  }
+
+  function settleIfEnough() {
+    if (courtMap.placed || floorPinsNow().length >= FLOOR_MARKS_THAT_SETTLE) settlePlaces(courtMap);
+  }
+
+  function nudgeSelected([right, down], from) {
+    const point = rounded([Math.min(FRAME_W, Math.max(0, from[0] + right)), Math.min(FRAME_H, Math.max(0, from[1] + down))]);
+    if (!isNudging) rememberCourt();
+    isNudging = true;
+    courtMap.isNew = false;
+    const others = courtMap.placed ? [] : marksOf(courtMap).pins.filter((each) => each.place !== selectedPlace);
+    moveMark({ place: selectedPlace }, point, others);
+    courtChanged();
+    drawCourt();
+    showCourtNote();
+    const { x, y } = new DOMPoint(...point).matrixTransform(courtLayer.getScreenCTM());
+    showLoupe(point, x, y, true);
+    clearTimeout(nudgeLoupeTimer);
+    nudgeLoupeTimer = setTimeout(hideLoupe, LOUPE_STAYS_MS);
+  }
+
+  function stopNudging() {
+    if (!isNudging) return;
+    isNudging = false;
+    settleIfEnough();
+    drawCourt();
+    showCourtNote();
+    fitStageToBar();
+    saveCourt();
+  }
+
+  window.addEventListener("keydown", (event) => {
+    // Before the player's own keys: while a dot is selected, the arrows are for it.
+    const isTyping = event.target.matches?.("select, textarea, input:not([type=checkbox])");
+    const from = selectedPoint();
+    if (!from || isTyping || isDraggingCourt || event.ctrlKey || event.metaKey || event.altKey || document.querySelector("dialog[open]")) return;
+    if (event.key === "Escape") { stopNudging(); selectPlace(null); drawCourt(); showCourtNote(); }
+    else if (NUDGES[event.key]) nudgeSelected(NUDGES[event.key].map((value) => value * (event.shiftKey ? LONG_NUDGE : 1)), from);
+    else return;
+    event.preventDefault();
+    event.stopPropagation();
+  }, true);
+  window.addEventListener("keyup", (event) => { if (NUDGES[event.key]) stopNudging(); }, true);
+  window.addEventListener("blur", stopNudging);  // the key is let go somewhere else
+  courtShield.addEventListener("pointerdown", () => {  // beside every dot and line
+    if (!selectedPoint()) return;
+    stopNudging();
+    selectPlace(null);
+    drawCourt();
+    showCourtNote();
+  });
 
   function putWhereOthersSay({ place, point }) {
     // Only for a dot that can't be right: a click on any other does nothing, so none is moved by accident.
@@ -2435,6 +2521,9 @@
     event.stopPropagation();
     const pressed = pointAt(event).point;
     const pin = pinAt(pressed);
+    stopNudging();
+    const wasSelected = Boolean(pin.place) && pin.place === selectedPlace;
+    selectPlace(pin.place || null);
     // Keep where it was grabbed, so nothing jumps to the pointer.
     const offset = from ? [from[0] - pressed[0], from[1] - pressed[1]] : [0, 0];
     const others = courtMap.placed ? [] : marksOf(courtMap).pins.filter((each) => each !== pin);
@@ -2452,9 +2541,7 @@
       courtMap.isNew = false;
       draggedTo = point;
       isDraggingFloor = !isNetPlace(pin);
-      if (isDraggingFloor && courtMap.placed) movePlaced(pin, point);
-      else if (isDraggingFloor) useMarks([...others, { ...pin, point }]);
-      else moveNet(pin.place, point);
+      moveMark(pin, point, others);
       courtChanged();
       showCourtNote();
       drawCourt();
@@ -2468,8 +2555,8 @@
       window.removeEventListener("pointermove", move);
       window.removeEventListener("pointerup", stop);
       window.removeEventListener("pointercancel", stop);
-      if (!hasMoved) letGo(pin);
-      else if (courtMap.placed || floorPinsNow().length >= FLOOR_MARKS_THAT_SETTLE) settlePlaces(courtMap);
+      if (hasMoved) settleIfEnough();
+      else if (!pin.place || wasSelected || !isHeldPlace(pin)) letGo(pin);  // the first click on a held dot only selects it
       drawCourt();
       showCourtNote();
       fitStageToBar();
@@ -2735,7 +2822,7 @@
     }
     if (courtProblem) { note.textContent = courtProblem; return; }
     if (!courtMap) return;
-    if (isKnownCourt()) {
+    if (isKnownCourt() && !selectedPoint()) {
       note.textContent = `This is your court from ${knownCourtVideo}, filmed from the same spot. If the lines sit on the paint, press Next. If not, drag them.`;
       return;
     }
@@ -2745,13 +2832,12 @@
   }
 
   function whatToDragNote() {
-    if (courtMap.placed) {
-      return heldNow().some(disagrees) ? "A red dot can’t be right with the others: drag it, or click it to put it where they say."
-        : "Drag any dot or line onto the paint. Only what you drag moves.";
-    }
-    const pins = floorPinsNow();
-    if (pins.some(disagrees)) return "A red mark doesn’t agree with the others: drag it, or click it to let it go.";
-    if (marksOf(courtMap).camera && pins.length < MARKS_FOR_A_COURT) return "Now pull three yellow dots or lines onto the paint: the rest follows. After that, only what you drag moves.";
+    const isAnyRed = heldNow().some(disagrees);
+    if (isAnyRed && courtMap.placed) return "A red dot can’t be right with the others: drag it, or click it twice to put it where they say.";
+    if (isAnyRed) return "A red mark doesn’t agree with the others: drag it, or click it twice to let it go.";
+    if (selectedPoint()) return `The arrow keys move the ${placeName(selectedPlace)}, further with Shift. Esc when done. Lines go on the outside edge of the paint.`;
+    if (courtMap.placed) return "Drag any dot or line onto the paint, or click a dot and use the arrow keys. Only what you move moves.";
+    if (marksOf(courtMap).camera && floorPinsNow().length < MARKS_FOR_A_COURT) return "Now pull three yellow dots or lines onto the paint: the rest follows. After that, only what you drag moves.";
     return "Drag any line or dot onto the paint: the rest follows until three are placed.";
   }
 

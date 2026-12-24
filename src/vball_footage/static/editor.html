@@ -1941,8 +1941,10 @@
   const MAX_OFF_FRAME = 5;  // as in court.py: how far off the picture a worked out point may lie, in frame sizes
   const COURT_COLOUR = "#ffc800", NET_COLOUR = "#4aa3ff", DISAGREES_COLOUR = "#ff5a5a";
   const COURT_LINES = [
-    { name: "left sideline", ends: ["near left", "far left"] },
-    { name: "right sideline", ends: ["near right", "far right"] },
+    { name: "left sideline", ends: ["near left", "far left"],
+      places: ["near left", "near 3 m left", "centre left", "far 3 m left", "far left"] },
+    { name: "right sideline", ends: ["near right", "far right"],
+      places: ["near right", "near 3 m right", "centre right", "far 3 m right", "far right"] },
     { name: "near end line", ends: ["near left", "near right"] },
     { name: "near 3 m line", ends: ["near 3 m left", "near 3 m right"] },
     { name: "centre line", ends: ["centre left", "centre right"] },
@@ -1953,7 +1955,8 @@
   const SAME_SPOT = 150;  // frame pixels: a line held closer than this to where it is grabbed is moved, not held twice
   const HOLDS_PER_LINE = 2;
   const DISAGREES_PIXELS = 8;  // a mark further than this from its place on the court is shown in red
-  const FLOOR_MARKS_THAT_SETTLE = 3;  // from here on, moving a net post leaves the floor alone
+  const PLACED_DISAGREES_PIXELS = 16;  // the same once each dot moves by itself: lenses and paint are off by a few pixels
+  const FLOOR_MARKS_THAT_SETTLE = 3;  // from here on the court is about right, and each dot moves by itself
   let courtMap = null;  // the fit in use at the time showing: one of courtMaps. Its `marks` stay on this page (marksOf)
   let courtMaps = [];  // one fit per stretch of time the camera stood still, in time order
   let courtSaved = false;
@@ -2034,6 +2037,102 @@
 
   let isDraggingCourt = false;
 
+  // ---- Once a few marks have settled the court, `map.placed` says where each place on the floor shows, and nothing
+  // moves but what is dragged. No real court goes through every dot to the pixel, so the lines are drawn through the
+  // dots, and the corners saved are those of the real court that fits them best.
+  function placesOf(line) {
+    return line.places || line.ends;
+  }
+
+  function shownPlaces(court) {
+    const size = courtSize(), floor = floorFromCorners(court.corners, size);
+    const fitted = Object.entries(CourtCamera.floorPlaces(size)).map(([place, at]) => [place, CourtCamera.through(floor, at)]);
+    return { ...Object.fromEntries(fitted), ...court.placed };
+  }
+
+  function insidePart(from, to) {
+    // The part of a line that is in the picture, as two shares of the way along it, or null.
+    let first = 0, last = 1;
+    for (const [axis, most] of [[0, FRAME_W], [1, FRAME_H]]) {
+      const along = to[axis] - from[axis];
+      if (along === 0 && (from[axis] < 0 || from[axis] > most)) return null;
+      if (along === 0) continue;
+      const edges = [(0 - from[axis]) / along, (most - from[axis]) / along].sort((one, other) => one - other);
+      first = Math.max(first, edges[0]);
+      last = Math.min(last, edges[1]);
+    }
+    return first < last ? [first, last] : null;
+  }
+
+  function between(from, to, share) {
+    return from.map((value, axis) => value + (to[axis] - value) * share);
+  }
+
+  function pinsOfPlaced(placed) {
+    // Each dot in the picture, and for one off it, where its lines leave the picture: how far off it is, nobody saw.
+    const pins = Object.entries(placed).filter(([, point]) => isOnPicture(point)).map(([place, point]) => ({ place, point }));
+    for (const line of COURT_LINES) {
+      const places = placesOf(line);
+      for (const [start, end] of places.slice(1).map((place, index) => [places[index], place])) {
+        if (!placed[start] || !placed[end] || (isOnPicture(placed[start]) && isOnPicture(placed[end]))) continue;
+        const part = insidePart(placed[start], placed[end]);
+        if (part) for (const share of part) pins.push({ line: [start, end], point: between(placed[start], placed[end], share) });
+      }
+    }
+    return pins;
+  }
+
+  function refitPlaced(map) {
+    const size = courtSize();
+    const floor = CourtCamera.fitFloorEvenly(floorFromCorners(map.corners, size), pinsOfPlaced(map.placed), size);
+    const corners = CourtCamera.cornersOf(floor, size);
+    if (corners.every(canBeSaved) && isSeenFromAbove(corners)) map.corners = corners.map(rounded);
+  }
+
+  function settlePlaces(map) {
+    // Every place in the picture stays where it shows now, and those marked, where they were marked.
+    const shown = Object.entries(shownPlaces(map)).filter(([, point]) => isOnPicture(point)).map(([place, point]) => [place, rounded(point)]);
+    const marked = (map.marks?.pins || []).filter((pin) => pin.place && !isNetPlace(pin)).map((pin) => [pin.place, pin.point]);
+    map.placed = { ...Object.fromEntries(shown), ...Object.fromEntries(marked), ...map.placed };
+    map.marks = undefined;
+  }
+
+  function linePartAt(line, point) {
+    // The two neighbouring places on this line that a point is between, and how far along it is from the first.
+    const places = placesOf(line), shown = shownPlaces(courtMap);
+    const parts = places.slice(1).map((end, index) => {
+      const [from, to] = [shown[places[index]], shown[end]];
+      const [x, y] = [to[0] - from[0], to[1] - from[1]];
+      const share = Math.min(1, Math.max(0, ((point[0] - from[0]) * x + (point[1] - from[1]) * y) / (x * x + y * y)));
+      const nearest = between(from, to, share);
+      return { ends: [places[index], end], from, to, share, distance: Math.hypot(nearest[0] - point[0], nearest[1] - point[1]) };
+    });
+    return parts.reduce((best, part) => (part.distance < best.distance ? part : best));
+  }
+
+  const MOVES_ALONE_SHARE = 0.2;  // nearer to a dot than this, that dot is moved too
+
+  function movedPart({ ends, from, to, share }, [x, y]) {
+    // Where the two ends of a part of a line go so that it runs through a point. Dots in the picture stay when the
+    // other end is off it, as only that one is still a guess.
+    const length = Math.hypot(to[0] - from[0], to[1] - from[1]);
+    const across = [-(to[1] - from[1]) / length, (to[0] - from[0]) / length];
+    const off = (x - from[0]) * across[0] + (y - from[1]) * across[1];
+    const shares = [1 - share, share];
+    const isOff = [from, to].map((point) => !isOnPicture(point));
+    const movesAlone = isOff.findIndex((each, index) => each && !isOff[1 - index] && shares[index] >= MOVES_ALONE_SHARE);
+    const weights = shares.map((each, index) => (movesAlone >= 0 && index !== movesAlone ? 0 : each));
+    const total = weights[0] ** 2 + weights[1] ** 2;
+    return [from, to].map((point, index) => [ends[index], rounded(point.map((value, axis) => value + across[axis] * off * weights[index] / total))]);
+  }
+
+  function movePlaced(grabbed, point) {
+    const moved = grabbed.part ? movedPart(grabbed.part, point) : [[grabbed.place, point]];
+    if (!moved.every(([, each]) => canBeSaved(each))) return;
+    courtMap.placed = { ...courtMap.placed, ...Object.fromEntries(moved) };
+    refitPlaced(courtMap);
+  }
+
   function isNetPlace(pin) {
     return NET_PLACES.includes(pin.place) || FOOT_PLACES.includes(pin.place);
   }
@@ -2089,7 +2188,7 @@
     const marks = marksOf(courtMap);
     const index = NET_PLACES.includes(place) ? NET_PLACES.indexOf(place) : FOOT_PLACES.indexOf(place);
     const pins = [{ place, point }, ...marks.pins.filter((pin) => pin.place !== place)];
-    const isFloorSettled = !marks.camera || pins.filter((pin) => !isNetPlace(pin)).length >= FLOOR_MARKS_THAT_SETTLE;
+    const isFloorSettled = courtMap.placed || !marks.camera || pins.filter((pin) => !isNetPlace(pin)).length >= FLOOR_MARKS_THAT_SETTLE;
     if (!isFloorSettled && useMarks(pins)) return;
     if (marks.camera) courtMap.marks = { ...marks, pins };
     (NET_PLACES.includes(place) ? courtMap.net : courtMap.posts)[index] = point;
@@ -2163,20 +2262,20 @@
   }
 
   function drawCourtLines(parent, court, canDrag) {
-    const size = courtSize(), places = CourtCamera.floorPlaces(size), floor = floorFromCorners(court.corners, size);
+    const shown = shownPlaces(court);
     const thin = 2 * framePerScreen();
     parent.appendChild(svgElement("polygon", { points: court.corners.map((point) => point.join(",")).join(" "), fill: "rgba(255,200,0,0.06)" }));
-    for (const { name, ends } of COURT_LINES) {
-      const [from, to] = ends.map((end) => CourtCamera.through(floor, places[end]));
-      const at = { x1: from[0], y1: from[1], x2: to[0], y2: to[1] };
+    for (const line of COURT_LINES) {
+      const { name, ends } = line;
+      const at = { points: placesOf(line).map((place) => shown[place].join(",")).join(" "), fill: "none" };
       const part = svgElement("g", { class: "courtPart", "data-line": name });
       const dashes = name === "centre line" ? { "stroke-dasharray": `${5 * thin} ${3 * thin}` } : {};
-      part.appendChild(svgElement("line", { ...at, stroke: COURT_COLOUR, "stroke-width": thin, class: "shown", ...dashes }));
+      part.appendChild(svgElement("polyline", { ...at, stroke: COURT_COLOUR, "stroke-width": thin, class: "shown", ...dashes }));
       parent.appendChild(part);
       if (!canDrag || isDraggingCourt) continue;
-      const grip = svgElement("line", { ...at, "stroke-width": GRIP_SCREEN_WIDTH * framePerScreen(), class: "grip handle" });
+      const grip = svgElement("polyline", { ...at, "stroke-width": GRIP_SCREEN_WIDTH * framePerScreen(), class: "grip handle" });
       grip.appendChild(svgElement("title", {})).textContent = `Drag the ${name} onto the paint`;
-      grip.addEventListener("pointerdown", (event) => dragCourt(event, null, (point) => pinOnLine(ends, point)));
+      grip.addEventListener("pointerdown", (event) => dragCourt(event, null, (point) => (courtMap.placed ? { line: ends, part: linePartAt(line, point) } : pinOnLine(ends, point))));
       part.appendChild(grip);
     }
   }
@@ -2197,7 +2296,7 @@
   function addHandle(point, name, colour, isHeld, press) {
     const part = svgElement("g", { class: "courtPart", "data-place": name });
     const grip = svgElement("circle", { cx: point[0], cy: point[1], r: GRIP_SCREEN_RADIUS * framePerScreen(), class: "grip handle" });
-    grip.appendChild(svgElement("title", {})).textContent = isHeld ? `${name}: held here. Drag to move it, click to let it go` : `Drag the ${name}`;
+    grip.appendChild(svgElement("title", {})).textContent = `Drag the ${name}`;
     grip.addEventListener("pointerdown", press);
     part.append(dot(point, colour, isHeld ? HELD_SCREEN_RADIUS : FREE_SCREEN_RADIUS, isHeld), grip);
     courtLayer.appendChild(part);
@@ -2217,30 +2316,32 @@
 
   function placesNow() {
     // Where each place on the floor shows, for those in the picture.
-    const size = courtSize(), floor = floorFromCorners(courtMap.corners, size);
-    return Object.entries(CourtCamera.floorPlaces(size)).map(([place, at]) => ({ place, point: CourtCamera.through(floor, at) }))
-      .filter(({ point }) => point && isOnPicture(point));
+    return Object.entries(shownPlaces(courtMap)).map(([place, point]) => ({ place, point })).filter(({ point }) => isOnPicture(point));
   }
 
   function disagrees(pin) {
     const size = courtSize();
     const miss = CourtCamera.floorMiss(pin, floorFromCorners(courtMap.corners, size), CourtCamera.floorPlaces(size));
-    return Math.hypot(...miss) > DISAGREES_PIXELS;
+    return Math.hypot(...miss) > (courtMap.placed ? PLACED_DISAGREES_PIXELS : DISAGREES_PIXELS);
   }
 
   function floorPinsNow() {
     return marksOf(courtMap).pins.filter((pin) => !isNetPlace(pin));
   }
 
+  function heldNow() {
+    return courtMap.placed ? placesNow() : floorPinsNow();
+  }
+
   function drawMarks() {
-    for (const pin of floorPinsNow()) courtLayer.appendChild(dot(pin.point, disagrees(pin) ? DISAGREES_COLOUR : COURT_COLOUR, HELD_SCREEN_RADIUS));
+    for (const pin of heldNow()) courtLayer.appendChild(dot(pin.point, disagrees(pin) ? DISAGREES_COLOUR : COURT_COLOUR, HELD_SCREEN_RADIUS));
   }
 
   function drawHandles() {
     // Only what is in the picture, and so can be lined up with something.
-    const pins = floorPinsNow();
+    const pins = heldNow();
     for (const { place, point } of placesNow()) {
-      if (pins.some((pin) => pin.place === place)) continue;
+      if (pins.some((pin) => pin.place === place)) continue;  // drawn below
       addHandle(point, placeName(place), COURT_COLOUR, false, (event) => dragCourt(event, point, () => ({ place, point })));
     }
     for (const pin of pins) {
@@ -2271,14 +2372,26 @@
 
   function letGo(pin) {
     // A click on a held mark lets it go; on a free place, it holds that place where it is.
-    const { pins } = marksOf(courtMap);
     if (isNetPlace(pin)) return;
+    if (courtMap.placed) { putWhereOthersSay(pin); return; }
+    const { pins } = marksOf(courtMap);
     if (!pins.includes(pin)) {
       if (pin.place) courtMap.marks = { ...marksOf(courtMap), pins: [...pins, { ...pin, point: rounded(pin.point) }] };
       return;
     }
     rememberCourt();
     useMarks(pins.filter((each) => each !== pin));
+    courtChanged();
+    saveCourt();
+  }
+
+  function putWhereOthersSay({ place, point }) {
+    // Only for a dot that can't be right: a click on any other does nothing, so none is moved by accident.
+    if (!place || !disagrees({ place, point })) return;
+    rememberCourt();
+    delete courtMap.placed[place];
+    refitPlaced(courtMap);
+    settlePlaces(courtMap);
     courtChanged();
     saveCourt();
   }
@@ -2292,7 +2405,7 @@
     const pin = pinAt(pressed);
     // Keep where it was grabbed, so nothing jumps to the pointer.
     const offset = from ? [from[0] - pressed[0], from[1] - pressed[1]] : [0, 0];
-    const others = marksOf(courtMap).pins.filter((each) => each !== pin);
+    const others = courtMap.placed ? [] : marksOf(courtMap).pins.filter((each) => each !== pin);
     let hasMoved = false;
     isDraggingCourt = true;  // from the press on: a redraw before the first move would replace what is held
     const move = (moveEvent) => {
@@ -2307,7 +2420,8 @@
       courtMap.isNew = false;
       draggedTo = point;
       isDraggingFloor = !isNetPlace(pin);
-      if (isDraggingFloor) useMarks([...others, { ...pin, point }]);
+      if (isDraggingFloor && courtMap.placed) movePlaced(pin, point);
+      else if (isDraggingFloor) useMarks([...others, { ...pin, point }]);
       else moveNet(pin.place, point);
       courtChanged();
       showCourtNote();
@@ -2323,6 +2437,7 @@
       window.removeEventListener("pointerup", stop);
       window.removeEventListener("pointercancel", stop);
       if (!hasMoved) letGo(pin);
+      else if (courtMap.placed || floorPinsNow().length >= FLOOR_MARKS_THAT_SETTLE) settlePlaces(courtMap);
       drawCourt();
       showCourtNote();
       fitStageToBar();
@@ -2416,7 +2531,7 @@
     rememberCourt();
     if (placing.movedAt !== null) startFitAt(placing.movedAt);
     stopPlacing();
-    Object.assign(courtMap, court, { marks, source: "person", isNew: false });
+    Object.assign(courtMap, court, { marks, placed: null, source: "person", isNew: false });
     courtChanged();
     showCourtNote();
     drawCourt();
@@ -2478,10 +2593,14 @@
   }
 
   function whatToDragNote() {
+    if (courtMap.placed) {
+      return heldNow().some(disagrees) ? "A red dot can’t be right with the others: drag it, or click it to put it where they say."
+        : "Drag any dot or line onto the paint. Only what you drag moves.";
+    }
     const pins = floorPinsNow();
     if (pins.some(disagrees)) return "A red mark doesn’t agree with the others: drag it, or click it to let it go.";
-    if (marksOf(courtMap).camera && pins.length < MARKS_FOR_A_COURT) return "Now pull the yellow lines and dots onto the painted lines. Two or three is usually enough.";
-    return "Drag any line or dot onto the paint. What you place stays put.";
+    if (marksOf(courtMap).camera && pins.length < MARKS_FOR_A_COURT) return "Now pull three yellow dots or lines onto the paint: the rest follows. After that, only what you drag moves.";
+    return "Drag any line or dot onto the paint: the rest follows until three are placed.";
   }
 
   // Times the camera itself seems to move (found from the still parts of the picture); fetched once.
@@ -2554,7 +2673,7 @@
 
   function startFitAt(time) {
     const before = courtMapAt(time);
-    const after = { ...editableCourt(before), marks: undefined, valid_from: time, valid_to: before.valid_to ?? null };
+    const after = { ...editableCourt({ ...before, placed: null }), marks: undefined, valid_from: time, valid_to: before.valid_to ?? null };
     before.valid_to = time;
     courtMaps = [...courtMaps, after].sort((first, second) => first.valid_from - second.valid_from);
     courtMap = after;
@@ -2702,15 +2821,15 @@
 
   function drawCourtInLoupe(context, point, [scaleX, scaleY]) {
     if (placing) return;
-    const size = courtSize(), places = CourtCamera.floorPlaces(size), floor = floorFromCorners(courtMap.corners, size);
+    const shown = shownPlaces(courtMap);
     const inLoupe = ([x, y]) => [(x - point[0]) * scaleX + loupe.width / 2, (y - point[1]) * scaleY + loupe.height / 2];
     context.strokeStyle = COURT_COLOUR;
     context.lineWidth = 1;
     context.beginPath();
-    for (const { ends } of COURT_LINES) {
-      const [from, to] = ends.map((end) => inLoupe(CourtCamera.through(floor, places[end])));
-      context.moveTo(...from);
-      context.lineTo(...to);
+    for (const line of COURT_LINES) {
+      const [first, ...rest] = placesOf(line).map((place) => inLoupe(shown[place]));
+      context.moveTo(...first);
+      for (const next of rest) context.lineTo(...next);
     }
     context.stroke();
   }
@@ -2722,7 +2841,8 @@
   function editableCourt(saved) {
     // A copy to drag around; maps saved before post feet existed get feet just below the post tops.
     const posts = saved.posts || saved.net.map(([x, y]) => [x, y + POST_GUESS_HEIGHT]);
-    return { ...saved, corners: saved.corners.map((p) => [...p]), net: saved.net.map((p) => [...p]), posts: posts.map((p) => [...p]) };
+    return { ...saved, corners: saved.corners.map((p) => [...p]), net: saved.net.map((p) => [...p]), posts: posts.map((p) => [...p]),
+             placed: saved.placed ? Object.fromEntries(saved.placed) : null };
   }
 
   let courtLoaded = Promise.resolve();  // Save court pressed while the court is still loading waits for it
@@ -2743,6 +2863,8 @@
     const state = await response.json();
     courtProblem = "";
     courtMaps = state.maps.map((map) => ({ ...editableCourt(map), isNew: !state.saved }));
+    // A saved court was put there by someone, so from the start only what is dragged moves.
+    if (state.saved) for (const map of courtMaps) settlePlaces(map);
     courtMap = courtMapAt(video.currentTime);
     courtSaved = state.saved;
     showCourtSizes();
@@ -2838,7 +2960,7 @@
     courtMap = maps[index];
     const sent = courtChanges;
     // keepalive: a save just before the page closes still goes through.
-    const response = await putSaved("/api/court", JSON.stringify({ maps: maps.map(({ marks: _, isNew: __, ...court }) => court) }), { keepalive: true });
+    const response = await putSaved("/api/court", JSON.stringify({ maps: maps.map(({ marks: _, isNew: __, placed, ...court }) => ({ ...court, placed: placed && Object.entries(placed) })) }), { keepalive: true });
     if (sent !== courtChanges) return;  // changed again since: that change has its own save
     if (!response || !response.ok) {
       courtProblem = whyNotSaved(response);
@@ -2879,6 +3001,7 @@
       const sizes = readSizes();
       const isFloorSame = id === "netHeight";  // otherwise the marks were for the court as it was
       for (const map of courtMaps) Object.assign(map, sizes, isFloorSame ? {} : { marks: undefined });
+      if (!isFloorSame) for (const map of courtMaps.filter((each) => each.placed)) refitPlaced(map);
       courtChanged();
       saveCourt();
       if (placing) showPlacing(); else drawCourt();

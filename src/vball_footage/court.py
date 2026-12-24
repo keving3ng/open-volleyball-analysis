@@ -36,6 +36,7 @@ MAX_OFF_FRAME = 5.0
 CORNER_COUNT = 4
 NET_POINT_COUNT = 2
 SOURCES = ("guess", "person")
+FLOOR_PLACES = tuple(f"{row} {side}" for row in ("near", "near 3 m", "centre", "far 3 m", "far") for side in ("left", "right"))
 
 Point = tuple[float, float]
 
@@ -53,6 +54,9 @@ class CourtMap:
     # Where each net post meets the floor. Posts stand outside the sidelines, so these are fitted on their
     # own, not taken from the court corners. Optional: older maps have none.
     posts: tuple[Point, Point] | None = None
+    # Where a person put each place on the floor, by its name in the editor. The corners are the real court that fits
+    # them best; these are what the editor shows, so none moves when another is placed. Optional.
+    placed: tuple[tuple[str, Point], ...] | None = None
 
 
 @lru_cache(maxsize=64)  # asked for every sighting of every person, for the same few courts
@@ -119,6 +123,18 @@ def _points(value: object, count: int) -> list[Point] | None:
     return None if any(point is None for point in points) else [p for p in points if p is not None]
 
 
+def _placed_from(value: object) -> tuple[bool, tuple[tuple[str, Point], ...] | None]:
+    """Whether the places are readable, and what they are. None is allowed: not every court has them."""
+    if value is None:
+        return True, None
+    if not isinstance(value, list) or not all(isinstance(pair, list) and len(pair) == len(("name", "point")) for pair in value):
+        return False, None
+    places = [(name, _point(point)) for name, point in value]
+    if any(name not in FLOOR_PLACES or point is None for name, point in places):
+        return False, None
+    return True, tuple((name, point) for name, point in places if point is not None)
+
+
 def court_map_from(item: object) -> CourtMap | None:
     """A CourtMap from one JSON entry, or None if any field is missing or out of range."""
     if not isinstance(item, dict):
@@ -131,7 +147,8 @@ def court_map_from(item: object) -> CourtMap | None:
     posts = _points(item["posts"], NET_POINT_COUNT) if item.get("posts") is not None else []
     if corners is None or net is None or posts is None or not valid_from[0] or not all(ok for ok, _ in numbers.values()):
         return None
-    if source not in SOURCES or not _is_convex(corners):
+    is_placed_readable, placed = _placed_from(item.get("placed"))
+    if source not in SOURCES or not _is_convex(corners) or not is_placed_readable:
         return None
     return CourtMap(
         corners=(corners[0], corners[1], corners[2], corners[3]),
@@ -143,6 +160,7 @@ def court_map_from(item: object) -> CourtMap | None:
         net_height_m=numbers["net_height_m"][1],
         source=source,
         posts=(posts[0], posts[1]) if posts else None,
+        placed=placed,
     )
 
 

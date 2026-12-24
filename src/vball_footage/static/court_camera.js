@@ -222,7 +222,7 @@ const CourtCamera = (() => {
     });
   }
 
-  function fitFloor(start, pins, court = COURT) {
+  function fitFloor(start, pins, court = COURT, newestPull = FLOOR_PULL.newest) {
     // The floor nearest the start that puts the marks where they were put.
     const places = floorPlaces(court), marks = floorPins(pins);
     const grid = [];
@@ -238,7 +238,7 @@ const CourtCamera = (() => {
         const now = through(floor, place) || [FAR_OFF, FAR_OFF];
         return [(now[0] - point[0]) / slack, (now[1] - point[1]) / slack];
       });
-      return [...marks.flatMap((pin) => floorMiss(pin, floor, places).map((miss) => miss / (pin === marks.at(-1) ? FLOOR_PULL.newest : FLOOR_PULL.marks))), ...near, ...cornerExcess(floor, places)];
+      return [...marks.flatMap((pin) => floorMiss(pin, floor, places).map((miss) => miss / (pin === marks.at(-1) ? newestPull : FLOOR_PULL.marks))), ...near, ...cornerExcess(floor, places)];
     };
     return shifted(start, minimise(Array(8).fill(0), missesFor, 30).numbers);
   }
@@ -248,6 +248,10 @@ const CourtCamera = (() => {
     return CORNERS.map((name) => through(floor, places[name]));
   }
 
-  return { floorOfCamera, fitFloor, cornersOf, through, floorMiss, FRAME_W, FRAME_H, COURT, POST_SIDES, INDEX, floorPlaces, placeOf, project, segment, missesOf, solve };
+  function fitFloorEvenly(start, pins, court = COURT) {
+    return fitFloor(start, pins, court, FLOOR_PULL.marks);
+  }
+
+  return { floorOfCamera, fitFloor, fitFloorEvenly, cornersOf, through, floorMiss, FRAME_W, FRAME_H, COURT, POST_SIDES, INDEX, floorPlaces, placeOf, project, segment, missesOf, solve };
 })();
 if (typeof module !== "undefined") module.exports = CourtCamera;

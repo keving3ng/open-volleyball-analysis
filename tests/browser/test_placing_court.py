@@ -23,8 +23,7 @@ def _seen_by(page: Page, camera: list[float], *places: str) -> list[list[float]]
 
 
 def _shown(page: Page, *places: str) -> list[list[float]]:
-    return page.evaluate("""(places) => places.map((place) => CourtCamera.through(
-      floorFromCorners(courtMap.corners, courtSize()), CourtCamera.floorPlaces(courtSize())[place]))""", list(places))
+    return page.evaluate("(places) => places.map((place) => shownPlaces(courtMap)[place])", list(places))
 
 
 def _on_screen(page: Page, point: list[float]) -> tuple[float, float]:
@@ -87,7 +86,7 @@ def test_four_clicks_and_two_drags_fit_the_court(new_court: Page, match: Match) 
         assert math.dist(shown, real) < 12
     for saved, real in zip(_saved(match)["net"], _seen_by(page, BEHIND_THE_END_LINE, "net left", "net right"), strict=True):
         assert math.dist(saved, real) < 3
-    assert set(_saved(match)) == {"corners", "net", "posts", "valid_from", "valid_to", "length_m", "width_m", "net_height_m", "source"}
+    assert set(_saved(match)) == {"corners", "net", "posts", "valid_from", "valid_to", "length_m", "width_m", "net_height_m", "source", "placed"}
 
 
 def test_a_court_seen_from_its_own_end_line_can_be_saved(new_court: Page, match: Match) -> None:
@@ -160,16 +159,63 @@ def test_undoing_a_camera_move_also_stops_placing_its_court(saved_court: Page, m
     assert len(json.loads((match.review / "court.json").read_text())["maps"]) == 1
 
 
-def test_a_line_is_pulled_onto_the_paint_and_stays_there(saved_court: Page) -> None:
-    left, right = _shown(saved_court, "far 3 m left", "far 3 m right")
+def test_before_three_are_placed_the_rest_follows(new_court: Page) -> None:
+    _place(new_court, BEHIND_THE_END_LINE)
+    left, right, before = _shown(new_court, "far 3 m left", "far 3 m right", "centre left")
     grabbed = [(left[0] + right[0]) / 2, (left[1] + right[1]) / 2]
-    _drag(saved_court, grabbed, [grabbed[0], grabbed[1] + 20])
-    pin = saved_court.evaluate("floorPinsNow()[0]")
-    assert pin["line"] == ["far 3 m left", "far 3 m right"]
-    corner = _shown(saved_court, "near 3 m left")[0]
-    _drag(saved_court, corner, [corner[0] + 40, corner[1] + 10])
-    assert math.dist(*_shown(saved_court, "near 3 m left"), [corner[0] + 40, corner[1] + 10]) < 3
-    assert not saved_court.evaluate("floorPinsNow().some(disagrees)")
+    _drag(new_court, grabbed, [grabbed[0], grabbed[1] + 20])
+    assert new_court.evaluate("floorPinsNow()[0].line") == ["far 3 m left", "far 3 m right"]
+    assert math.dist(*_shown(new_court, "centre left"), before) > 5
+
+
+IN_THE_PICTURE = ("far left", "far right", "far 3 m left", "far 3 m right", "centre left", "centre right", "near 3 m left", "near 3 m right")
+# A person's own places in a real gym, which no court of the right size goes through: the best is 6 pixels off.
+REAL_PLACES = [(613.6, 587.5), (1253.9, 586.5), (476.0, 627.0), (1424.2, 629.0), (347.4, 680.4), (1569.7, 665.6), (108.9, 767.5), (1815.1, 728.9)]
+
+
+def test_a_placed_dot_never_moves_when_another_is_placed(new_court: Page, match: Match) -> None:
+    # Bug: getting one dot right moved others that were right already.
+    _place(new_court, BEHIND_THE_END_LINE)
+    for place, spot in zip(IN_THE_PICTURE, REAL_PLACES, strict=True):
+        is_settled = new_court.evaluate("courtMap.placed !== null")
+        if place == "near 3 m left":  # the foot of the net post lies on it here
+            foot = new_court.evaluate("courtMap.posts[0]")
+            _drag(new_court, foot, [foot[0], foot[1] - 60])
+        others = [other for other in IN_THE_PICTURE if other != place]
+        before = _shown(new_court, *others)
+        _drag(new_court, _shown(new_court, place)[0], list(spot))
+        if is_settled:
+            assert _shown(new_court, *others) == before
+    for shown, spot in zip(_shown(new_court, *IN_THE_PICTURE), REAL_PLACES, strict=True):
+        assert math.dist(shown, spot) < 3
+    assert "red" not in new_court.locator("#courtNote").text_content()
+    shown = _shown(new_court, *IN_THE_PICTURE)
+    corners = _saved(match)["corners"]
+    assert all(math.dist(corner, REAL_PLACES[index]) < 12 for corner, index in ((corners[3], 0), (corners[2], 1)))
+    new_court.reload()
+    new_court.wait_for_function("typeof courtMap !== 'undefined' && courtMap !== null")
+    assert _shown(new_court, *IN_THE_PICTURE) == shown
+
+
+def test_a_line_takes_only_its_own_ends_along(saved_court: Page) -> None:
+    others = [place for place in IN_THE_PICTURE if "far 3 m" not in place]
+    left, right, *before = _shown(saved_court, "far 3 m left", "far 3 m right", *others)
+    grabbed = [(left[0] + right[0]) / 2, (left[1] + right[1]) / 2]
+    _drag(saved_court, grabbed, [grabbed[0], grabbed[1] + 14])
+    new_left, new_right, *after = _shown(saved_court, "far 3 m left", "far 3 m right", *others)
+    assert after == before
+    assert (new_left[1] + new_right[1]) / 2 == pytest.approx(grabbed[1] + 14, abs=1.5)
+
+
+def test_a_line_that_leaves_the_picture_turns_about_its_last_dot(saved_court: Page) -> None:
+    dot, corner, *before = _shown(saved_court, "near 3 m left", "near left", *IN_THE_PICTURE)
+    share = 0.25
+    grabbed = [dot[0] + (corner[0] - dot[0]) * share, dot[1] + (corner[1] - dot[1]) * share]
+    assert 0 < grabbed[0] < 1920
+    _drag(saved_court, grabbed, [grabbed[0] + 20, grabbed[1] + 20])
+    assert _shown(saved_court, *IN_THE_PICTURE) == before
+    moved = _shown(saved_court, "near left")[0]
+    assert math.dist(moved, corner) > 20
 
 
 def test_only_what_is_in_the_picture_can_be_dragged(saved_court: Page) -> None:
@@ -183,15 +229,13 @@ def test_only_what_is_in_the_picture_can_be_dragged(saved_court: Page) -> None:
         assert picture["y"] <= box["y"] + box["height"] / 2 <= picture["y"] + picture["height"]
 
 
-def test_a_mark_that_disagrees_is_shown_and_let_go_with_a_click(saved_court: Page) -> None:
-    for place in ("far left", "far right", "near 3 m left", "near 3 m right"):
-        _click(saved_court, _shown(saved_court, place)[0])  # holds it where it is
+def test_a_dot_that_cannot_be_right_is_red_and_a_click_puts_it_back(saved_court: Page) -> None:
     centre = _shown(saved_court, "centre left")[0]
     _drag(saved_court, centre, [centre[0] - 90, centre[1] + 70])
-    expect(saved_court.locator("#courtNote")).to_contain_text("red mark")
+    expect(saved_court.locator("#courtNote")).to_contain_text("red dot")
     _click(saved_court, [centre[0] - 90, centre[1] + 70])
-    saved_court.wait_for_function("courtSaved && !floorPinsNow().some(disagrees)")
-    assert math.dist(*_shown(saved_court, "centre left"), centre) < 3
+    saved_court.wait_for_function("courtSaved && !heldNow().some(disagrees)")
+    assert math.dist(*_shown(saved_court, "centre left"), centre) < 6
 
 
 def test_moving_a_net_post_leaves_a_fitted_floor_alone(saved_court: Page, match: Match) -> None:
@@ -303,4 +347,4 @@ def test_the_net_height_keeps_what_was_placed(saved_court: Page) -> None:
     saved_court.evaluate("document.querySelector('.courtMore').open = true")
     saved_court.fill("#netHeight", "2.43")
     saved_court.keyboard.press("Tab")
-    assert saved_court.evaluate("floorPinsNow().length") == 1
+    assert math.dist(*_shown(saved_court, "far left"), [corner[0] + 20, corner[1] + 8]) < 3

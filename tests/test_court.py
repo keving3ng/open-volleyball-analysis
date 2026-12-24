@@ -145,3 +145,13 @@ def test_court_state_prefers_the_saved_court_unless_a_fresh_guess_is_asked(tmp_p
 def test_net_post_feet_are_optional_but_checked(posts: object, valid: bool) -> None:
     payload = court_payload([COURT], saved=True)["maps"][0] | {"posts": posts}
     assert (court_map_from(payload) is not None) is valid
+
+
+def test_places_put_by_hand_are_kept_with_the_court(tmp_path: Path) -> None:
+    entry = {"corners": [[0, 900], [1900, 900], [1200, 500], [700, 500]], "net": [[400, 300], [1500, 300]], "valid_from": 0.0}
+    [court] = court_maps_from({"maps": [entry | {"placed": [["far left", [701.5, 499.0]]]}]})
+    assert court.placed == (("far left", (701.5, 499.0)),)
+    write_court_maps([court], tmp_path / "court.json")
+    assert read_court_maps(tmp_path / "court.json") == [court]
+    for unreadable in ([["nowhere", [1, 2]]], [["far left", [1]]], ["far left"], {"far left": [1, 2]}):
+        assert court_maps_from({"maps": [entry | {"placed": unreadable}]}) is None

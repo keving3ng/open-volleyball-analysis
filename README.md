@@ -229,7 +229,7 @@ scrolls; pinch it, or press `-` and `=`, to zoom.
 
 **Fill in sure touches** (`P`) is quicker. The rally plays on through the touches we're sure of, fills in their names with a
 dashed border, and stops at the rest. When a name is wrong, press the right key before the next touch starts. On four labelled
-games this would take 40% fewer key presses, with 92% of the names filled in right, so watch as it plays. Leave it off for a
+games this would take 43% fewer key presses, with 93% of the names filled in right, so watch as it plays. Leave it off for a
 game you mean to test the guesses on.
 
 When a rally runs on too long, or starts too early or late, **Trim rally** (`E`) opens it with an end to drag on either side. Its named

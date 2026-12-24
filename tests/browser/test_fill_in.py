@@ -121,3 +121,11 @@ def test_a_touch_added_while_playing_on_loops_until_it_is_named(rally: Page) -> 
     rally.keyboard.press("2")
     rally.wait_for_function("choosingResult", timeout=WAIT_MS)
     assert _named(rally) == ["p1", "p2", "p1"]  # the last guess was p2, who has just touched it
+
+
+def test_a_touch_right_after_another_is_never_filled_in(rally: Page) -> None:
+    _guess(rally, [SURE, SURE, SURE])
+    rally.evaluate("rallies[current].proposed[1].t = rallies[current].proposed[0].t + 0.4; showRally(current)")
+    _fill(rally)
+    rally.wait_for_function("focus === 1 && video.currentTime > items[1].t + 0.5", timeout=WAIT_MS)
+    assert _named(rally) == ["p1?", "", ""]

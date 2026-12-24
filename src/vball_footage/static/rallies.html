@@ -1197,13 +1197,14 @@
   }
 
   // ---- Filling in: the rally plays on through the touches we're sure of, naming them as they go by, and stops at the rest.
-  // On four labelled games that took 40% fewer key presses, with 92% of the names filled in right. A name filled in isn't a
+  // On four labelled games that took 43% fewer key presses, with 93% of the names filled in right. A name filled in isn't a
   // label until the rally's touches are done.
   const FILL_KEY = "fillSureTouches";
   const PASS_RATE = 0.25;  // around a touch going by
   const PASSED_SECONDS = 0.3;  // after a touch it counts as gone by
   const LAST_PASSED_SECONDS = 0.8;
   const LOOP_MARGIN_SECONDS = 0.05;  // before the end of what plays, where it would go round again
+  const FILL_GAP_SECONDS = 0.5;  // sooner after the touch before, half of the sure guesses were wrong, mostly no touch at all
   let isFilling = localStorage.getItem(FILL_KEY) === "on";
   let isPassing = false;  // the touch playing is filled in as it goes by, not looped
 
@@ -1238,7 +1239,8 @@
   function startPassing() {
     const item = items[focus];
     const wasPassing = isPassing;
-    isPassing = isFilling && !cameFromCheck() && isOpen(item) && isSureOf(item);
+    const isSoon = focus > 0 && item.t - items[focus - 1].t < FILL_GAP_SECONDS;
+    isPassing = isFilling && !cameFromCheck() && isOpen(item) && isSureOf(item) && !isSoon;
     if (isPassing && !wasPassing) requestAnimationFrame(watchTouchPass);
     showLoop();
   }

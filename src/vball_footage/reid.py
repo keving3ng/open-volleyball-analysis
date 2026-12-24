@@ -12,6 +12,7 @@ so stretches compared together are always prepared the same way.
 
 import hashlib
 import json
+import time as clock
 from collections import defaultdict
 from collections.abc import Callable
 from pathlib import Path
@@ -19,6 +20,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 
+from vball_footage.tracking import progress_line
 from vball_footage.weights import download_weights
 
 REID_WEIGHTS_URL = "https://huggingface.co/LibreYOLO/LibreReID-osnet/resolve/main/osnet_ain_x1_0.pt"
@@ -33,6 +35,8 @@ MIN_CROP_PIXELS = 4
 FEATURE_DIM = 512
 SAMPLES_PER_TRACK = 5
 MIN_TRACK_SAMPLES = 8  # about 2 seconds, as the editor's naming queue
+PROGRESS_STEP = "Step 3 of 3, learning what everyone looks like"
+PROGRESS_EVERY_FRAMES = 50
 EMBEDDINGS_FILE_NAME = "track_embeddings.npz"
 OUTLINED = "outlined"  # crops blanked outside the body outline
 WHOLE_BOX = "box"  # crops as the box: embeddings made before outlines
@@ -111,7 +115,10 @@ def embed_tracks(video: Path, tracks: list[dict], model: ReidModel,
             boxes_at[float(samples[index]["t"])].append((int(track["id"]), tuple(samples[index]["box"])))
     sums: dict[int, np.ndarray] = {}
     capture = cv2.VideoCapture(str(video))
-    for time in sorted(boxes_at):
+    started = clock.monotonic()
+    for done, time in enumerate(sorted(boxes_at)):
+        if done and done % PROGRESS_EVERY_FRAMES == 0:
+            print(progress_line(PROGRESS_STEP, done, len(boxes_at), clock.monotonic() - started), flush=True)
         capture.set(cv2.CAP_PROP_POS_MSEC, time * 1000)
         ok, frame = capture.read()
         if not ok:
@@ -134,8 +141,10 @@ def write_track_embeddings(vectors: dict[int, np.ndarray], tracks_path: Path, ou
                            preparation: str = OUTLINED) -> None:
     ids = sorted(vectors)
     stacked = np.stack([vectors[track_id] for track_id in ids]) if ids else np.zeros((0, FEATURE_DIM), np.float32)
-    np.savez_compressed(out_path, ids=np.array(ids, dtype=np.int64), vectors=stacked,
+    unfinished = out_path.with_suffix(".part.npz")  # the app looks for this file while it is being written
+    np.savez_compressed(unfinished, ids=np.array(ids, dtype=np.int64), vectors=stacked,
                         tracks_sha256=np.array(tracks_fingerprint(tracks_path)), preparation=np.array(preparation))
+    unfinished.replace(out_path)
 
 
 def embeddings_preparation(path: Path) -> str:
@@ -144,13 +153,18 @@ def embeddings_preparation(path: Path) -> str:
     return str(data["preparation"]) if "preparation" in data.files else WHOLE_BOX
 
 
+def has_track_embeddings(path: Path, tracks_path: Path) -> bool:
+    """Whether there are embeddings, made for this very tracks.json."""
+    if not path.exists() or not tracks_path.exists():
+        return False
+    return str(np.load(path)["tracks_sha256"]) == tracks_fingerprint(tracks_path)
+
+
 def read_track_embeddings(path: Path, tracks_path: Path) -> dict[int, np.ndarray] | None:
     """None when there are none, or they were made for a different tracks.json."""
-    if not path.exists() or not tracks_path.exists():
+    if not has_track_embeddings(path, tracks_path):
         return None
     data = np.load(path)
-    if str(data["tracks_sha256"]) != tracks_fingerprint(tracks_path):
-        return None
     return {int(track_id): vector for track_id, vector in zip(data["ids"], data["vectors"], strict=True)}
 
 
@@ -161,7 +175,7 @@ def run_track_embeddings(video: Path, review_dir: Path, weights: Path = DEFAULT_
     from vball_footage.body_outline import Outliner
 
     tracks = [track for track in json.loads(tracks_path.read_text())["tracks"] if len(track["samples"]) >= MIN_TRACK_SAMPLES]
-    print(f"Step 3 of 3: learning how each of {len(tracks)} people looks, for the name guesses", flush=True)
+    print(f"{PROGRESS_STEP}: starting", flush=True)
     vectors = embed_tracks(video, tracks, ReidModel(weights), Outliner().outline)
     write_track_embeddings(vectors, tracks_path, review_dir / EMBEDDINGS_FILE_NAME)
     return len(vectors)

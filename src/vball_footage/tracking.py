@@ -362,16 +362,16 @@ def detect_in_spans(video: Path, spans: list[tuple[float, float]]) -> list[Frame
                               for person, box, look in zip(people, boxes, looks, strict=True)]))
         next_time = next(wanted, None)
         if len(frames) % PROGRESS_EVERY_SAMPLES == 0:
-            print(progress_line(len(frames), len(all_times), clock.monotonic() - started), flush=True)
+            print(progress_line("Step 1 of 3, looking for people", len(frames), len(all_times), clock.monotonic() - started), flush=True)
     capture.release()
     return frames
 
 
-def progress_line(done: int, total: int, elapsed_seconds: float) -> str:
-    """How far through looking for people, and roughly how long is left at the pace so far."""
+def progress_line(step: str, done: int, total: int, elapsed_seconds: float) -> str:
+    """How far through a step, and roughly how long is left at the pace so far."""
     share = done / total if total else 1.0
     left = elapsed_seconds * (1 - share) / share if share else 0.0
-    return f"Step 1 of 3, looking for people: {round(share * 100)}%, about {max(1, round(left / 60))} min left"
+    return f"{step}: {round(share * 100)}%, about {max(1, round(left / 60))} min left"
 
 
 def tracks_from_frames(frames: list[Frame]) -> tuple[list[Track], dict[int, int]]:

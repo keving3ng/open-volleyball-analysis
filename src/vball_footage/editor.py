@@ -97,6 +97,7 @@ from vball_footage.reid import (
     ReidModel,
     embed_tracks,
     embeddings_preparation,
+    has_track_embeddings,
     read_track_embeddings,
     tracks_fingerprint,
 )
@@ -256,7 +257,8 @@ class EditorSession:
         """The open video's steps, for the bar at the top of every page."""
         review = files.spans_json.parent
         return {"video": self.current_video_id(), "name": self._current_name(), "library": self.has_library, "steps": guide_state(review, files.ball_track),
-                "find_players": asdict(self.find_players_job.status(review.parent))}
+                "find_players": asdict(self.find_players_job.status(review.parent)),
+                "guesses_ready": has_track_embeddings(review / EMBEDDINGS_FILE_NAME, review / "tracks.json")}
 
     def _current_name(self) -> str:
         videos = self._library.listing() if self._library else []

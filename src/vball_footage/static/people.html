@@ -38,6 +38,9 @@
   button { background: #2a2d32; color: #e8e8e8; border: 1px solid #44484f; border-radius: 6px; padding: 8px 10px; font: inherit; cursor: pointer; }
   button:hover { border-color: #8ab4f8; }
   button.picked { background: #8ab4f8; color: #000; }
+  .finish { display: flex; gap: 14px; align-items: center; padding: 0 16px 32px; }
+  .finish[hidden] { display: none; }
+  .finish button { font-size: 16px; font-weight: 600; padding: 12px 32px; }
   kbd { background: #2a2d32; border: 1px solid #44484f; border-radius: 3px; padding: 0 4px; font-size: 12px; }
 </style>
 </head>
@@ -59,6 +62,10 @@
   </form>
 </details>
 <div class="cards" id="cards"></div>
+<div class="finish" id="finish" hidden>
+  <button id="done" class="picked">Done</button>
+  <span class="note">Names everyone’s other clips, then opens Check guesses.</span>
+</div>
 <script>
   let canFill = false;  // two people named before the page opened: one isn't enough to tell people apart
   let namedBefore = 0;  // people named before the page opened: their cards aren't shown again
@@ -290,7 +297,9 @@
     const left = cards.filter((card) => !card.answer).length;
     const before = namedBefore ? `${namedBefore} ${namedBefore === 1 ? "person" : "people"} named already · ` : "";
     document.getElementById("progress").textContent = `${before}${left} of these ${cards.length} cards left`;
-    document.getElementById("fill").hidden = !canFill && namedPeople() < 2;
+    const canTellApart = canFill || namedPeople() >= 2;
+    document.getElementById("fill").hidden = !canTellApart;
+    document.getElementById("finish").hidden = !cards.length || (left > 0 && !canTellApart);
     const strangers = newcomers.length ? 0 : strangersLeft().length;  // one of them may be the new teammate
     const aside = document.getElementById("asideStrangers");
     aside.hidden = strangers < 2;
@@ -298,6 +307,8 @@
   }
 
   let loaded = false;
+  let isAnsweredHere = false;  // since the page opened, or since the last fill
+  let isFilled = false;
   window.nobodyLeftToName = () => loaded && cards.every((card) => card.answer);  // lets the step be called finished
 
   function namedPeople() {
@@ -342,14 +353,15 @@
 
   function setBusy(isBusy) {
     // Nothing can be answered while names are filled in or taken off: the cards are drawn again after.
-    for (const id of ["fill", "undoFill", "asideStrangers", "saveTeam"]) document.getElementById(id).disabled = isBusy;
+    for (const id of ["fill", "undoFill", "asideStrangers", "saveTeam", "done"]) document.getElementById(id).disabled = isBusy;
     document.getElementById("cards").inert = isBusy;
     document.getElementById("fill").textContent = isBusy ? "Working…" : "Fill in the rest";
+    document.getElementById("done").textContent = isBusy ? "Working…" : "Done";
   }
 
   async function fillIn() {
     setBusy(true);
-    if (!await saveAllAnswers()) { setBusy(false); return; }
+    if (!await saveAllAnswers()) { setBusy(false); return false; }
     const result = await putPeople("/api/people/fill", {});
     if (!result) {
       const why = whyNotSaved;
@@ -357,12 +369,27 @@
       if (answer) showUndo(answer.state);  // the names may have been saved all the same
       setBusy(false);
       document.getElementById("progress").textContent = `This may not have filled in everyone: ${why}`;
-      return;
+      return false;
     }
-    if (!await load()) return;
+    isAnsweredHere = false;
+    if (!await load()) return false;
     window.refreshGuide();
     const left = cards.length ? ` ${cards.length} ${cards.length === 1 ? "card" : "cards"} left: name anyone new, or leave them.` : " Everyone found is named.";
     document.getElementById("progress").textContent = `Filled in ${result.filled} clips.${left}`;
+    return true;
+  }
+
+  // Before going on to the guesses, for Next in guide.js: only what was answered on this visit is filled in from, so
+  // passing through a finished video changes nothing in it.
+  window.finishNaming = async () => {
+    if (!isAnsweredHere || !(canFill || namedPeople() >= 2)) return saveAllAnswers();
+    return fillIn();
+  };
+
+  async function done() {
+    const needsFilling = !isFilled && (canFill || namedPeople() >= 2);
+    const isReady = needsFilling ? await fillIn() : await window.finishNaming();
+    if (isReady) await window.goOnToGuesses();
   }
 
   async function undoFill() {
@@ -383,6 +410,7 @@
       document.getElementById("progress").textContent = `Not saved: ${whyNotSaved}`;
       return false;
     }
+    isAnsweredHere = true;
     if (card.unsaved === answer) card.unsaved = null;
     card.answer = answer.name || answer.aside ? answer : null;
     drawAnswer(card);
@@ -403,6 +431,14 @@
   function focusNext(card) {
     const next = cards.slice(cards.indexOf(card) + 1).find((other) => !other.answer);
     if (next) next.element.querySelector("input").focus();
+    else if (cards.every((other) => other === card || other.answer)) showDone();
+  }
+
+  function showDone() {
+    const finish = document.getElementById("finish");
+    finish.hidden = false;
+    document.getElementById("done").focus({ preventScroll: true });
+    finish.scrollIntoView({ block: "end" });
   }
 
   async function nameCard(card, name) {
@@ -543,6 +579,7 @@
       return false;
     }
     canFill = state.named >= 2;
+    isFilled = state.filled > 0;
     namedBefore = state.named;
     showUndo(state);
     cards = state.cards.map(makeCard);
@@ -555,6 +592,7 @@
   }
 
   document.getElementById("fill").addEventListener("click", fillIn);
+  document.getElementById("done").addEventListener("click", done);
   document.getElementById("undoFill").addEventListener("click", undoFill);
   document.getElementById("asideStrangers").addEventListener("click", asideStrangers);
   document.getElementById("saveTeam").addEventListener("click", saveTeam);

@@ -22,7 +22,7 @@
     trim: "Cut off the warm-up before the first serve and anything after the last point. Play to each moment and press Match starts here (S) or Match ends here (E), or drag the white handles. Next saves it, and drops clips outside.",
     clips: "Go through every clip: drag its ends or press Fix start or end (A), then Looks right (L), or Not a clip (X). We’re least sure of the orange ones. Add any rally that was missed with Add a missed rally here (N).",
     find: "The computer looks through the video and follows each player, which takes about as long as the video, sometimes twice that. Press Find players to start.",
-    names: "Name each person once: type a name and press Enter. Press Other team for opponents, and leave repeats and anyone you don’t care about. If a card shows two people, click the pictures of the second one, then Split. Then press Fill in the rest to name everyone’s other cards and clips.",
+    names: "Name each person once: type a name and press Enter. Press Other team for opponents, and leave repeats and anyone you don’t care about. If a card shows two people, click the pictures of the second one, then Split. Then press Done: that names everyone’s other cards and clips.",
     guesses: "Click the pictures that aren’t them, then press Enter to name the rest. Not sure? Click it: it stays unnamed or comes back under another player. Opponents and spectators are set aside for good.",
     rallies: "For each rally, say who touched the ball at each marked moment, then how the rally ended.",
     check: "These can’t be right by the rules, or rarely are. Watch each one, then fix it, or say it’s right as it is.",
@@ -49,6 +49,7 @@
     .guide .steps button.done { color: #81c995; }
     .guide .steps button.current { background: #33373d; color: #fff; font-weight: 600; }
     .guide .now { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; margin-top: 6px; }
+    .guide .now[hidden] { display: none; }
     .guide .what { flex: 1 1 420px; line-height: 1.4; }
     .guide .left { color: #ffdc3c; white-space: nowrap; }
     .guide .now button { border-color: #5a5f67; color: #e8e8e8; padding: 7px 12px; }
@@ -59,6 +60,13 @@
     .guide .working .detail { color: #bdc1c6; }
     .guide .working .spinner { width: 18px; height: 18px; border: 3px solid #5a5f67; border-top-color: #8ab4f8; border-radius: 50%;
       animation: guideSpin 1s linear infinite; }
+    .guideWaiting { max-width: 560px; margin: 14vh auto 0; padding: 28px; background: #1d2024; border: 1px solid #3a3e45; border-radius: 12px;
+      font: 15px/1.5 system-ui, sans-serif; color: #e8e8e8; display: grid; gap: 14px; justify-items: start; }
+    .guideWaiting h1 { font-size: 20px; margin: 0; }
+    .guideWaiting p { margin: 0; color: #bdc1c6; }
+    .guideWaiting progress { width: 100%; height: 12px; accent-color: #8ab4f8; }
+    .guideWaiting button { background: #2a2d32; color: #e8e8e8; border: 1px solid #5a5f67; border-radius: 6px; padding: 8px 12px; font: inherit; cursor: pointer; }
+    body.isWaitingForGuesses > :not(.guide, .guideWaiting, script) { display: none !important; }
     @keyframes guideSpin { to { transform: rotate(1turn); } }
     .guide .otherTab { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; margin-top: 6px; color: #ffb74d; }
     .guide .otherTab[hidden] { display: none; }
@@ -109,6 +117,7 @@
 
   let state = null;
   let problem = "";
+  let isWaitingForGuesses = false;  // naming is finished: Check guesses opens by itself once it can
   const bar = document.createElement("nav");
   bar.className = "guide";
   bar.setAttribute("aria-label", "Steps for this video");
@@ -130,8 +139,10 @@
   }
 
   function guessesPending() {
-    return state.find_players.state === "running";
+    return state.find_players.state === "running" && !state.guesses_ready;
   }
+
+  const GUESSES_PENDING = "The name guesses are still being prepared";
 
   // What still keeps a step shut, or "" when it can be opened. Steps open in order, each once those before it are
   // complete; one already done stays open. The match view needs only the clips, not the labels.
@@ -141,7 +152,7 @@
     const needed = step.name === "stats" ? before.filter((earlier) => ["court", "trim", "clips"].includes(earlier.name)) : before;
     const missing = needed.find((earlier) => !earlier.done);
     if (missing) return `Finish “${missing.title}” first`;
-    if (step.name === "guesses" && guessesPending()) return "The name guesses are still being prepared";
+    if (step.name === "guesses" && guessesPending()) return GUESSES_PENDING;
     return "";
   }
 
@@ -210,7 +221,44 @@
     await refresh();
   }
 
+  window.goOnToGuesses = async () => {
+    const naming = state.steps.find((step) => step.name === "names");
+    if (!naming.done) {
+      const response = await send("/api/guide/finish", { step: naming.name });
+      if (!response || !response.ok) { problem = "Not saved: the editor server didn't answer."; draw(); return; }
+    }
+    await refresh();
+    if (!guessesPending()) { goTo("guesses"); return; }
+    isWaitingForGuesses = true;
+    draw();
+  };
+
+  function drawWaiting() {
+    document.querySelector(".guideWaiting")?.remove();
+    document.body.classList.toggle("isWaitingForGuesses", isWaitingForGuesses);
+    if (!isWaitingForGuesses) return;
+    const screen = element("section", "guideWaiting");
+    screen.setAttribute("role", "status");
+    const { message } = state.find_players;
+    screen.append(element("h1", "", "Names saved. Getting the guesses ready…"), progressBar(message),
+      element("p", "", message || "Starting"),
+      element("p", "", "Check guesses opens here by itself when they’re ready. You can also leave: it carries on, as long as the app stays open."),
+      button("Back to the names", () => { isWaitingForGuesses = false; draw(); }));
+    bar.after(screen);
+  }
+
+  function progressBar(message) {
+    const progress = document.createElement("progress");
+    const percent = /(\d+)%/.exec(message);
+    if (percent) Object.assign(progress, { max: 100, value: Number(percent[1]) });  // without a value it shows only that it is busy
+    return progress;
+  }
+
   async function leaveFor(step, next) {
+    if (step.name === "names" && window.finishNaming) {
+      if (await window.finishNaming()) await window.goOnToGuesses();
+      return;
+    }
     if (step.done && next.name === "find" && !isFindingPlayers()) await findPlayers();  // pressing Next is asking for it
     // Changes made to the court or trim after saving them are saved on the way out.
     if (step.name === "court" && window.saveCourtForGuide) {
@@ -263,11 +311,13 @@
     document.title = [shown.title, state.name].filter(Boolean).join(" · ");
     const now = document.createElement("div");
     now.className = "now";
+    if (isWaitingForGuesses) now.hidden = true;
     if (shown.name === "find" && isFindingPlayers() && !shown.done) now.append(findingPlayers());
     else now.append(...whatToDo(shown));
     if (here !== shown.name) now.append(button(`Start: ${shown.title}`, () => goTo(shown.name), "main"));
     else now.append(...buttonsFor(shown));
     bar.replaceChildren(steps, now, otherTabNote);
+    drawWaiting();
     fitPage();
   }
 
@@ -285,9 +335,7 @@
     const isOurs = state.find_players.state === "running";
     const working = element("div", "working");
     working.setAttribute("role", "status");
-    const bar = document.createElement("progress");
-    const percent = isOurs && /(\d+)%/.exec(state.find_players.message);
-    if (percent) Object.assign(bar, { max: 100, value: Number(percent[1]) });  // without a value it shows only that it is busy
+    const bar = progressBar(isOurs ? state.find_players.message : "");
     const detail = isOurs ? state.find_players.message || "Starting" : "Another video’s players are being found first. Come back when that is done";
     working.append(element("span", "spinner"), element("strong", "", isOurs ? "Finding players…" : "Waiting for another video"), bar,
       element("span", "detail", `${detail}. You can leave this page${isOurs ? ": it carries on, as long as the app stays open" : ""}.`));
@@ -301,6 +349,8 @@
   }
 
   function showOtherVideoIsOpen() {
+    isWaitingForGuesses = false;
+    drawWaiting();
     state = null;  // so everything is drawn again once this video is back
     const now = document.createElement("div");
     now.className = "now";
@@ -320,7 +370,8 @@
     const next = stepAfter(step);
     if (!next) return buttons;
     const onward = button(`Next: ${next.title}`, () => leaveFor(step, next), step.done || !action || wouldLoseTrim ? "main" : "");
-    if (step.done) onward.title = whatBlocks(next);
+    // Next from the names opens the waiting screen while the guesses are still being prepared.
+    if (step.done) onward.title = step.name === "names" && whatBlocks(next) === GUESSES_PENDING ? "" : whatBlocks(next);
     else if (!canCallFinished(step)) onward.title = `Finish “${step.title}” first`;
     onward.disabled = onward.title !== "";
     buttons.push(onward);
@@ -348,6 +399,7 @@
     if (JSON.stringify(latest) === JSON.stringify(state) && !problem) return;
     const first = state === null;
     state = latest;
+    if (isWaitingForGuesses && !guessesPending()) { goTo("guesses"); return; }
     const opened = state.steps.find((step) => step.name === stepHere());
     if (first && opened && isPassedOver(opened)) {
       window.location.replace(PLACES[stepAfter(opened).name](editorAddress()));

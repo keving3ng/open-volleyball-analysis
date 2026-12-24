@@ -158,7 +158,8 @@ kept in `review/team.json`.
 
 **Fill in the rest** (on the same page) names everyone's other cards and clips once each person has been named on one
 card. It solves the whole video together: nobody can be in two places at once, and each person's look is learned again
-from their surest clips. Anyone you didn't name stays unnamed. Undo takes the last fill back.
+from their surest clips. Anyone you didn't name stays unnamed. Undo takes the last fill back. **Done**, after the
+last card, does the same and opens Check guesses, as soon as the name guesses are ready.
 
 **Check guesses** shows one player's photo beside everyone left to name whose likeliest guess is them, across the
 whole video, least sure first. Click the ones that are someone else (Shift+click takes out a run), **Bad box** where the

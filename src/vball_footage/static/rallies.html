@@ -13,9 +13,12 @@
   .fixNote { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 12px; border-radius: 6px;
     background: #22252a; border: 1px solid #8a7a2a; }
   .fixNote[hidden] { display: none; }
-  .fixNote a { flex: none; padding: 6px 11px; border: 1px solid #44484f; border-radius: 6px; background: #2a2d32; color: #e8e8e8; text-decoration: none; }
+  .fixNote p { margin: 2px 0 0; color: #aeb3b9; font-size: 13px; }
+  .fixNote p:empty { display: none; }
+  .fixButtons { flex: none; display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 6px; max-width: 60%; }
+  .fixButtons a { padding: 6px; color: #aeb3b9; }
   .fixNote.fixed { background: #1e3323; border-color: #4caf50; }
-  .fixNote.fixed a { background: #4caf50; border-color: #4caf50; color: #000; font-weight: 600; }
+  .fixNote.fixed #nextProblem { background: #4caf50; border-color: #4caf50; color: #000; font-weight: 600; }
   .player { position: relative; flex: 0 1 auto; min-height: 160px; aspect-ratio: 16 / 9; }
   video { position: absolute; inset: 0; width: 100%; height: 100%; background: #000; border-radius: 6px; }
   .ballMark { position: absolute; width: 46px; height: 46px; margin: -23px 0 0 -23px; border: 3px solid #ffdc3c;
@@ -164,8 +167,12 @@
   </div>
   <div class="centre">
     <div class="fixNote" id="fixNote" role="status" hidden>
-      <span id="fixText">Fixing a problem from Final check</span>
-      <a href="/check?step=check" id="backToCheck">Back to Final check <kbd>C</kbd></a>
+      <div><span id="fixText">Fixing a problem from Final check</span><p id="fixDetail"></p></div>
+      <div class="fixButtons">
+        <a href="/check?step=check" id="backToCheck">All problems</a>
+        <span id="fixAnswers" class="fixButtons" style="max-width: none"></span>
+        <button id="nextProblem">Next problem <kbd>C</kbd></button>
+      </div>
     </div>
     <div class="player">
       <video id="video" src="/proxy" muted preload="auto"></video>
@@ -248,7 +255,7 @@
     showRally(asked >= 1 ? asked - 1 : Math.max(firstOpen, 0));
     const touch = Number(address.get("touch"));  // the one in doubt, also from 1, among the named ones
     if (address.has("at")) comeBackTo(address);
-    if (touch >= 1) focusOn(items.indexOf(items.filter((item) => item.player !== undefined)[touch - 1]));
+    if (touch >= 1) focusOnNamed(touch - 1);
     const backToCheck = document.getElementById("backToCheck");
     backToCheck.href = `/check?video=${encodeURIComponent(document.documentElement.dataset.video || "")}&step=check`;
     document.getElementById("fixNote").hidden = !cameFromCheck();
@@ -276,41 +283,145 @@
     history.replaceState(null, "", `${window.location.pathname}?${address}`);
   }
 
-  // ---- A problem opened from Final check: said to be fixed as soon as a save has fixed it.
-  let doubtOpened = null;  // as it was when this page opened
+  // ---- A problem opened from Final check: said to be fixed as soon as a save has fixed it. The next one opens here too.
+  let doubtOpened = null;  // as it was when it was opened
   let keysOpened = new Set();  // everything odd anywhere then
   let titlesOpened = [];  // everything odd about that rally then
+  let alikeOpened = [];  // those of that rally in the same words, such as two long gaps
+  let stillOpen = [];  // everything odd now
+  let endingNames = {};
   let fixLooks = 0;
+  let isAnswering = false;
 
   async function showWhetherFixed() {
     fixLooks += 1;
     const look = fixLooks;
     const response = await fetch("/api/doubts").catch(() => null);
     if (!response || !response.ok) return;
-    const open = (await response.json()).doubts.filter((doubt) => !doubt.is_right);
+    const state = await response.json();
     if (look !== fixLooks) return;  // saved again since
+    stillOpen = state.doubts.filter((doubt) => !doubt.is_right);
+    endingNames = state.ending_names;
     if (!doubtOpened) {
       const key = new URLSearchParams(window.location.search).get("doubt");
-      doubtOpened = open.find((doubt) => doubt.key === key) || null;
-      keysOpened = new Set(open.map((doubt) => doubt.key));
-      titlesOpened = open.filter((doubt) => doubtOpened && doubt.rally === doubtOpened.rally).map((doubt) => doubt.title);
+      startFixing(stillOpen.find((doubt) => doubt.key === key) || null);
     }
-    if (doubtOpened) showFix(open);
+    showFix();
   }
 
-  function showFix(open) {
-    const name = `Rally ${doubtOpened.rally + 1}: ${doubtOpened.title}`;
-    const inRally = open.filter((doubt) => doubt.rally === doubtOpened.rally);
-    const isFixed = !inRally.some((doubt) => doubt.title === doubtOpened.title);
+  function startFixing(doubt) {
+    doubtOpened = doubt;
+    keysOpened = new Set(stillOpen.map((each) => each.key));
+    titlesOpened = stillOpen.filter((each) => doubt && each.rally === doubt.rally).map((each) => each.title);
+    alikeOpened = doubt ? stillOpen.filter(isLikeTheOneOpened) : [];
+  }
+
+  function isLikeTheOneOpened(doubt) {
+    return doubt.rally === doubtOpened.rally && doubt.title === doubtOpened.title;
+  }
+
+  function theOneOpened() {
+    // As it is now, or undefined once it is fixed. Its key changes with every change to the rally, so not by that.
+    if (!doubtOpened) return undefined;
+    const alike = stillOpen.filter(isLikeTheOneOpened);
+    return alike.length < alikeOpened.length ? undefined : alike[alikeOpened.indexOf(doubtOpened)];
+  }
+
+  function madeByTheFix() {
     // Who served here can also make the rally before or after look odd.
-    const added = isFixed ? inRally.find((doubt) => !titlesOpened.includes(doubt.title))
-      || open.find((doubt) => doubt.rally !== doubtOpened.rally && !keysOpened.has(doubt.key)) : null;
-    document.getElementById("fixNote").classList.toggle("fixed", isFixed && !added);
-    const left = open.length ? `${open.length} left to look at.` : "Nothing else left to look at.";
-    let text = `To fix. ${name}`;
-    if (isFixed) text = `✓ Fixed. ${name}. ${left}`;
+    return stillOpen.find((doubt) => doubt.rally === doubtOpened.rally && !titlesOpened.includes(doubt.title))
+      || stillOpen.find((doubt) => doubt.rally !== doubtOpened.rally && !keysOpened.has(doubt.key));
+  }
+
+  function nextProblem() {
+    const open = theOneOpened();
+    const others = stillOpen.filter((doubt) => doubt !== open);
+    return (doubtOpened && !open && madeByTheFix()) || others.find((doubt) => doubtOpened && doubt.rally >= doubtOpened.rally) || others[0];
+  }
+
+  function showFix() {
+    document.getElementById("nextProblem").firstChild.textContent = nextProblem() ? "Next problem " : "Back to Final check ";
+    document.getElementById("fixAnswers").replaceChildren();
+    document.getElementById("fixDetail").textContent = "";
+    if (!doubtOpened) return;
+    const name = `Rally ${doubtOpened.rally + 1}: ${doubtOpened.title}`;
+    const open = theOneOpened();
+    const added = open ? null : madeByTheFix();
+    document.getElementById("fixNote").classList.toggle("fixed", !open && !added);
+    const left = stillOpen.length ? `${stillOpen.length} left to look at.` : "Nothing else left to look at.";
+    let text = `To fix (${stillOpen.length} left). ${name}`;
+    if (!open) text = `✓ Fixed. ${name}. ${left}`;
     if (added) text = `That changed it, but now this looks odd: ${added.rally === doubtOpened.rally ? "" : `Rally ${added.rally + 1}, `}${added.title}`;
     document.getElementById("fixText").textContent = text;
+    if (open) showAnswers(open);
+  }
+
+  function showAnswers(doubt) {
+    document.getElementById("fixDetail").textContent = doubt.detail;
+    const answers = doubt.endings.map((ending) => fixButton(`Change to ${endingNames[ending]}`, () => changeEnding(doubt, ending)));
+    if (doubt.clips.length > 1) {
+      // It is about two rallies: this goes back and forth between them.
+      const other = current === doubt.rally ? doubt.clips[0].rally : doubt.rally;
+      answers.push(fixButton(`Look at rally ${other + 1}`, () => { showRally(other); showFix(); }));
+    }
+    answers.push(fixButton("Right as it is <kbd>Y</kbd>", () => sayRight(doubt)));
+    document.getElementById("fixAnswers").replaceChildren(...answers);
+  }
+
+  function fixButton(label, press) {
+    const button = document.createElement("button");
+    button.innerHTML = label;
+    button.addEventListener("click", press);
+    return button;
+  }
+
+  async function changeEnding(doubt, ending) {
+    if (finishing || isAnswering) return;
+    isAnswering = true;
+    const rally = rallies[doubt.rally];
+    const before = rally.how;
+    rally.how = ending;
+    if (await saveResults()) await showWhetherFixed(); else rally.how = before;
+    if (rallies[current] === rally) drawResult();
+    isAnswering = false;
+  }
+
+  async function sayRight(doubt) {
+    if (isAnswering) return;
+    isAnswering = true;
+    await lastSave;
+    const body = JSON.stringify({ key: doubt.key, is_right: true });
+    const response = await fetch("/api/doubts", { method: "PUT", headers: { "Content-Type": "application/json" }, body }).catch(() => null);
+    isAnswering = false;
+    if (!response?.ok) {
+      document.getElementById("fixDetail").textContent = (response && WHY_NOT_SAVED[response.status]) || EDITOR_GONE;
+      return;
+    }
+    if (window.refreshGuide) window.refreshGuide();
+    await openNextProblem();
+  }
+
+  async function openNextProblem() {
+    await lastSave;
+    if (isUnsaved) return;  // the page says so, and the change is only here
+    await showWhetherFixed();
+    const next = nextProblem();
+    if (!next) { document.getElementById("backToCheck").click(); return; }
+    startFixing(next);
+    const place = next.clips.at(-1);
+    showRally(place.rally);
+    if (place.touches.length) focusOnNamed(place.touches[0]);
+    const address = new URLSearchParams(window.location.search);
+    address.set("rally", place.rally + 1);
+    address.set("touch", (place.touches[0] ?? 0) + 1);
+    address.set("doubt", next.key);
+    history.replaceState(null, "", `${window.location.pathname}?${address}`);
+    showFix();
+  }
+
+  function focusOnNamed(place) {
+    // Final check counts only the touches that have been named.
+    focusOn(items.indexOf(items.filter((item) => item.player !== undefined)[place]));
   }
 
   function cameFromCheck() {
@@ -1335,6 +1446,7 @@
     return saved;
   }
 
+  document.getElementById("nextProblem").addEventListener("click", openNextProblem);
   document.getElementById("unknown").addEventListener("click", () => name(null));
   document.getElementById("noTouch").addEventListener("click", removeTouch);
   document.getElementById("earlier").addEventListener("click", () => step(-NUDGE_SECONDS));
@@ -1374,7 +1486,8 @@
     else if (key === " ") playOrPause();
     else if (key === "w") playWhole();
     else if (key === "b") toggleTail();
-    else if (key === "c" && cameFromCheck()) { if (!event.repeat) document.getElementById("backToCheck").click(); }
+    else if (key === "c" && cameFromCheck()) { if (!event.repeat) openNextProblem(); }
+    else if (key === "y" && cameFromCheck()) { const open = theOneOpened(); if (open && !event.repeat) sayRight(open); }
     else if (key === "l") { if (!event.repeat) toggleLoop(); }
     else if (key === "-") zoomTo(zoomNow() / ZOOM_STEP);
     else if (key === "=" || key === "+") zoomTo(zoomNow() * ZOOM_STEP);

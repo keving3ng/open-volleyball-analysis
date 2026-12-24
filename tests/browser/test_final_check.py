@@ -89,9 +89,9 @@ def test_a_rally_opens_at_the_doubtful_touch_and_comes_back(check: Page) -> None
     check.keyboard.press("n")
     _answer(check, "1")  # the same ending again: nothing is fixed, and it doesn't go on to another rally
     check.wait_for_function("!finishing")
-    expect(check.locator("#fixText")).to_contain_text("To fix. Rally 2: “Kill” doesn’t fit")
+    expect(check.locator("#fixText")).to_contain_text("left). Rally 2: “Kill” doesn’t fit")
     assert check.evaluate("current") == 1
-    check.keyboard.press("c")
+    check.click("#backToCheck")
     check.wait_for_url("**/check?*step=check*")
 
 
@@ -99,7 +99,7 @@ def _open_kill_to_fix(check: Page) -> None:
     _open(check, "“Kill” doesn’t fit")
     check.keyboard.press("f")
     check.wait_for_url("**/rallies?*from=check*")
-    expect(check.locator("#fixText")).to_contain_text("To fix. Rally 2: “Kill” doesn’t fit")
+    expect(check.locator("#fixText")).to_contain_text("left). Rally 2: “Kill” doesn’t fit")
     expect(check.locator("#fixNote")).not_to_have_class("fixNote fixed")
 
 
@@ -112,7 +112,7 @@ def test_a_fixed_problem_says_so_and_leads_back(check: Page) -> None:
     expect(check.locator("#fixText")).to_contain_text("✓ Fixed. Rally 2")
     expect(check.locator("#fixText")).to_contain_text(f"{left} left to look at")
     expect(check.locator("#fixNote")).to_have_class("fixNote fixed")
-    check.get_by_role("link", name="Back to Final check").click()
+    check.get_by_role("link", name="All problems").click()
     check.wait_for_url("**/check?*step=check*")
     expect(check.locator("#list button", has_text="“Kill” doesn’t fit")).to_have_count(0)
 
@@ -183,3 +183,59 @@ def test_an_ending_is_not_changed_in_another_video_opened_since(check: Page, mat
     _answer(check, "1")
     expect(check.locator("#problem")).to_contain_text("another video")
     assert (other / "rally_outcomes.json").read_text() == before
+
+
+def test_every_problem_is_answered_without_going_back_to_the_list(check: Page, match: Match) -> None:
+    # Bug: each problem meant going back to Final check and opening the next one from there.
+    problems = check.evaluate("doubts.map((doubt) => `Rally ${doubt.rally + 1}: ${doubt.title}`)")
+    assert len(problems) > 1
+    check.keyboard.press("f")
+    note = check.locator("#fixText")
+    expect(note).to_contain_text(problems[0])
+    for left, problem in reversed(list(enumerate(reversed(problems[1:]), start=1))):
+        _answer(check, "y")
+        expect(note).to_have_text(f"To fix ({left} left). {problem}")
+        rally = int(problem.split(":")[0].removeprefix("Rally ")) - 1
+        assert check.evaluate("current") == rally
+    _answer(check, "y")
+    check.wait_for_url("**/check?*step=check*")
+    expect(check.locator("#title")).to_have_text("All looked at")
+
+
+def test_an_ending_is_changed_beside_the_rally_and_the_next_problem_opens(check: Page, match: Match) -> None:
+    _open_kill_to_fix(check)
+    others = check.evaluate("stillOpen.length") - 1
+    with check.expect_response(lambda response: response.request.method == "PUT"):
+        check.get_by_role("button", name="Change to Ace").click()
+    expect(check.locator("#fixText")).to_contain_text("✓ Fixed. Rally 2")
+    assert json.loads((match.review / "rally_outcomes.json").read_text())["rallies"][1]["how"] == "ace"
+    assert others > 0
+    check.keyboard.press("c")
+    expect(check.locator("#fixText")).to_contain_text("To fix")
+    expect(check.locator("#fixText")).not_to_contain_text("“Kill” doesn’t fit")
+    assert "/rallies" in check.url
+
+
+def test_a_problem_can_be_left_for_later(check: Page) -> None:
+    _open_kill_to_fix(check)
+    left = check.evaluate("stillOpen.length")
+    check.keyboard.press("c")
+    expect(check.locator("#fixText")).not_to_contain_text("“Kill” doesn’t fit")
+    assert check.evaluate("stillOpen.length") == left
+
+
+def test_a_problem_about_two_rallies_goes_back_and_forth(check: Page, match: Match) -> None:
+    labels = match.saved_touches()
+    next(touch for touch in labels["touches"] if touch["t"] == 49.0)["player"] = "p2"  # after p1 served and won
+    (match.review / "touches.json").write_text(json.dumps(labels))
+    check.reload()
+    check.wait_for_function("doubts.length > 0")
+    problem = check.evaluate("doubts.find((doubt) => doubt.clips.length > 1).title")
+    _open(check, problem)
+    check.keyboard.press("f")
+    check.wait_for_url("**/rallies?*from=check*")
+    here = check.evaluate("current")
+    check.get_by_role("button", name=f"Look at rally {here}").click()
+    assert check.evaluate("current") == here - 1
+    check.get_by_role("button", name=f"Look at rally {here + 1}").click()
+    assert check.evaluate("current") == here

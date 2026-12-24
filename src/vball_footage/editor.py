@@ -1205,11 +1205,12 @@ def _touches_page(files: EditorFiles) -> dict[str, object]:
 def _outcomes_page(files: EditorFiles) -> dict[str, object]:
     """Every clip's result and guessed winner, with how it likely ended for either winner."""
     state = outcomes_state(files.spans_json, files.ball_track, _court_path(files))
-    touches = read_touches(files.spans_json.parent / TOUCHES_FILE_NAME).touches
+    touches = sorted(read_touches(files.spans_json.parent / TOUCHES_FILE_NAME).touches, key=lambda touch: touch.t)
     rallies = state["rallies"]
-    touchers = [[touch.player for touch in touches if rally["start"] <= touch.t <= rally["end"]] for rally in rallies]
+    touched = [[touch for touch in touches if rally["start"] <= touch.t <= rally["end"]] for rally in rallies]
+    last_gaps = [each[-1].t - each[-2].t if len(each) > 1 else None for each in touched]
     winners = {index: rally["winner"] for index, rally in enumerate(rallies) if rally["winner"] in SIDES}
-    guesses = guess_endings(touchers, winners)
+    guesses = guess_endings([[touch.player for touch in each] for each in touched], winners, last_gaps)
     return state | {"rallies": [rally | {"how_guess": guess} for rally, guess in zip(rallies, guesses, strict=True)]}
 
 

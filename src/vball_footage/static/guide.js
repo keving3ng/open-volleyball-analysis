@@ -16,6 +16,7 @@
     check: () => `/check?${ofThisVideo()}step=check`,
     stats: () => `/stats?${ofThisVideo()}step=stats`,
   };
+  const CHECK_KNOWN_COURT = "You fitted this court in another video, filmed from the same spot. Check that the lines sit on the paint, then press Next.";
   const WHAT_TO_DO = {
     court: "Click the top of the net and any four painted spots you can see, then pull any line that is off onto the paint. This is how players are told from spectators. Changes save by themselves.",
     trim: "Cut off the warm-up before the first serve and anything after the last point. Play to each moment and press Match starts here (S) or Match ends here (E), or drag the white handles. Next saves it, and drops clips outside.",
@@ -159,7 +160,12 @@
   function canCallFinished(step) {
     if (step.name === "guesses") return !guessesPending() && picturesLeft() === 0;
     if (step.name === "trim") return isTrimUnsaved();
+    if (step.name === "court") return isKnownCourt();
     return step.name === "names" && Boolean(window.nobodyLeftToName && window.nobodyLeftToName());
+  }
+
+  function isKnownCourt() {
+    return Boolean(window.isKnownCourt && window.isKnownCourt());
   }
 
   function isTrimUnsaved() {
@@ -270,6 +276,7 @@
   }
 
   function whatToDo(step) {
+    if (step.name === "court" && isKnownCourt()) return [element("span", "what", CHECK_KNOWN_COURT), element("span", "left", "not saved yet")];
     const what = isPassedOver(step) ? "Players are found. Go on to naming them." : WHAT_TO_DO[step.name];
     return [element("span", "what", what), element("span", "left", progressText(step))];
   }

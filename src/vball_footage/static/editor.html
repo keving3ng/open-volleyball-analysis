@@ -1989,6 +1989,7 @@
   let courtMap = null;  // the fit in use at the time showing: one of courtMaps. Its `marks` stay on this page (marksOf)
   let courtMaps = [];  // one fit per stretch of time the camera stood still, in time order
   let courtSaved = false;
+  let knownCourtVideo = "";  // the video this court was fitted in, until it is saved here
   let courtChanges = 0;  // counted, so a change made while an earlier one is being saved still reads as unsaved
   let courtSaving = Promise.resolve();  // saves go one after another, so an older one can never land last
 
@@ -2710,6 +2711,11 @@
 
   let courtProblem = "";  // why the court as shown isn't saved, until it is or is changed again
 
+  function isKnownCourt() {
+    return knownCourtVideo !== "" && !courtSaved && !courtChanges;
+  }
+  window.isKnownCourt = isKnownCourt;  // Next can be pressed as it is, which saves it
+
   function showCourtNote() {
     const note = document.getElementById("courtNote");
     for (const id of ["courtRestart", "cameraMoved"]) document.getElementById(id).hidden = placing !== null || !courtMap;
@@ -2729,6 +2735,10 @@
     }
     if (courtProblem) { note.textContent = courtProblem; return; }
     if (!courtMap) return;
+    if (isKnownCourt()) {
+      note.textContent = `This is your court from ${knownCourtVideo}, filmed from the same spot. If the lines sit on the paint, press Next. If not, drag them.`;
+      return;
+    }
     const which = courtMaps.length > 1
       ? ` This fit is for ${clock(courtMap.valid_from)} to ${courtMap.valid_to == null ? "the end" : clock(courtMap.valid_to)}.` : "";
     note.textContent = (courtSaved ? "Court saved. " : "Not saved yet. ") + whatToDragNote() + which + stillGuessedNote() + unfittedMoveNote();
@@ -3033,12 +3043,14 @@
     versions["/api/court"] = response.headers.get("X-Version");
     const state = await response.json();
     courtProblem = "";
-    courtMaps = state.maps.map((map) => ({ ...editableCourt(map), isNew: !state.saved }));
-    // A saved court was put there by someone, so from the start only what is dragged moves.
-    if (state.saved) for (const map of courtMaps) settlePlaces(map);
+    courtMaps = state.maps.map((map) => ({ ...editableCourt(map), isNew: !state.saved && !state.from_video }));
+    knownCourtVideo = state.from_video || "";
+    // A court somebody fitted, here or in another video, is about right: from the start only what is dragged moves.
+    if (state.saved || knownCourtVideo) for (const map of courtMaps) settlePlaces(map);
     courtMap = courtMapAt(video.currentTime);
     courtSaved = state.saved;
     showCourtSizes();
+    if (knownCourtVideo && window.refreshGuide) window.refreshGuide();
     if ((courtShown && resumePlacing()) || placeIfNew()) return;
     showCourtNote();
     drawCourt();

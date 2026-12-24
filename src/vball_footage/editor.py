@@ -42,6 +42,7 @@ from vball_footage.clothing import COLOURS_FILE_NAME, Wardrobe, read_colours
 from vball_footage.court import (
     COURT_FILE_NAME,
     court_maps_from,
+    court_payload,
     court_state,
     frame_at,
     read_court_maps,
@@ -62,6 +63,7 @@ from vball_footage.export import (
 from vball_footage.fill_names import names_to_fill
 from vball_footage.find_players_job import FindPlayersJob
 from vball_footage.guide import clips_to_check, finish_step, guide_state
+from vball_footage.known_gym import FittedVideo, known_court
 from vball_footage.known_looks import (
     guess_on_team,
     known_looks,
@@ -274,6 +276,13 @@ class EditorSession:
                   for index, video in enumerate(self._library.listing())]
         return players_across(videos)
 
+    def other_videos(self) -> list[FittedVideo]:
+        """The rest of the library, whose courts may do for this video."""
+        if self._library is None:
+            return []
+        videos = [(video, self._library.files_for(index)) for index, video in enumerate(self._library.listing())]
+        return [FittedVideo(str(video["name"]), files.proxy, files.spans_json) for video, files in videos if video["id"] != self._current_id]
+
     def add(self, source: str) -> str | None:
         """Start cutting a new video. None without a library; ValueError for a bad source."""
         return self._library.add(source) if self._library else None
@@ -433,7 +442,7 @@ def make_handler(session: EditorSession, port: int) -> type[BaseHTTPRequestHandl
                 trim = read_trim(files.trim_json)
                 fresh = self.path.endswith("?guess=1")
                 start = trim[0] if trim else 0.0
-                self._send_saved([_court_path(files)], lambda: court_state(files.proxy, _court_path(files), start, fresh))
+                self._send_saved([_court_path(files)], lambda: _court_page(files, start, fresh, session))
             elif self.path == "/video":
                 self._send_video(files.video)
             elif self.path == "/proxy":
@@ -1313,6 +1322,16 @@ def _ball_path(files: EditorFiles, start: float, end: float) -> list[list[float]
     seen = [sample for sample in _clean_ball(files) if start <= sample.time <= end]
     path = smoothed(seen, bend_times(seen, SAME_TOUCH_SECONDS))
     return [[sample.time, round(sample.x, 1), round(sample.y, 1)] for sample in path]
+
+
+def _court_page(files: EditorFiles, match_start: float, fresh_guess: bool, session: EditorSession) -> dict[str, object]:
+    """The saved court; else one from another video filmed from the same spot, naming it; else a first guess."""
+    if not fresh_guess and not _court_path(files).exists():
+        known = known_court(files.proxy, files.spans_json, session.other_videos())
+        if known:
+            court, name = known
+            return court_payload([court], saved=False) | {"from_video": name}
+    return court_state(files.proxy, _court_path(files), match_start, fresh_guess)
 
 
 def _court_path(files: EditorFiles) -> Path:

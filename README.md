@@ -123,6 +123,7 @@ about where the camera stands, and draws a full court and net as it would see th
 onto the paint. The rest of the court follows, so corners outside the picture never need placing. Once three are placed,
 only what you drag moves. The saved corners are those of the real court that fits every dot best; a dot that can't be
 right together with the others turns red, and a click puts it where they say.
+A video filmed from the same spot as one you fitted before starts with that court, turned to match: look, and press Next.
 **Start over** places the court again from the net, and keeps the old one until you finish.
 
 The court sticks to painted lines close to where you drag (hold Alt to place it freely); **Find lines in this frame**

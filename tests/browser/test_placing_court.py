@@ -2,9 +2,10 @@
 
 import json
 import math
+from dataclasses import replace
 
 import pytest
-from conftest import Match
+from conftest import VIDEO_ID, Match
 from playwright.sync_api import Page, expect
 
 from vball_footage.court import CourtMap, court_maps_from, write_court_maps
@@ -456,3 +457,17 @@ def test_attack_line_spots_already_placed_are_kept(new_court: Page) -> None:
     new_court.get_by_role("button", name="No 3 m lines here").click()
     assert new_court.evaluate("placedPins().map((pin) => pin.place)") == ["net left", "net right", "near 3 m left"]
     assert new_court.evaluate("askedPlace()") == "far left"
+
+
+def test_a_court_known_from_another_video_only_needs_a_look(page: Page, match: Match, monkeypatch: pytest.MonkeyPatch) -> None:
+    match.forget("court.json", "guide.json")
+    monkeypatch.setattr("vball_footage.editor.known_court", lambda *_: (replace(SAVED, source="guess"), "Game 4"))
+    page.goto(f"{match.address}/edit?video={VIDEO_ID}&step=court")
+    expect(page.locator("#courtNote")).to_contain_text("your court from Game 4")
+    expect(page.locator(".guide .what")).to_contain_text("then press Next")
+    assert not (match.review / "court.json").exists()
+    page.locator(".guide button", has_text="Next").click()
+    page.wait_for_url("**step=trim**")
+    [saved] = court_maps_from(json.loads((match.review / "court.json").read_text()))
+    assert saved.corners == SAVED.corners
+    assert saved.source == "person"

@@ -992,6 +992,8 @@
   // ---- The ball's tail: where it was seen just before now, each sighting a dot.
   const TAIL_SECONDS = 0.8;
   const TAIL_GAP_SECONDS = 0.4;  // MAX_GAP_SECONDS in ball_path.py: across a longer gap no path is read
+  const UNSEEN_SECONDS = 0.1;  // longer than this between sightings, the line is dashed: the ball was out of sight
+  const UNSEEN_DASH_PX = [4, 5];
   const TAIL_DOT_PX = 2.5;
   const TAIL_WIDTH_PX = 2;
   let ballPath = [];  // this rally's sightings: [time, x, y]
@@ -1041,6 +1043,7 @@
       pen.globalAlpha = 1 - (0.85 * (time - seen[0])) / TAIL_SECONDS;
       const before = tail[index - 1];
       if (before && seen[0] - before[0] <= TAIL_GAP_SECONDS) {
+        pen.setLineDash(seen[0] - before[0] > UNSEEN_SECONDS ? UNSEEN_DASH_PX : []);
         pen.beginPath();
         pen.moveTo(...place(before));
         pen.lineTo(...place(seen));

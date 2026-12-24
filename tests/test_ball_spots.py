@@ -59,3 +59,10 @@ def test_the_spots_are_used_when_there_are_any_and_the_first_choices_when_not(tm
     write_spots([Spot(frame / 10, 700.0, 100.0, 0.5) for frame in range(10)], spots_file)
     assert len(read_spots(spots_file)) == 10
     assert {sample.x for sample in read_ball_path(track)} == {700.0}
+
+
+def test_a_jump_no_ball_could_make_is_never_taken() -> None:
+    before = _flight(0, 10, heat=0.45)
+    elsewhere = [Spot(frame * FRAME, before[-1].x + 900.0, 300.0, 0.9) for frame in range(10, 13)]  # brighter, but too far
+    after = _flight(13, 23, heat=0.45)
+    assert likeliest_path(before + elsewhere + after) == before + after

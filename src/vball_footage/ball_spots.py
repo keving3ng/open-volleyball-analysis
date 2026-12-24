@@ -20,7 +20,7 @@ SPOTS_FILE_NAME = "ball_spots.csv"
 BLOB_HEAT = 0.08  # a spot spreads out to where the heat falls below this
 FAINTEST = 0.3  # peak heat of a spot worth keeping. From 0.25 to 0.33 found touches about equally well
 MAX_GAP_SECONDS = 0.4  # a ball unseen for longer may turn up anywhere
-MAX_SPEED = 6000.0  # pixels per second: faster than any spike seen
+MAX_SPEED = 4000.0  # pixels per second. 99.9% of steps in three games were under 3400; a cap below 2500 lost touches
 EASY_SPEED = 2000.0  # pixels per second: up to this nothing counts against a path
 COSTLY_PIXELS = 300.0  # this far beyond what the easy speed covers undoes one perfectly clear spot
 

@@ -18,6 +18,7 @@ from pathlib import Path
 
 from vball_footage.ball import BallSample, RallySettings, rally_spans, track_fps
 from vball_footage.dead_time import Span, merge_overlapping
+from vball_footage.rally_spacing import spaced_like_rallies
 
 PIPELINE_FILE_NAME = "pipeline.json"
 TIMINGS_FILE_NAME = "timings.json"
@@ -52,6 +53,7 @@ def _add_low_serves(samples: list[BallSample], spans: list[Span]) -> list[Span]:
 
 FACTORS: list[Factor] = [
     Factor("low_serves", "also keep short rallies whose serve never flew high", default_on=True, adjust_spans=_add_low_serves),
+    Factor("rally_spacing", "drop short clips squeezed in before the next, and look harder in long gaps", default_on=True, adjust_spans=spaced_like_rallies),
 ]
 
 

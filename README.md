@@ -310,6 +310,10 @@ earns its place, score every factor with and without it:
 open-volleyball-score work/benchmark.json --ablate
 ```
 
+One factor, `rally_spacing`, drops short clips squeezed in right before another and looks harder in long gaps. It needs
+numbers fitted to videos you have checked: set `OPEN_VOLLEYBALL_RALLY_SPACING` to a JSON file with the fields of
+`SpacingNumbers` in `src/vball_footage/rally_spacing.py`. Without it, it does nothing.
+
 ## Licence
 
 MIT. See [LICENSE](LICENSE). Third-party code and model notices are in

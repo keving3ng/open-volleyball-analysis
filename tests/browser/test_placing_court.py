@@ -1,0 +1,212 @@
+"""Placing a court from the net posts, then pulling its lines onto the paint."""
+
+import json
+import math
+
+import pytest
+from conftest import Match
+from playwright.sync_api import Page, expect
+
+from vball_footage.court import CourtMap, court_maps_from, write_court_maps
+
+SAVED = CourtMap(((-400.0, 1500.0), (2400.0, 1450.0), (1300.0, 560.0), (600.0, 550.0)), ((400.0, 300.0), (1500.0, 300.0)),
+                 source="person", posts=((400.0, 700.0), (1500.0, 700.0)))
+NET = ("net left", "net right", "foot left", "foot right")
+# The numbers court_camera.js works out: focal length, turn, tilt, roll, where the camera stands, and the net.
+BEHIND_THE_END_LINE = [math.log(1600), 0.12, -0.05, 0.01, 3.5, -3.0, math.log(1.8), 2.35, 0.8, 0.8]
+ON_THE_END_LINE = [math.log(1300), -0.1, -0.1, 0.0, 5.0, 0.3, math.log(1.7), 2.35, 0.8, 0.8]
+
+
+def _seen_by(page: Page, camera: list[float], *places: str) -> list[list[float]]:
+    return page.evaluate("([camera, places]) => places.map((place) => CourtCamera.project(camera, CourtCamera.placeOf(place, camera, CourtCamera.COURT)))",
+                         [camera, list(places)])
+
+
+def _shown(page: Page, *places: str) -> list[list[float]]:
+    return page.evaluate("""(places) => places.map((place) => CourtCamera.through(
+      floorFromCorners(courtMap.corners, courtSize()), CourtCamera.floorPlaces(courtSize())[place]))""", list(places))
+
+
+def _on_screen(page: Page, point: list[float]) -> tuple[float, float]:
+    picture = page.locator("#courtStill").bounding_box()
+    scale = picture["width"] / 1920
+    return picture["x"] + point[0] * scale, picture["y"] + point[1] * scale
+
+
+def _click(page: Page, point: list[float]) -> None:
+    page.mouse.click(*_on_screen(page, point))
+
+
+def _drag(page: Page, start: list[float], end: list[float]) -> None:
+    page.mouse.move(*_on_screen(page, start))
+    page.mouse.down()
+    page.mouse.move(*_on_screen(page, end), steps=6)
+    page.mouse.up()
+    page.wait_for_function("courtSaved")
+
+
+def _saved(match: Match) -> dict[str, list[list[float]]]:
+    return json.loads((match.review / "court.json").read_text())["maps"][0]
+
+
+def _open(page: Page, match: Match) -> None:
+    page.goto(f"{match.rallies_page}&step=court&t=20")
+    page.wait_for_function("typeof cameraFound !== 'undefined' && cameraFound !== null && courtMap !== null")
+    page.evaluate("document.getElementById('courtSnap').checked = false")
+    page.wait_for_timeout(300)  # the bar settles its height, and the picture with it
+
+
+@pytest.fixture
+def new_court(page: Page, match: Match) -> Page:
+    match.forget("court.json", "guide.json")
+    _open(page, match)
+    return page
+
+
+@pytest.fixture
+def saved_court(page: Page, match: Match) -> Page:
+    write_court_maps([SAVED], match.review / "court.json")
+    _open(page, match)
+    return page
+
+
+def _place(page: Page, camera: list[float]) -> None:
+    for point in _seen_by(page, camera, *NET):
+        _click(page, point)
+    page.wait_for_function("courtSaved")
+
+
+def test_four_clicks_and_two_drags_fit_the_court(new_court: Page, match: Match) -> None:
+    page = new_court
+    expect(page.locator("#courtNote")).to_contain_text("1 of 4")
+    _place(page, BEHIND_THE_END_LINE)
+    for place in ("near 3 m left", "far right"):
+        _drag(page, *_shown(page, place), *_seen_by(page, BEHIND_THE_END_LINE, place))
+    places = ("near 3 m left", "centre left", "centre right", "far left", "far right")
+    for shown, real in zip(_shown(page, *places), _seen_by(page, BEHIND_THE_END_LINE, *places), strict=True):
+        assert math.dist(shown, real) < 12
+    for saved, real in zip(_saved(match)["net"], _seen_by(page, BEHIND_THE_END_LINE, "net left", "net right"), strict=True):
+        assert math.dist(saved, real) < 3
+    assert set(_saved(match)) == {"corners", "net", "posts", "valid_from", "valid_to", "length_m", "width_m", "net_height_m", "source"}
+
+
+def test_a_court_seen_from_its_own_end_line_can_be_saved(new_court: Page, match: Match) -> None:
+    # Its near corners are beside the camera or behind it, where no picture could show them.
+    _place(new_court, ON_THE_END_LINE)
+    for place in ("far left", "far right", "centre left"):
+        _drag(new_court, *_shown(new_court, place), *_seen_by(new_court, ON_THE_END_LINE, place))
+    assert court_maps_from(json.loads((match.review / "court.json").read_text())) is not None
+    assert math.dist(*_shown(new_court, "far left"), *_seen_by(new_court, ON_THE_END_LINE, "far left")) < 12
+
+
+def test_places_that_cannot_be_seen_are_skipped(new_court: Page, match: Match) -> None:
+    for point in _seen_by(new_court, BEHIND_THE_END_LINE, "net left", "net right"):
+        _click(new_court, point)
+    new_court.click("#courtSkip")
+    new_court.click("#courtSkip")
+    new_court.wait_for_function("courtSaved")
+    left, right = _saved(match)["posts"]
+    assert left[1] > _saved(match)["net"][0][1]
+    assert right[1] > _saved(match)["net"][1][1]
+
+
+def test_a_half_placed_court_is_not_saved_and_not_dropped(new_court: Page, match: Match) -> None:
+    _click(new_court, _seen_by(new_court, BEHIND_THE_END_LINE, "net left")[0])
+    expect(new_court.locator("#courtNote")).to_contain_text("2 of 4")
+    assert new_court.evaluate("window.hasWorkInHand()")
+    assert not new_court.evaluate("window.saveCourtForGuide()")
+    assert not (match.review / "court.json").exists()
+    new_court.keyboard.press("z")
+    expect(new_court.locator("#courtNote")).to_contain_text("1 of 4")
+    assert not new_court.evaluate("window.hasWorkInHand()")
+
+
+def test_opening_a_saved_court_shows_it_and_writes_nothing(saved_court: Page, match: Match) -> None:
+    before = (match.review / "court.json").read_bytes()
+    assert saved_court.evaluate("courtMap.corners") == [list(corner) for corner in SAVED.corners]
+    saved_court.reload()
+    saved_court.wait_for_function("typeof cameraFound !== 'undefined' && cameraFound !== null")
+    assert (match.review / "court.json").read_bytes() == before
+
+
+@pytest.mark.parametrize("key", ["Escape", None])
+def test_starting_over_can_be_called_off(saved_court: Page, match: Match, key: str | None) -> None:
+    before = (match.review / "court.json").read_bytes()
+    saved_court.click("#courtRestart")
+    _click(saved_court, [300, 300])
+    if key:
+        saved_court.keyboard.press(key)
+    else:
+        saved_court.click("#courtCancel")
+    expect(saved_court.locator("#courtNote")).to_contain_text("Court saved")
+    assert saved_court.evaluate("courtMap.corners") == [list(corner) for corner in SAVED.corners]
+    assert (match.review / "court.json").read_bytes() == before
+
+
+def test_starting_over_is_undone_in_one_go(saved_court: Page, match: Match) -> None:
+    saved_court.click("#courtRestart")
+    _place(saved_court, BEHIND_THE_END_LINE)
+    assert _saved(match)["corners"] != [list(corner) for corner in SAVED.corners]
+    saved_court.keyboard.press("z")
+    saved_court.wait_for_function("courtSaved")
+    assert _saved(match)["corners"] == [list(corner) for corner in SAVED.corners]
+
+
+def test_undoing_a_camera_move_also_stops_placing_its_court(saved_court: Page, match: Match) -> None:
+    saved_court.click("#cameraMoved")
+    expect(saved_court.locator("#courtNote")).to_contain_text("1 of 4")
+    saved_court.keyboard.press("z")
+    expect(saved_court.locator("#courtNote")).to_contain_text("Court saved")
+    assert len(json.loads((match.review / "court.json").read_text())["maps"]) == 1
+
+
+def test_a_line_is_pulled_onto_the_paint_and_stays_there(saved_court: Page) -> None:
+    left, right = _shown(saved_court, "far 3 m left", "far 3 m right")
+    grabbed = [(left[0] + right[0]) / 2, (left[1] + right[1]) / 2]
+    _drag(saved_court, grabbed, [grabbed[0], grabbed[1] + 20])
+    pin = saved_court.evaluate("floorPinsNow()[0]")
+    assert pin["line"] == ["far 3 m left", "far 3 m right"]
+    corner = _shown(saved_court, "near 3 m left")[0]
+    _drag(saved_court, corner, [corner[0] + 40, corner[1] + 10])
+    assert math.dist(*_shown(saved_court, "near 3 m left"), [corner[0] + 40, corner[1] + 10]) < 3
+    assert not saved_court.evaluate("floorPinsNow().some(disagrees)")
+
+
+def test_only_what_is_in_the_picture_can_be_dragged(saved_court: Page) -> None:
+    picture = saved_court.locator("#courtStill").bounding_box()
+    names = saved_court.evaluate("[...document.querySelectorAll('#courtLayer [data-place]')].map((part) => part.dataset.place)")
+    assert "near left corner" not in names
+    assert "left end of the near 3 m line" in names
+    for place in saved_court.locator("#courtLayer circle.shown").all():
+        box = place.bounding_box()
+        assert picture["x"] <= box["x"] + box["width"] / 2 <= picture["x"] + picture["width"]
+        assert picture["y"] <= box["y"] + box["height"] / 2 <= picture["y"] + picture["height"]
+
+
+def test_a_mark_that_disagrees_is_shown_and_let_go_with_a_click(saved_court: Page) -> None:
+    for place in ("far left", "far right", "near 3 m left", "near 3 m right"):
+        _click(saved_court, _shown(saved_court, place)[0])  # holds it where it is
+    centre = _shown(saved_court, "centre left")[0]
+    _drag(saved_court, centre, [centre[0] - 90, centre[1] + 70])
+    expect(saved_court.locator("#courtNote")).to_contain_text("red mark")
+    _click(saved_court, [centre[0] - 90, centre[1] + 70])
+    saved_court.wait_for_function("courtSaved && !floorPinsNow().some(disagrees)")
+    assert math.dist(*_shown(saved_court, "centre left"), centre) < 3
+
+
+def test_moving_a_net_post_leaves_a_fitted_floor_alone(saved_court: Page, match: Match) -> None:
+    _drag(saved_court, [400, 300], [430, 320])
+    assert _saved(match)["net"][0] == pytest.approx([430, 320], abs=3)
+    assert _saved(match)["corners"] == [list(corner) for corner in SAVED.corners]
+
+
+def test_a_redraw_between_pressing_and_moving_keeps_hold(saved_court: Page) -> None:
+    # Bug: when the painted lines arrived just then, the corner stayed put and the drag was saved as no change.
+    start = _shown(saved_court, "far left")[0]
+    saved_court.mouse.move(*_on_screen(saved_court, start))
+    saved_court.mouse.down()
+    saved_court.evaluate("drawCourt()")
+    saved_court.mouse.move(*_on_screen(saved_court, [start[0] + 60, start[1] + 20]), steps=3)
+    saved_court.mouse.up()
+    saved_court.wait_for_function("courtSaved")
+    assert math.dist(*_shown(saved_court, "far left"), [start[0] + 60, start[1] + 20]) < 3

@@ -2,7 +2,7 @@ import pytest
 from conftest import Match
 from playwright.sync_api import Page, expect
 
-FIRST_NET_TOP = 4  # after the four corners
+NET_TOP = "#courtLayer [data-place='top of the left net post'] .handle"
 
 VISIBLE = """() => {
   const loupe = document.getElementById('courtLoupe');
@@ -31,7 +31,7 @@ def court(page: Page, match: Match) -> Page:
 def test_the_magnifier_is_all_in_sight_and_off_the_point(court: Page, across: float, down: float) -> None:
     # Regression: for points about a third of the way down, it was put under the bar at the top.
     picture = court.locator("#courtStill").bounding_box()
-    handle = court.locator("#courtLayer circle").nth(FIRST_NET_TOP).bounding_box()
+    handle = court.locator(NET_TOP).bounding_box()
     court.mouse.move(handle["x"] + handle["width"] / 2, handle["y"] + handle["height"] / 2)
     court.mouse.down()
     x, y = picture["x"] + across * picture["width"], picture["y"] + down * picture["height"]
@@ -43,22 +43,22 @@ def test_the_magnifier_is_all_in_sight_and_off_the_point(court: Page, across: fl
     expect(court.locator("#courtLoupe")).to_be_hidden()
 
 
-def test_painted_lines_show_only_while_a_corner_is_dragged(court: Page) -> None:
-    court.evaluate("floorLines = [{ start: [0, 700], end: [1920, 700] }]; drawCourt()")
+def test_a_painted_line_shows_only_while_the_court_is_dragged_near_it(court: Page) -> None:
+    court.evaluate("floorLines = [{ start: [0, 980], end: [1920, 980] }, { start: [0, 300], end: [1920, 300] }]; drawCourt()")
     lines = court.locator("#courtLayer line[stroke='#ff4fd8']")
     assert lines.count() == 0
     corner = court.locator("#courtLayer circle").first.bounding_box()
     court.mouse.move(corner["x"] + corner["width"] / 2, corner["y"] + corner["height"] / 2)
     court.mouse.down()
-    court.mouse.move(corner["x"] + 40, corner["y"] - 30, steps=3)
-    assert lines.count() > 0
+    court.mouse.move(corner["x"] + 20, corner["y"], steps=3)
+    expect(lines).to_have_count(2)  # the painted part and the rest of its line
     court.mouse.up()
     expect(lines).to_have_count(0)
 
 
 def test_the_magnifier_is_only_shown_over_the_picture(court: Page) -> None:
     picture = court.locator("#courtStill").bounding_box()
-    handle = court.locator("#courtLayer circle").nth(FIRST_NET_TOP).bounding_box()
+    handle = court.locator(NET_TOP).bounding_box()
     court.mouse.move(handle["x"] + handle["width"] / 2, handle["y"] + handle["height"] / 2)
     court.mouse.down()
     middle = picture["x"] + picture["width"] / 2

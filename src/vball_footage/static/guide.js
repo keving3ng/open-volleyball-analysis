@@ -16,7 +16,7 @@
     stats: () => `/stats?${ofThisVideo()}step=stats`,
   };
   const WHAT_TO_DO = {
-    court: "Drag the yellow points onto the court lines, and the net points onto the posts. This is how players are told from spectators. If the camera was moved partway, go there and press Camera moved here. Changes save by themselves; if the first guess already fits, press Save court.",
+    court: "Click the net posts to place the court, then pull its lines onto the painted ones. This is how players are told from spectators. Changes save by themselves.",
     trim: "Cut off the warm-up before the first serve and anything after the last point. Play to the moment, press Start or End, then Set, and Save when both are right. Clips outside the trim are dropped.",
     clips: "Look at each clip marked “check”. Press Looks right (L) or Not a clip (X), or Fix start or end (A). Add any rally that was missed with Add a missed rally here (N).",
     find: "Nothing to do here but wait: the computer looks through the video and follows each player. It takes about as long as the whole video, sometimes twice that. You can leave this page; the next step unlocks when players are found.",

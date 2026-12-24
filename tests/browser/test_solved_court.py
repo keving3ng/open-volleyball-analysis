@@ -22,7 +22,7 @@ def test_a_doubtful_court_is_shown_and_used_only_when_asked(page: Page, match: M
     _set_up_stand_in(tmp_path, monkeypatch, "check")
     page.goto(f"{match.rallies_page}&step=court")
     expect(page.locator("#courtNote")).to_contain_text("Court saved")
-    page.click("#courtSave")
+    page.evaluate("saveCourt()")
     expect(page.locator("#cameraText")).to_contain_text("too weak to trust", timeout=15000)
     assert page.locator("#courtLayer .cameraLine").count() > 0
     assert not (match.review / "camera.json").exists()
@@ -39,7 +39,7 @@ def test_a_poor_court_is_not_drawn_over_the_picture(page: Page, match: Match, tm
     _set_up_stand_in(tmp_path, monkeypatch, "poor")
     page.goto(f"{match.rallies_page}&step=court")
     expect(page.locator("#courtNote")).to_contain_text("Court saved")
-    page.click("#courtSave")
+    page.evaluate("saveCourt()")
     page.wait_for_function("cameraFound.trust === 'poor' && cameraFound.lines.length > 0", timeout=15000)
     expect(page.locator("#cameraNote")).to_be_hidden()
     assert page.locator("#courtLayer .cameraLine").count() == 0

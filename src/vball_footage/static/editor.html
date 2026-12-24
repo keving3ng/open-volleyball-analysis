@@ -79,11 +79,17 @@
   .courtShield { position: absolute; inset: 0; }
   .player.courtMode video, .player.courtMode .overlay, .player.courtMode .bigIcon, .player.courtMode .gapBadge { visibility: hidden; }
   .courtLayer .handle { pointer-events: all; cursor: grab; touch-action: none; }
+  .courtLayer .grip { stroke: transparent; fill: transparent; }
+  .courtLayer .courtPart:hover .shown { stroke: #fff; }
+  .courtShield.placing { cursor: crosshair; }
+  .courtBar #courtNote, .courtBar #cameraNote { flex-basis: 100%; }
+  .courtMore summary { cursor: pointer; }
+  .courtMore[open] { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
   .courtBar { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin: 8px 0; padding: 8px 12px; background: #23262b; border-radius: 6px; font-size: 14px; }
   .courtBar input { width: 64px; }
   #cameraNote { flex-basis: 100%; border-left: 4px solid #2bff88; padding-left: 8px; }
   #cameraNote[hidden], #cameraUse[hidden] { display: none; }
-  .courtBar[hidden], .rosterBar[hidden] { display: none; }
+  .courtBar [hidden], .courtBar[hidden], .rosterBar[hidden] { display: none; }
   .overlay { position: absolute; left: 0; right: 0; bottom: 0; padding: 28px 14px 10px; display: flex; gap: 12px; align-items: center; background: linear-gradient(transparent, rgba(0,0,0,0.75)); opacity: 0; transition: opacity 0.2s; pointer-events: none; font-variant-numeric: tabular-nums; }
   .player:hover .overlay, .player.paused .overlay { opacity: 1; }
   .bigIcon { position: absolute; left: 50%; top: 50%; width: 72px; height: 72px; margin: -36px 0 0 -36px; border-radius: 50%; background: rgba(0,0,0,0.55); color: #fff; font-size: 30px; display: flex; align-items: center; justify-content: center; opacity: 0; transform: scale(0.8); transition: opacity 0.25s, transform 0.25s; pointer-events: none; }
@@ -375,18 +381,22 @@
   <div class="hint">Drag the yellow handles on the timeline above; the video follows.</div>
 </div>
 <div class="courtBar" id="courtBar" hidden>
-  <span id="courtNote">Drag the yellow court corners onto the court lines, and the blue net post tops and white post feet onto the posts. Corners can go off the edge of the video.</span>
+  <span id="courtNote"></span>
+  <button id="courtSkip" hidden title="It is hidden or outside the picture: the app works out where it is">Can’t see it</button>
+  <button id="courtCancel" hidden title="Stop, and keep the court as it was (Esc)">Keep the court as it was</button>
   <button id="goToMove" hidden>Go to where the camera moved</button>
-  <span id="cameraNote" hidden><span id="cameraText"></span> <button id="cameraUse"></button></span>
-  <label title="Optional: lets distances show in metres">Court length m <input type="number" id="courtLength" min="0" step="0.1"></label>
-  <label>width m <input type="number" id="courtWidth" min="0" step="0.1"></label>
-  <label>net height m <input type="number" id="netHeight" min="0" step="0.01"></label>
-  <button id="courtSave">Save court</button>
+  <button id="courtSave" hidden>Save court</button>
   <button id="undoCourt" title="Nothing to undo" disabled>Undo</button>
+  <button id="courtRestart" title="Place the court again from the net posts. The court stays as it is until you finish">Start over</button>
   <button id="cameraMoved" title="The camera was knocked or moved at this moment: fit the court again from here on, keeping the fit before">Camera moved here</button>
-  <button id="courtGuess" title="Throw away the dragged points and start from a fresh guess">Start again from a guess</button>
-  <label title="While a corner is dragged, show the painted lines found in the frame and snap to where they cross"><input type="checkbox" id="courtSnap" checked> Lines and snapping</label>
-  <button id="courtLines" title="Find the painted lines in the frame showing now; corners snap where they cross (hold Alt to place freely)">Find lines in this frame</button>
+  <details class="courtMore"><summary>More</summary>
+    <label title="Optional: 18 m unless you say otherwise">Court length m <input type="number" id="courtLength" min="0" step="0.1"></label>
+    <label title="Optional: 9 m unless you say otherwise">width m <input type="number" id="courtWidth" min="0" step="0.1"></label>
+    <label title="Optional">net height m <input type="number" id="netHeight" min="0" step="0.01"></label>
+    <label title="While you drag the court, stick to painted lines that are close by. Hold Alt to place freely"><input type="checkbox" id="courtSnap" checked> Snap to painted lines</label>
+    <button id="courtLines" title="Show the painted lines found in this frame">Find lines in this frame</button>
+  </details>
+  <span id="cameraNote" hidden><span id="cameraText"></span> <button id="cameraUse"></button></span>
   <button class="retired" id="courtDone" title="Close court fitting (V or Esc)">Done</button>
 </div>
 </section>
@@ -634,6 +644,7 @@
     </div>
   </form>
 </dialog>
+<script src="/court_camera.js"></script>
 <script>
   const video = document.getElementById("video");
   const timeline = document.getElementById("timeline");
@@ -1087,6 +1098,7 @@
   }
 
   function undoAnything() {
+    if (placing?.answers.length) { undoPlacing(); return; }
     while (undoOrder.length) {
       const kind = undoOrder.pop();
       if (kind === "clips" && undoHistory.length) { undoLast(); return; }
@@ -1116,7 +1128,7 @@
     // Every Undo button undoes the newest change of any kind.
     for (const id of ["undo", "undoNames", "undoCourt"]) {
       const button = document.getElementById(id);
-      button.disabled = !undoOrder.length;
+      button.disabled = !undoOrder.length && !placing?.answers.length;
       button.title = undoOrder.length ? `Undo the last change (${undoOrder.length} left). Cmd/Ctrl+Z` : "Nothing to undo";
     }
   }
@@ -1215,7 +1227,7 @@
   }
 
   // For newer_version.js, which opens this page again after an update. The address already says where it is.
-  window.hasWorkInHand = () => clipsUnsaved || courtProblem !== "" || adjusting || drawing !== null || pendingDrawn !== null
+  window.hasWorkInHand = () => clipsUnsaved || courtProblem !== "" || Boolean(placing?.answers.length) || isDraggingCourt || adjusting || drawing !== null || pendingDrawn !== null
     || document.querySelector("#reviewTiles :is(.notThem, .other, .opponent, .bad)") !== null
     || !document.getElementById("reviewZoom").hidden || choosingPhotoFor.size > 0 || fixingPicturesOf.size > 0
     || (roster.players.length === 0 && rosterHistory.length > 0)  // all names cleared: only this page can bring them back
@@ -1812,6 +1824,7 @@
     { id: "nextClip", keys: ["Shift+N"], badge: "\u21e7N", label: "Next clip" },
     { id: "nextCheck", keys: ["U"], badge: "U", label: "Next clip to check" },
     { id: "courtLines", keys: ["J"], badge: "J", label: "Court: find the painted lines in this frame" },
+    { id: "courtCancel", keys: ["Escape"], badge: "Esc", label: "Court: keep it as it was" },
     { id: "playClip", keys: ["C"], badge: "C", label: "Play the clip" },
     { id: "extendStart", keys: ["Q"], badge: "Q", label: "Start 1 s earlier" },
     { id: "shrinkStart", keys: ["W"], badge: "W", label: "Start 1 s later" },
@@ -1908,28 +1921,38 @@
   courtShield.addEventListener("click", (event) => event.stopPropagation());
   courtShield.addEventListener("pointerdown", (event) => event.stopPropagation());
   const POST_GUESS_HEIGHT = 216;
-  const HANDLE_SCREEN_RADIUS = 9;
-  const STAGE_MARGIN = 12;
-  const SNAP_SCREEN_PIXELS = 16;
+  const HELD_SCREEN_RADIUS = 7, FREE_SCREEN_RADIUS = 5;
+  const GRIP_SCREEN_RADIUS = 12, GRIP_SCREEN_WIDTH = 14;  // what can be pressed is larger than what shows
+  const DRAG_STARTS_PIXELS = 3;
+  const SNAP_SCREEN_PIXELS = 12;
   const LOUPE_ZOOM = 3;
   const LOUPE_GAP = 40;
+  const LOUPE_OPENING = 8;
   const COURT_SNAP_KEY = "courtSnap";
   const MIN_CROSSING_SINE = 0.17;  // lines closer than about 10 degrees are treated as parallel
-  const VIEW_PAD = 0.05;  // room around the video and handles, in frame widths
-  const VIEW_EDGE = 0.02;  // a dragged handle this close to the stage edge grows the stage
+  const VIEW_PAD = 20;  // room around the picture for the handles at its edge, in frame pixels
   let courtFrameShown = false;
   const reopenedAtMoment = Number(new URLSearchParams(window.location.search).get("t")) > 0;  // stay there, on its own fit
   const courtBar = document.getElementById("courtBar");
   const SVG_NS = "http://www.w3.org/2000/svg";
   const FRAME_W = 1920, FRAME_H = 1080;
-  // How far a point can be dragged: one frame beyond each edge.
-  const COURT_LIMITS = { minX: -FRAME_W, maxX: 2 * FRAME_W, minY: -FRAME_H, maxY: 2 * FRAME_H };
-  const MAX_OFF_FRAME = 5;  // as in court.py: how far off the picture a worked out corner may lie, in frame sizes
-  const ATTACK_LINE_DEPTHS = [1 / 3, 2 / 3];  // 3 m each side of the net, on a court 18 m long
-  const CORNER_PLACES = [[0, 0], [1, 0], [1, 1], [0, 1]];
-  const NEAR_CORNERS = 2;  // the first two corners
-  const CORNER_NAMES = ["near left corner", "near right corner", "far right corner", "far left corner"];
-  let courtMap = null;  // the fit in use at the time showing: one of courtMaps
+  const MAX_OFF_FRAME = 5;  // as in court.py: how far off the picture a worked out point may lie, in frame sizes
+  const COURT_COLOUR = "#ffc800", NET_COLOUR = "#4aa3ff", DISAGREES_COLOUR = "#ff5a5a";
+  const COURT_LINES = [
+    { name: "left sideline", ends: ["near left", "far left"] },
+    { name: "right sideline", ends: ["near right", "far right"] },
+    { name: "near end line", ends: ["near left", "near right"] },
+    { name: "near 3 m line", ends: ["near 3 m left", "near 3 m right"] },
+    { name: "centre line", ends: ["centre left", "centre right"] },
+    { name: "far 3 m line", ends: ["far 3 m left", "far 3 m right"] },
+    { name: "far end line", ends: ["far left", "far right"] },
+  ];
+  const NET_PLACES = ["net left", "net right"], FOOT_PLACES = ["foot left", "foot right"];
+  const SAME_SPOT = 150;  // frame pixels: a line held closer than this to where it is grabbed is moved, not held twice
+  const HOLDS_PER_LINE = 2;
+  const DISAGREES_PIXELS = 8;  // a mark further than this from its place on the court is shown in red
+  const FLOOR_MARKS_THAT_SETTLE = 3;  // from here on, moving a net post leaves the floor alone
+  let courtMap = null;  // the fit in use at the time showing: one of courtMaps. Its `marks` stay on this page (marksOf)
   let courtMaps = [];  // one fit per stretch of time the camera stood still, in time order
   let courtSaved = false;
   let courtChanges = 0;  // counted, so a change made while an earlier one is being saved still reads as unsaved
@@ -1952,12 +1975,13 @@
   }
 
   function undoCourtChange() {
+    if (placing) stopPlacing();
     courtMaps = courtHistory.pop();
     courtMap = courtMapAt(video.currentTime);
     showCourtSizes();
     renderUndo();
     courtChanged();
-    fitCourtView();
+    if (placeIfNew()) return;
     drawCourt();
     saveCourt();
     showSnackbar("Undid the last change to the court");
@@ -1972,71 +1996,89 @@
   let courtShown = false;
   const ANOTHER_VIDEO = 409;  // the server's answer to a save for a video that is no longer the open one
 
-  function squareToQuadMatrix(corners) {
-    // Projective map from the unit square to the four corners (near-left, near-right, far-right, far-left).
+  function floorFromCorners(corners, { width, length }) {
+    // The projective map from metres on the floor to the picture, from where the four corners are.
     const [[x0, y0], [x1, y1], [x2, y2], [x3, y3]] = corners;
     const dx1 = x1 - x2, dx2 = x3 - x2, dx3 = x0 - x1 + x2 - x3;
     const dy1 = y1 - y2, dy2 = y3 - y2, dy3 = y0 - y1 + y2 - y3;
     const det = dx1 * dy2 - dx2 * dy1;
     const g = det === 0 ? 0 : (dx3 * dy2 - dx2 * dy3) / det;
     const h = det === 0 ? 0 : (dx1 * dy3 - dx3 * dy1) / det;
-    return [[x1 - x0 + g * x1, x3 - x0 + h * x3, x0], [y1 - y0 + g * y1, y3 - y0 + h * y3, y0], [g, h, 1]];
+    const square = [[x1 - x0 + g * x1, x3 - x0 + h * x3, x0], [y1 - y0 + g * y1, y3 - y0 + h * y3, y0], [g, h, 1]];
+    return square.map(([across, along, rest]) => [across / width, along / length, rest]);
   }
 
-  function applyMatrix(matrix, [x, y]) {
-    // The point times its weight, then the weight.
-    return matrix.map((row) => row[0] * x + row[1] * y + row[2]);
-  }
-
-  function squareToQuad(corners) {
-    const matrix = squareToQuadMatrix(corners);
-    return (u, v) => {
-      const [x, y, weight] = applyMatrix(matrix, [u, v]);
-      return [x / weight, y / weight];
-    };
-  }
-
-  function invertMatrix([[a, b, c], [d, e, f], [g, h, i]]) {
-    // Up to scale, which a projective map doesn't need.
-    return [[e * i - f * h, c * h - b * i, b * f - c * e],
-            [f * g - d * i, a * i - c * g, c * d - a * f],
-            [d * h - e * g, b * g - a * h, a * e - b * d]];
-  }
-
-  function multiplyMatrices(first, second) {
-    return first.map((row) => [0, 1, 2].map((column) => row[0] * second[0][column] + row[1] * second[1][column] + row[2] * second[2][column]));
-  }
-
-  function cornersThrough(anchors) {
-    // The court's corners, given where four known places on the court (near-left, near-right, far-right, far-left)
-    // are in the picture. Null when they fit no court in front of the camera.
-    const fromPlaces = invertMatrix(squareToQuadMatrix(anchors.map((anchor) => anchor.place)));
-    const toImage = multiplyMatrices(squareToQuadMatrix(anchors.map((anchor) => anchor.point)), fromPlaces);
-    const side = Math.sign(applyMatrix(toImage, anchors[anchors.length - 1].place)[2]);
-    const corners = CORNER_PLACES.map((place) => applyMatrix(toImage, place));
-    if (corners.some(([, , weight]) => weight * side <= 0)) return null;
-    const points = corners.map(([x, y, weight]) => [x / weight, y / weight].map((value) => Math.round(value * 10) / 10));
-    const inRange = points.every(([x, y]) => Math.abs(x) <= FRAME_W * (1 + MAX_OFF_FRAME) && Math.abs(y) <= FRAME_H * (1 + MAX_OFF_FRAME));
-    return inRange ? points : null;
+  function courtSize() {
+    const { width, length, attack } = CourtCamera.COURT;
+    const long = courtMap?.length_m || length;
+    return { width: courtMap?.width_m || width, length: long, attack: Math.min(attack, long / 3) };
   }
 
   function isOnPicture([x, y]) {
     return x >= 0 && x <= FRAME_W && y >= 0 && y <= FRAME_H;
   }
 
-  function cornerAnchor(index) {
-    // What is dragged to place a corner. A near corner off the picture has nothing to line it up with, so its
-    // sideline's meeting with the near 3 m line is dragged instead, when that is in the picture.
-    const corner = { place: CORNER_PLACES[index], point: courtMap.corners[index], name: CORNER_NAMES[index], onAttackLine: false };
-    if (index >= NEAR_CORNERS || isOnPicture(corner.point)) return corner;
-    const place = [CORNER_PLACES[index][0], ATTACK_LINE_DEPTHS[0]];
-    const point = squareToQuad(courtMap.corners)(...place);
-    if (!isOnPicture(point)) return corner;
-    return { place, point, name: `${index === 0 ? "left" : "right"} end of the near 3 m line`, onAttackLine: true };
+  // What the person has put in place on this fit. Each mark says where a place on the court, or a point of one of its
+  // lines, is in the picture. The rest of the court follows from the camera that would see the marks there; a court
+  // saved earlier has no camera, and bends as little as it can to meet its marks. Only the court itself is saved.
+  function marksOf(map) {
+    map.marks ??= { pins: [], camera: null, start: floorFromCorners(map.corners, courtSize()) };
+    return map.marks;
   }
 
-  let courtAnchors = [];  // kept as they are during a drag, so what is being dragged can't change under the pointer
   let isDraggingCourt = false;
+
+  function isNetPlace(pin) {
+    return NET_PLACES.includes(pin.place) || FOOT_PLACES.includes(pin.place);
+  }
+
+  function canBeSaved(point) {
+    return point && Math.abs(point[0]) <= FRAME_W * (1 + MAX_OFF_FRAME) && Math.abs(point[1]) <= FRAME_H * (1 + MAX_OFF_FRAME);
+  }
+
+  function rounded(point) {
+    return point.map((value) => Math.round(value * 10) / 10);
+  }
+
+  function solveCamera(pins, from = null) {
+    return CourtCamera.solve(pins, { court: courtSize(), netHeight: courtMap?.net_height_m || null, from }).numbers;
+  }
+
+  function courtFrom({ pins, camera, start }, before) {
+    // The court these marks give, as it is saved, or null when it couldn't be.
+    const size = courtSize();
+    const corners = CourtCamera.cornersOf(CourtCamera.fitFloor(camera ? CourtCamera.floorOfCamera(camera) : start, pins, size), size);
+    if (!corners.every(canBeSaved)) return null;
+    const placed = (place, old) => {
+      const pin = pins.find((each) => each.place === place);
+      if (pin) return pin.point;
+      const seen = camera ? CourtCamera.project(camera, CourtCamera.placeOf(place, camera, size)) : null;
+      return canBeSaved(seen) ? rounded(seen) : old;
+    };
+    return { corners: corners.map(rounded), net: NET_PLACES.map((place, index) => placed(place, before.net[index])),
+             posts: FOOT_PLACES.map((place, index) => placed(place, before.posts[index])) };
+  }
+
+  function useMarks(pins) {
+    // Moves the court to meet these marks. The newest is last, and is met most closely. False when no court could.
+    const marks = marksOf(courtMap);
+    const camera = marks.camera ? solveCamera(pins, marks.camera) : null;
+    const court = courtFrom({ ...marks, pins, camera }, courtMap);
+    if (!court) return false;
+    courtMap.marks = { ...marks, pins, camera };
+    Object.assign(courtMap, court);
+    return true;
+  }
+
+  function moveNet(place, point) {
+    const marks = marksOf(courtMap);
+    const index = NET_PLACES.includes(place) ? NET_PLACES.indexOf(place) : FOOT_PLACES.indexOf(place);
+    const pins = [{ place, point }, ...marks.pins.filter((pin) => pin.place !== place)];
+    const isFloorSettled = !marks.camera || pins.filter((pin) => !isNetPlace(pin)).length >= FLOOR_MARKS_THAT_SETTLE;
+    if (!isFloorSettled && useMarks(pins)) return;
+    if (marks.camera) courtMap.marks = { ...marks, pins };
+    (NET_PLACES.includes(place) ? courtMap.net : courtMap.posts)[index] = point;
+  }
 
   function svgElement(tag, attributes) {
     const element = document.createElementNS(SVG_NS, tag);
@@ -2044,44 +2086,12 @@
     return element;
   }
 
-  // The part of the frame plane shown in court mode, in frame pixels: the video plus every handle, with room
-  // around them. It only grows while dragging, so the picture doesn't jump under the pointer.
-  let courtView = null;
-
-  function courtPoints() {
-    return courtMap ? [...CORNER_PLACES.map((_, index) => cornerAnchor(index).point), ...courtMap.net, ...courtMap.posts] : [];
-  }
-
-  function viewAround(points) {
-    const pad = VIEW_PAD * FRAME_W;
-    const xs = [0, FRAME_W, ...points.map((point) => point[0])];
-    const ys = [0, FRAME_H, ...points.map((point) => point[1])];
-    return { minX: Math.min(...xs) - pad, maxX: Math.max(...xs) + pad, minY: Math.min(...ys) - pad, maxY: Math.max(...ys) + pad };
-  }
-
   function fitCourtView() {
-    courtView = viewAround(courtPoints());
-    layoutCourtStage();
-  }
-
-  function growCourtView(point) {
-    const edge = VIEW_EDGE * FRAME_W;
-    const nearEdge = point[0] - courtView.minX < edge || courtView.maxX - point[0] < edge
-      || point[1] - courtView.minY < edge || courtView.maxY - point[1] < edge;
-    if (!nearEdge) return;
-    const grown = viewAround([point]);
-    courtView = { minX: Math.min(courtView.minX, grown.minX), maxX: Math.max(courtView.maxX, grown.maxX),
-                  minY: Math.min(courtView.minY, grown.minY), maxY: Math.max(courtView.maxY, grown.maxY) };
-    layoutCourtStage();
-  }
-
-  function layoutCourtStage() {
-    // Scale the view to the player's width, capped by the window's height, and put the video in its place.
-    const viewWidth = courtView.maxX - courtView.minX, viewHeight = courtView.maxY - courtView.minY;
+    // The whole picture, as large as it goes. Nothing outside it is ever dragged, so it never moves or shrinks.
     const available = player.clientWidth, availableHeight = player.clientHeight;
-    const scale = Math.min(available / viewWidth, availableHeight / viewHeight);
-    video.style.left = `${(available - viewWidth * scale) / 2 - courtView.minX * scale}px`;
-    video.style.top = `${(availableHeight - viewHeight * scale) / 2 - courtView.minY * scale}px`;
+    const scale = Math.min(available / (FRAME_W + 2 * VIEW_PAD), availableHeight / (FRAME_H + 2 * VIEW_PAD));
+    video.style.left = `${(available - FRAME_W * scale) / 2}px`;
+    video.style.top = `${(availableHeight - FRAME_H * scale) / 2}px`;
     video.style.width = `${FRAME_W * scale}px`;
     video.style.height = `${FRAME_H * scale}px`;
     placeCourtLayer();
@@ -2116,114 +2126,322 @@
     layer.style.height = `${height}px`;
   }
 
+  function framePerScreen() {
+    return FRAME_W / Math.max(1, courtLayer.getBoundingClientRect().width);
+  }
+
   function drawCourt() {
     courtLayer.replaceChildren();
     if (!courtMap) return;
-    const toImage = squareToQuad(courtMap.corners);
-    const line = (from, to, colour, extra = {}) => courtLayer.appendChild(svgElement("line", {
-      x1: from[0], y1: from[1], x2: to[0], y2: to[1], stroke: colour, "stroke-width": 5, ...extra }));
-    const outline = courtMap.corners.map((point) => point.join(",")).join(" ");
-    courtLayer.appendChild(svgElement("polygon", { points: outline, fill: "rgba(255,200,0,0.08)", stroke: "#ffc800", "stroke-width": 5 }));
-    const centreLeft = toImage(0, 0.5), centreRight = toImage(1, 0.5);
-    line(centreLeft, centreRight, "#ffc800", { "stroke-dasharray": "18 12" });
-    for (const depth of ATTACK_LINE_DEPTHS) line(toImage(0, depth), toImage(1, depth), "#ffc800", { "stroke-width": 3, class: "attackLine" });
-    // The net is fitted on its own: its posts stand outside the sidelines, so nothing ties it to the court.
-    const [netLeft, netRight] = courtMap.net;
-    line(netLeft, netRight, "#4aa3ff", { "stroke-width": 6 });
-    courtMap.posts.forEach((foot, index) => line(courtMap.net[index], foot, "#4aa3ff", { "stroke-width": 6 }));
-    drawFloorLines();
-    drawCameraLines();
-    // Only court corners snap to painted lines; net post tops and feet never do.
-    if (!isDraggingCourt) courtAnchors = CORNER_PLACES.map((_, index) => cornerAnchor(index));
-    courtAnchors.forEach((anchor) => addCourtHandle(anchor.point, "#ffc800", anchor.name, (moved) => moveAnchor(anchor, moved), "#15171a", true));
-    courtMap.net.forEach((point, index) => addCourtHandle(point, "#4aa3ff", `top of the ${index === 0 ? "left" : "right"} net post`, (moved) => { courtMap.net[index] = moved; }, "#15171a", false));
-    courtMap.posts.forEach((point, index) => addCourtHandle(point, "#ffffff", `foot of the ${index === 0 ? "left" : "right"} net post`, (moved) => { courtMap.posts[index] = moved; }, "#4aa3ff", false));
+    // Lines are cut off at the edge of the picture; handles there are not.
+    const clip = svgElement("clipPath", { id: "courtPicture" });
+    clip.appendChild(svgElement("rect", { x: 0, y: 0, width: FRAME_W, height: FRAME_H }));
+    const lines = svgElement("g", { "clip-path": "url(#courtPicture)" });
+    courtLayer.append(clip, lines);
+    drawFloorLines(lines);
+    if (placing) { drawPlacing(lines); return; }
+    drawCameraLines(lines);
+    drawCourtLines(lines, courtMap, true);
+    drawNet(lines, courtMap);
+    if (!isDraggingCourt) drawHandles();
+    else drawMarks();
   }
 
-  function moveAnchor(anchor, moved) {
-    // The other three stay where they are in the picture, and every corner follows from the four.
-    const before = anchor.point;
-    anchor.point = anchor.onAttackLine ? [Math.min(FRAME_W, Math.max(0, moved[0])), Math.min(FRAME_H, Math.max(0, moved[1]))] : moved;
-    const usesAttackLine = courtAnchors.some((other) => other.onAttackLine);
-    const corners = usesAttackLine ? cornersThrough(courtAnchors) : courtAnchors.map((other) => other.point);
-    if (corners) courtMap.corners = corners;
-    else anchor.point = before;  // no court fits there: stay at the last place one did
+  function drawCourtLines(parent, court, canDrag) {
+    const size = courtSize(), places = CourtCamera.floorPlaces(size), floor = floorFromCorners(court.corners, size);
+    const thin = 2 * framePerScreen();
+    parent.appendChild(svgElement("polygon", { points: court.corners.map((point) => point.join(",")).join(" "), fill: "rgba(255,200,0,0.06)" }));
+    for (const { name, ends } of COURT_LINES) {
+      const [from, to] = ends.map((end) => CourtCamera.through(floor, places[end]));
+      const at = { x1: from[0], y1: from[1], x2: to[0], y2: to[1] };
+      const part = svgElement("g", { class: "courtPart", "data-line": name });
+      const dashes = name === "centre line" ? { "stroke-dasharray": `${5 * thin} ${3 * thin}` } : {};
+      part.appendChild(svgElement("line", { ...at, stroke: COURT_COLOUR, "stroke-width": thin, class: "shown", ...dashes }));
+      parent.appendChild(part);
+      if (!canDrag || isDraggingCourt) continue;
+      const grip = svgElement("line", { ...at, "stroke-width": GRIP_SCREEN_WIDTH * framePerScreen(), class: "grip handle" });
+      grip.appendChild(svgElement("title", {})).textContent = `Drag the ${name} onto the paint`;
+      grip.addEventListener("pointerdown", (event) => dragCourt(event, null, (point) => pinOnLine(ends, point)));
+      part.appendChild(grip);
+    }
   }
 
-  function addCourtHandle(point, colour, name, place, ring, snaps) {
-    // Same size on screen however small the video is drawn: frame pixels per screen pixel.
-    const framePerScreen = FRAME_W / Math.max(1, courtLayer.getBoundingClientRect().width);
-    const handle = svgElement("circle", { cx: point[0], cy: point[1], r: HANDLE_SCREEN_RADIUS * framePerScreen, fill: colour,
-      stroke: ring, "stroke-width": 2.5 * framePerScreen, class: "handle" });
-    handle.appendChild(svgElement("title", {})).textContent = `Drag the ${name}`;
-    handle.addEventListener("pointerdown", (event) => {
-      // Listen on the window: every move redraws the court, which replaces this handle element.
-      event.preventDefault();
-      event.stopPropagation();
-      // Keep where in the handle it was grabbed, so the point doesn't jump to the pointer.
-      const grabbed = new DOMPoint(event.clientX, event.clientY).matrixTransform(courtLayer.getScreenCTM().inverse());
-      const offset = [point[0] - grabbed.x, point[1] - grabbed.y];
-      let hasMoved = false;
-      isDraggingCourt = true;  // from the press on: a redraw before the first move would replace what is held
-      const move = (moveEvent) => {
-        // Keep the handle on the dark stage, where it can still be grabbed; the stage grows as it nears an edge.
-        const stage = player.getBoundingClientRect();
-        const clientX = Math.min(stage.right - STAGE_MARGIN, Math.max(stage.left + STAGE_MARGIN, moveEvent.clientX));
-        const clientY = Math.min(stage.bottom - STAGE_MARGIN, Math.max(stage.top + STAGE_MARGIN, moveEvent.clientY));
-        const matrix = courtLayer.getScreenCTM().inverse();
-        const local = new DOMPoint(clientX, clientY).matrixTransform(matrix);
-        const free = [local.x + offset[0], local.y + offset[1]];
-        const snapping = snaps && courtLinesOn() && !moveEvent.altKey;
-        const scale = FRAME_W / Math.max(1, courtLayer.getBoundingClientRect().width);
-        const [snappedX, snappedY] = snapping ? snapToLines(free, scale) : free;
-        const x = Math.min(COURT_LIMITS.maxX, Math.max(COURT_LIMITS.minX, snappedX));
-        const y = Math.min(COURT_LIMITS.maxY, Math.max(COURT_LIMITS.minY, snappedY));
-        if (!hasMoved) rememberCourt();
-        isDraggingCorner = snaps;
-        place([Math.round(x * 10) / 10, Math.round(y * 10) / 10]);
-        hasMoved = true;
-        courtChanged();
-        showCourtNote();
-        growCourtView([x, y]);
-        drawCourt();
-        showLoupe([x, y], moveEvent.clientX, moveEvent.clientY);
-      };
-      const stop = () => {
-        hideLoupe();
-        isDraggingCorner = false;
-        isDraggingCourt = false;
-        fitStageToBar();
-        askedForLines = false;
-        window.removeEventListener("pointermove", move);
-        window.removeEventListener("pointerup", stop);
-        window.removeEventListener("pointercancel", stop);
-        drawCourt();
-        showCourtNote();
-        if (hasMoved) saveCourt();
-      };
-      window.addEventListener("pointermove", move);
-      window.addEventListener("pointerup", stop);
-      window.addEventListener("pointercancel", stop);
-    });
-    handle.addEventListener("click", (event) => event.stopPropagation());
-    courtLayer.appendChild(handle);
+  function drawNet(parent, { net, posts }) {
+    const width = 2.5 * framePerScreen();
+    for (const [from, to] of [net, [net[0], posts[0]], [net[1], posts[1]]]) {
+      parent.appendChild(svgElement("line", { x1: from[0], y1: from[1], x2: to[0], y2: to[1], stroke: NET_COLOUR, "stroke-width": width }));
+    }
   }
+
+  function dot(point, colour, radius, isFilled = true) {
+    const scale = framePerScreen();
+    return svgElement("circle", { cx: point[0], cy: point[1], r: radius * scale, fill: isFilled ? colour : "rgba(21,23,26,0.5)",
+      stroke: isFilled ? "#15171a" : colour, "stroke-width": 2 * scale, class: "shown" });
+  }
+
+  function addHandle(point, name, colour, isHeld, press) {
+    const part = svgElement("g", { class: "courtPart", "data-place": name });
+    const grip = svgElement("circle", { cx: point[0], cy: point[1], r: GRIP_SCREEN_RADIUS * framePerScreen(), class: "grip handle" });
+    grip.appendChild(svgElement("title", {})).textContent = isHeld ? `${name}: held here. Drag to move it, click to let it go` : `Drag the ${name}`;
+    grip.addEventListener("pointerdown", press);
+    part.append(dot(point, colour, isHeld ? HELD_SCREEN_RADIUS : FREE_SCREEN_RADIUS, isHeld), grip);
+    courtLayer.appendChild(part);
+  }
+
+  function placeName(place) {
+    if (NET_PLACES.includes(place)) return `top of the ${place.split(" ")[1]} net post`;
+    if (FOOT_PLACES.includes(place)) return `foot of the ${place.split(" ")[1]} net post`;
+    if (place === "centre left" || place === "centre right") return `${place.split(" ")[1]} end of the centre line`;
+    if (place.includes("3 m")) return `${place.endsWith("left") ? "left" : "right"} end of the ${place.replace(/ (left|right)$/, "")} line`;
+    return `${place} corner`;
+  }
+
+  function lineName(ends) {
+    return COURT_LINES.find((line) => line.ends[0] === ends[0] && line.ends[1] === ends[1]).name;
+  }
+
+  function placesNow() {
+    // Where each place on the floor shows, for those in the picture.
+    const size = courtSize(), floor = floorFromCorners(courtMap.corners, size);
+    return Object.entries(CourtCamera.floorPlaces(size)).map(([place, at]) => ({ place, point: CourtCamera.through(floor, at) }))
+      .filter(({ point }) => point && isOnPicture(point));
+  }
+
+  function disagrees(pin) {
+    const size = courtSize();
+    const miss = CourtCamera.floorMiss(pin, floorFromCorners(courtMap.corners, size), CourtCamera.floorPlaces(size));
+    return Math.hypot(...miss) > DISAGREES_PIXELS;
+  }
+
+  function floorPinsNow() {
+    return marksOf(courtMap).pins.filter((pin) => !isNetPlace(pin));
+  }
+
+  function drawMarks() {
+    for (const pin of floorPinsNow()) courtLayer.appendChild(dot(pin.point, disagrees(pin) ? DISAGREES_COLOUR : COURT_COLOUR, HELD_SCREEN_RADIUS));
+  }
+
+  function drawHandles() {
+    // Only what is in the picture, and so can be lined up with something.
+    const pins = floorPinsNow();
+    for (const { place, point } of placesNow()) {
+      if (pins.some((pin) => pin.place === place)) continue;
+      addHandle(point, placeName(place), COURT_COLOUR, false, (event) => dragCourt(event, point, () => ({ place, point })));
+    }
+    for (const pin of pins) {
+      const name = pin.line ? lineName(pin.line) : placeName(pin.place);
+      addHandle(pin.point, name, disagrees(pin) ? DISAGREES_COLOUR : COURT_COLOUR, true, (event) => dragCourt(event, pin.point, () => pin));
+    }
+    const net = [...NET_PLACES.map((place, index) => ({ place, point: courtMap.net[index] })),
+                 ...FOOT_PLACES.map((place, index) => ({ place, point: courtMap.posts[index] }))];
+    for (const { place, point } of net.filter((each) => isOnPicture(each.point))) {
+      addHandle(point, placeName(place), NET_COLOUR, true, (event) => dragCourt(event, point, () => ({ place, point })));
+    }
+  }
+
+  function pinOnLine(line, point) {
+    // The mark already holding this line close by, or a new one. Two are enough to hold a line.
+    const held = marksOf(courtMap).pins.filter((pin) => pin.line?.[0] === line[0] && pin.line[1] === line[1]);
+    const distance = (pin) => Math.hypot(pin.point[0] - point[0], pin.point[1] - point[1]);
+    const nearest = held.toSorted((first, second) => distance(first) - distance(second))[0];
+    const isTaken = nearest && (distance(nearest) < SAME_SPOT || held.length >= HOLDS_PER_LINE);
+    return isTaken ? nearest : { line, point };
+  }
+
+  function pointAt(event) {
+    // Where the pointer is on the picture, in frame pixels; the nearest edge when it is outside.
+    const local = new DOMPoint(event.clientX, event.clientY).matrixTransform(courtLayer.getScreenCTM().inverse());
+    return { point: [Math.min(FRAME_W, Math.max(0, local.x)), Math.min(FRAME_H, Math.max(0, local.y))], isInside: isOnPicture([local.x, local.y]) };
+  }
+
+  function letGo(pin) {
+    // A click on a held mark lets it go; on a free place, it holds that place where it is.
+    const { pins } = marksOf(courtMap);
+    if (isNetPlace(pin)) return;
+    if (!pins.includes(pin)) {
+      if (pin.place) courtMap.marks = { ...marksOf(courtMap), pins: [...pins, { ...pin, point: rounded(pin.point) }] };
+      return;
+    }
+    rememberCourt();
+    useMarks(pins.filter((each) => each !== pin));
+    courtChanged();
+    saveCourt();
+  }
+
+  function dragCourt(event, from, pinAt) {
+    // Listen on the window: every move redraws the court, which replaces what was pressed.
+    if (event.button !== 0) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const pressed = pointAt(event).point;
+    const pin = pinAt(pressed);
+    // Keep where it was grabbed, so nothing jumps to the pointer.
+    const offset = from ? [from[0] - pressed[0], from[1] - pressed[1]] : [0, 0];
+    const others = marksOf(courtMap).pins.filter((each) => each !== pin);
+    let hasMoved = false;
+    isDraggingCourt = true;  // from the press on: a redraw before the first move would replace what is held
+    const move = (moveEvent) => {
+      const farEnough = Math.hypot(moveEvent.clientX - event.clientX, moveEvent.clientY - event.clientY) >= DRAG_STARTS_PIXELS;
+      if (!hasMoved && !farEnough) return;
+      const { point: [x, y], isInside } = pointAt(moveEvent);
+      const free = [Math.min(FRAME_W, Math.max(0, x + offset[0])), Math.min(FRAME_H, Math.max(0, y + offset[1]))];
+      const snaps = !isNetPlace(pin) && courtLinesOn() && !moveEvent.altKey;
+      const point = rounded(snaps ? snapToLines(free, framePerScreen()) : free);
+      if (!hasMoved) rememberCourt();
+      hasMoved = true;
+      draggedTo = point;
+      isDraggingFloor = !isNetPlace(pin);
+      if (isDraggingFloor) useMarks([...others, { ...pin, point }]);
+      else moveNet(pin.place, point);
+      courtChanged();
+      showCourtNote();
+      drawCourt();
+      showLoupe(point, moveEvent.clientX, moveEvent.clientY, isInside);
+    };
+    const stop = () => {
+      hideLoupe();
+      isDraggingFloor = false;
+      isDraggingCourt = false;
+      askedForLines = false;
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", stop);
+      window.removeEventListener("pointercancel", stop);
+      if (!hasMoved) letGo(pin);
+      drawCourt();
+      showCourtNote();
+      fitStageToBar();
+      if (hasMoved) saveCourt();
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", stop);
+    window.addEventListener("pointercancel", stop);
+  }
+
+  // ---- Placing a court from nothing: a few clicks on the net, which show about where the camera stands. The court as
+  // it was stays, and stays saved, until the last click.
+  const PLACING_STEPS = [
+    { place: "net left", ask: "Click the left net post, level with the top of the net." },
+    { place: "net right", ask: "Click the right net post, level with the top of the net." },
+    { place: "foot left", ask: "Click where the left net post meets the floor." },
+    { place: "foot right", ask: "Click where the right net post meets the floor." },
+  ];
+  const MARKS_FOR_A_COURT = 2;
+  let placing = null;  // while placing: one answer for each step so far, a mark or null for a place that can't be seen
+
+  function placedPins() {
+    return placing.answers.filter((answer) => answer !== null);
+  }
+
+  function showPlacing() {
+    const pins = placedPins();
+    placing.camera = pins.length >= MARKS_FOR_A_COURT ? solveCamera(pins) : null;
+    renderUndo();
+    showCourtNote();
+    drawCourt();
+  }
+
+  function startPlacing() {
+    placing = { answers: [], camera: null };
+    courtShield.classList.add("placing");
+    showPlacing();
+  }
+
+  function stopPlacing() {
+    placing = null;
+    courtShield.classList.remove("placing");
+    hideLoupe();
+    renderUndo();
+  }
+
+  function placeIfNew() {
+    // Our first guess is often far off, so a court nobody has fitted is placed, not dragged about.
+    if (!courtMap?.isNew) return false;
+    startPlacing();
+    return true;
+  }
+
+  function answerPlacing(answer) {
+    placing.answers.push(answer);
+    if (placing.answers.length < PLACING_STEPS.length) { showPlacing(); return; }
+    const pins = placedPins();
+    const marks = { pins, camera: solveCamera(pins), start: null };
+    const court = courtFrom(marks, courtMap);
+    if (!court) {
+      placing.answers.pop();
+      showPlacing();
+      showSnackbar("No court fits those clicks. Undo one and try again");
+      return;
+    }
+    rememberCourt();
+    stopPlacing();
+    Object.assign(courtMap, court, { marks, source: "person", isNew: false });
+    courtChanged();
+    showCourtNote();
+    drawCourt();
+    saveCourt();
+  }
+
+  function undoPlacing() {
+    placing.answers.pop();
+    showPlacing();
+  }
+
+  function drawPlacing(lines) {
+    if (placing.camera) {
+      const court = courtFrom({ pins: placedPins(), camera: placing.camera, start: null }, courtMap);
+      if (court) {
+        drawCourtLines(lines, court, false);
+        drawNet(lines, court);
+      }
+    }
+    for (const pin of placedPins()) courtLayer.appendChild(dot(pin.point, NET_COLOUR, HELD_SCREEN_RADIUS));
+  }
+
+  courtShield.addEventListener("click", (event) => {
+    if (!placing) return;
+    const { point, isInside } = pointAt(event);
+    if (isInside) answerPlacing({ place: PLACING_STEPS[placing.answers.length].place, point: rounded(point) });
+  });
+  courtShield.addEventListener("pointermove", (event) => {
+    if (!placing) return;
+    const { point, isInside } = pointAt(event);
+    showLoupe(point, event.clientX, event.clientY, isInside);
+  });
+  courtShield.addEventListener("pointerleave", hideLoupe);
+  document.getElementById("courtSkip").addEventListener("click", () => answerPlacing(null));
+  document.getElementById("courtRestart").addEventListener("click", startPlacing);
+  document.getElementById("courtCancel").addEventListener("click", () => {
+    stopPlacing();
+    showCourtNote();
+    drawCourt();
+  });
 
   let courtProblem = "";  // why the court as shown isn't saved, until it is or is changed again
 
   function showCourtNote() {
-    if (courtProblem) { document.getElementById("courtNote").textContent = courtProblem; return; }
+    const note = document.getElementById("courtNote");
+    for (const id of ["courtRestart", "cameraMoved"]) document.getElementById(id).hidden = placing !== null;
+    document.getElementById("courtSkip").hidden = placing === null;
+    document.getElementById("courtCancel").hidden = placing === null || Boolean(courtMap?.isNew);
+    document.getElementById("courtSave").hidden = !courtProblem;
+    document.getElementById("goToMove").hidden = placing !== null || !unfittedMoves().length;
+    if (courtProblem) { note.textContent = courtProblem; return; }
+    if (placing) {
+      const step = placing.answers.length;
+      note.textContent = `${step + 1} of ${PLACING_STEPS.length}. ${PLACING_STEPS[step].ask}`;
+      return;
+    }
+    if (!courtMap) return;
     const which = courtMaps.length > 1
       ? ` This fit is for ${clock(courtMap.valid_from)} to ${courtMap.valid_to == null ? "the end" : clock(courtMap.valid_to)}.` : "";
-    document.getElementById("courtNote").textContent = (courtSaved
-      ? "Court saved. Drag any point to adjust it: changes save by themselves."
-      : "Not saved yet. Corners can go off the edge of the video.") + hiddenCornerNote() + which + stillGuessedNote() + unfittedMoveNote();
-    document.getElementById("goToMove").hidden = !unfittedMoves().length;
+    note.textContent = (courtSaved ? "Court saved. " : "Not saved yet. ") + whatToDragNote() + which + stillGuessedNote() + unfittedMoveNote();
   }
 
-  function hiddenCornerNote() {
-    if (!courtMap || !CORNER_PLACES.some((_, index) => cornerAnchor(index).onAttackLine)) return "";
-    return " A near corner is off the picture, so line up the near 3 m line instead: put its yellow points where it meets the sidelines, and the corner is worked out.";
+  function whatToDragNote() {
+    const pins = floorPinsNow();
+    if (pins.some(disagrees)) return "A red mark doesn’t agree with the others: drag it, or click it to let it go.";
+    if (marksOf(courtMap).camera && pins.length < MARKS_FOR_A_COURT) return "Now pull the yellow lines and dots onto the painted lines. Two or three is usually enough.";
+    return "Drag any line or dot onto the paint. What you place stays put.";
   }
 
   // Times the camera itself seems to move (found from the still parts of the picture); fetched once.
@@ -2274,7 +2492,9 @@
     if (!courtShown || !courtMaps.length) return;
     const map = courtMapAt(video.currentTime);
     if (map === courtMap) return;
+    if (placing) stopPlacing();  // that was for the other part of the video
     courtMap = map;
+    if (placeIfNew()) return;
     showCourtNote();
     drawCourt();
   }
@@ -2285,7 +2505,7 @@
     const before = courtMapAt(time);
     if (!before || Math.abs(time - before.valid_from) < 1) { showSnackbar("A fit already starts here"); return; }
     rememberCourt();
-    const after = { ...editableCourt(before), valid_from: time, valid_to: before.valid_to ?? null };
+    const after = { ...editableCourt(before), marks: undefined, valid_from: time, valid_to: before.valid_to ?? null };
     before.valid_to = time;
     courtMaps = [...courtMaps, after].sort((first, second) => first.valid_from - second.valid_from);
     courtMap = after;
@@ -2293,12 +2513,17 @@
     showCourtNote();
     drawCourt();
     saveCourt();
-    showSnackbar(`New fit from ${clock(time)}: drag it onto the court as it is now`);
+    startPlacing();
+    showSnackbar(`New fit from ${clock(time)}: place the court as it is now`);
   }
 
   function readSizeInput(id) {
     const value = document.getElementById(id).value;
     return value === "" ? null : Number(value);
+  }
+
+  function readSizes() {
+    return { length_m: readSizeInput("courtLength"), width_m: readSizeInput("courtWidth"), net_height_m: readSizeInput("netHeight") };
   }
 
   // ---- Painted floor lines: drawn as guides, and court corners snap to where two of them cross.
@@ -2324,9 +2549,7 @@
     lineCrossings = [];
     floorLines.forEach((first, index) => floorLines.slice(index + 1).forEach((second) => {
       const point = crossing(first, second);
-      const inside = point && point[0] >= COURT_LIMITS.minX && point[0] <= COURT_LIMITS.maxX
-        && point[1] >= COURT_LIMITS.minY && point[1] <= COURT_LIMITS.maxY;
-      if (inside) lineCrossings.push(point);
+      if (point && isOnPicture(point)) lineCrossings.push(point);
     }));
   }
 
@@ -2336,9 +2559,9 @@
     return [line.start[0] + dx * along, line.start[1] + dy * along];
   }
 
-  function snapToLines(point, framePerScreen) {
+  function snapToLines(point, scale) {
     // A crossing within reach wins; otherwise slide along the nearest line within reach; otherwise stay free.
-    const reach = SNAP_SCREEN_PIXELS * framePerScreen;
+    const reach = SNAP_SCREEN_PIXELS * scale;
     const distance = (other) => Math.hypot(other[0] - point[0], other[1] - point[1]);
     const crossings = lineCrossings.filter((other) => distance(other) <= reach).sort((a, b) => distance(a) - distance(b));
     if (crossings.length) return crossings[0];
@@ -2351,19 +2574,27 @@
     return document.getElementById("courtSnap").checked;
   }
 
-  let isDraggingCorner = false;
+  function screenDistance(point, line) {
+    const [x, y] = nearestOnLine(point, line);
+    return Math.hypot(x - point[0], y - point[1]) / framePerScreen();
+  }
+
+  const SHOW_LINE_PIXELS = 24;
+  let draggedTo = null;  // where on the picture, while the floor is dragged
+  let isDraggingFloor = false;
   let askedForLines = false;  // by the button: shown until the next drag ends
 
-  function drawFloorLines() {
-    // Shown only when they help: over the whole picture all the time, they hid the court being fitted.
-    if (!courtLinesOn() || !(isDraggingCorner || askedForLines)) return;
-    for (const line of floorLines) {
+  function drawFloorLines(parent) {
+    if (!courtLinesOn() || !(isDraggingFloor || askedForLines)) return;
+    // While dragging, only the ones close by: all of them hid the court being fitted.
+    const near = isDraggingFloor ? floorLines.filter((line) => screenDistance(draggedTo, line) <= SHOW_LINE_PIXELS) : floorLines;
+    for (const line of near) {
       const [dx, dy] = lineDirection(line);
       const far = 3 * FRAME_W;
       const from = [line.start[0] - dx * far, line.start[1] - dy * far], to = [line.end[0] + dx * far, line.end[1] + dy * far];
-      courtLayer.appendChild(svgElement("line", { x1: from[0], y1: from[1], x2: to[0], y2: to[1], stroke: "#ff4fd8",
+      parent.appendChild(svgElement("line", { x1: from[0], y1: from[1], x2: to[0], y2: to[1], stroke: "#ff4fd8",
         "stroke-width": 2, "stroke-opacity": 0.45, "stroke-dasharray": "10 10", "pointer-events": "none" }));
-      courtLayer.appendChild(svgElement("line", { x1: line.start[0], y1: line.start[1], x2: line.end[0], y2: line.end[1],
+      parent.appendChild(svgElement("line", { x1: line.start[0], y1: line.start[1], x2: line.end[0], y2: line.end[1],
         stroke: "#ff4fd8", "stroke-width": 3, "stroke-opacity": 0.8, "pointer-events": "none" }));
     }
   }
@@ -2389,13 +2620,13 @@
     floorLines = (await response.json()).lines;
     findCrossings();
     drawCourt();
-    showSnackbar(`${floorLines.length} painted lines found. Corners snap where they cross; hold Alt to place freely.`);
+    if (askedForLines) showSnackbar(`${floorLines.length} painted lines found. The court sticks to them as you drag; hold Alt to place freely.`);
   }
 
   // ---- Magnifier: while a point is dragged, a close-up of the still frame around it, with a cross at the point.
   const loupe = document.getElementById("courtLoupe");
 
-  function showLoupe(point, clientX, clientY) {
+  function showLoupe(point, clientX, clientY, isInside) {
     const size = loupe.width;
     const scaleX = courtStill.width / FRAME_W, scaleY = courtStill.height / FRAME_H;
     const source = size / LOUPE_ZOOM;
@@ -2404,15 +2635,17 @@
     context.fillRect(0, 0, size, size);
     context.imageSmoothingEnabled = false;
     context.drawImage(courtStill, point[0] * scaleX - source / 2, point[1] * scaleY - source / 2, source, source, 0, 0, size, size);
+    drawCourtInLoupe(context, point, [scaleX * LOUPE_ZOOM, scaleY * LOUPE_ZOOM]);
     context.strokeStyle = "#ff4fd8";
     context.lineWidth = 1;
     context.beginPath();
-    context.moveTo(size / 2, 0); context.lineTo(size / 2, size);
-    context.moveTo(0, size / 2); context.lineTo(size, size / 2);
+    // Open in the middle, so that what is being lined up shows.
+    for (const [from, to] of [[0, size / 2 - LOUPE_OPENING], [size / 2 + LOUPE_OPENING, size]]) {
+      context.moveTo(size / 2, from); context.lineTo(size / 2, to);
+      context.moveTo(from, size / 2); context.lineTo(to, size / 2);
+    }
     context.stroke();
-    // Off the picture there is nothing to line the point up with.
-    const isOnPicture = point[0] >= 0 && point[0] <= FRAME_W && point[1] >= 0 && point[1] <= FRAME_H;
-    loupe.hidden = !isOnPicture;
+    loupe.hidden = !isInside;  // off the picture there is nothing to line the point up with
     if (loupe.hidden) return;
     // Up and to the left of the pointer, so the hand doesn't cover it; on its other side where the stage has no room.
     const stage = player.getBoundingClientRect();
@@ -2422,6 +2655,21 @@
     loupe.style.left = `${hasRoom.left ? clientX - LOUPE_GAP - outer : clientX + LOUPE_GAP}px`;
     // Beside the pointer, it may move up to stay on the stage without covering the point.
     loupe.style.top = `${hasRoom.top ? clientY - LOUPE_GAP - outer : Math.min(clientY + LOUPE_GAP, lowest)}px`;
+  }
+
+  function drawCourtInLoupe(context, point, [scaleX, scaleY]) {
+    if (placing) return;
+    const size = courtSize(), places = CourtCamera.floorPlaces(size), floor = floorFromCorners(courtMap.corners, size);
+    const inLoupe = ([x, y]) => [(x - point[0]) * scaleX + loupe.width / 2, (y - point[1]) * scaleY + loupe.height / 2];
+    context.strokeStyle = COURT_COLOUR;
+    context.lineWidth = 1;
+    context.beginPath();
+    for (const { ends } of COURT_LINES) {
+      const [from, to] = ends.map((end) => inLoupe(CourtCamera.through(floor, places[end])));
+      context.moveTo(...from);
+      context.lineTo(...to);
+    }
+    context.stroke();
   }
 
   function hideLoupe() {
@@ -2451,10 +2699,11 @@
     versions["/api/court"] = response.headers.get("X-Version");
     const state = await response.json();
     courtProblem = "";
-    courtMaps = state.maps.map(editableCourt);
+    courtMaps = state.maps.map((map) => ({ ...editableCourt(map), isNew: !state.saved }));
     courtMap = courtMapAt(video.currentTime);
     courtSaved = state.saved;
     showCourtSizes();
+    if (placeIfNew()) return;
     showCourtNote();
     drawCourt();
   }
@@ -2470,11 +2719,11 @@
     return lines.length > 0 && (used || trust !== "poor");
   }
 
-  function drawCameraLines() {
+  function drawCameraLines(parent) {
     if (!cameraFound || !isWorthShowing(cameraFound)) return;
     for (const line of cameraFound.lines) {
-      courtLayer.appendChild(svgElement("polyline", { points: line.map((point) => point.join(",")).join(" "), fill: "none",
-        stroke: CAMERA_COLOUR, "stroke-width": 8, "pointer-events": "none", class: "cameraLine" }));
+      parent.appendChild(svgElement("polyline", { points: line.map((point) => point.join(",")).join(" "), fill: "none",
+        stroke: CAMERA_COLOUR, "stroke-width": 6, "stroke-opacity": 0.6, "pointer-events": "none", class: "cameraLine" }));
     }
   }
 
@@ -2539,15 +2788,14 @@
     if (!courtMap) await loadCourt();  // it could not be loaded before
     if (!courtMap) return;
     // Every fit is saved together; the sizes are the court's, so the same in each.
-    const sizes = { length_m: readSizeInput("courtLength"), width_m: readSizeInput("courtWidth"),
-                    net_height_m: readSizeInput("netHeight") };
+    const sizes = readSizes();
     const maps = courtMaps.map((item) => ({ ...item, ...sizes, source: item === courtMap ? "person" : item.source }));
     const index = courtMaps.indexOf(courtMap);
     courtMaps = maps;
     courtMap = maps[index];
     const sent = courtChanges;
     // keepalive: a save just before the page closes still goes through.
-    const response = await putSaved("/api/court", JSON.stringify({ maps }), { keepalive: true });
+    const response = await putSaved("/api/court", JSON.stringify({ maps: maps.map(({ marks: _, isNew: __, ...court }) => court) }), { keepalive: true });
     if (sent !== courtChanges) return;  // changed again since: that change has its own save
     if (!response || !response.ok) {
       courtProblem = whyNotSaved(response);
@@ -2564,13 +2812,24 @@
 
   // The guide's Next button saves the court first, so dragged points are never lost by moving on.
   window.saveCourtForGuide = async () => {
+    if (placing) {
+      if (!courtSaved) showSnackbar("Finish placing the court first");
+      return courtSaved;
+    }
     if (courtShown && courtMap) await saveCourt();
     if (courtSaved) findCamera();
     return courtSaved;
   };
 
   for (const id of ["courtLength", "courtWidth", "netHeight"]) {
-    document.getElementById(id).addEventListener("change", () => { rememberCourt(); courtChanged(); saveCourt(); });
+    document.getElementById(id).addEventListener("change", () => {
+      rememberCourt();
+      const sizes = readSizes();
+      for (const map of courtMaps) Object.assign(map, sizes, { marks: undefined });  // the marks were for the court as it was
+      courtChanged();
+      saveCourt();
+      drawCourt();
+    });
   }
 
   async function toggleCourt() {
@@ -2630,20 +2889,6 @@
     localStorage.setItem(COURT_SNAP_KEY, courtSnapBox.checked ? "on" : "off");
     drawCourt();
   });
-  document.getElementById("courtGuess").addEventListener("click", async () => {
-    // A fresh guess ignores the saved court until the person saves again.
-    const state = await (await fetch("/api/court?guess=1")).json();
-    // Only the fit showing starts again; its time range and the court's size stay.
-    rememberCourt();
-    const { length_m, width_m, net_height_m } = courtMap;
-    const fresh = { ...editableCourt(state.maps[0]), length_m, width_m, net_height_m, valid_from: courtMap.valid_from, valid_to: courtMap.valid_to ?? null };
-    courtMaps = courtMaps.map((item) => (item === courtMap ? fresh : item));
-    courtMap = fresh;
-    courtChanged();  // not saved until a point is dragged or Save court is pressed: the saved fit may be the better one
-    showCourtNote();
-    fitCourtView();
-    drawCourt();
-  });
   function fitCourtBar() {
     // The picture stops where the controls along the bottom begin.
     document.body.style.setProperty("--courtBarHeight", `${courtShown ? courtBar.offsetHeight : 0}px`);
@@ -2652,14 +2897,14 @@
   window.addEventListener("resize", () => {
     if (!courtShown) return;
     fitCourtBar();
-    if (courtView) layoutCourtStage();
+    fitCourtView();
   });
   document.getElementById("courtDone").addEventListener("click", toggleCourt);
   // The bar's height changes with its note; keep the picture right above it.
   function fitStageToBar() {
     if (!courtShown || isDraggingCourt) return;  // the picture must not move under a point being dragged
     fitCourtBar();
-    if (courtView) layoutCourtStage();
+    fitCourtView();
   }
   new ResizeObserver(fitStageToBar).observe(courtBar);
   video.addEventListener("loadedmetadata", () => { if (courtShown) placeCourtLayer(); });

@@ -93,7 +93,7 @@ def test_a_court_can_be_saved_after_it_failed_to_load_once(page: Page, match: Ma
     page.click("#courtSave")
     expect(page.locator("#courtNote")).to_contain_text("Court saved")
     with page.expect_response(lambda response: response.request.method == "PUT"):
-        page.click("#courtSave")
+        page.evaluate("saveCourt()")
 
 
 def test_reloading_the_court_step_stays_on_the_same_moment(page: Page, match: Match) -> None:

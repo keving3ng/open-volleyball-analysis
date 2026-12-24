@@ -114,19 +114,20 @@ needs one.
 
 ### Fitting the court
 
-The **Fit the court** step draws the court and net over the video. It jumps to the clearest
-moment it can find (fewest people in view, looking first in the parts trimmed off before and after the
-match), and the first time it shows a rough guess from the net's top tape. Drag the four court corners
-(yellow) onto the court lines, and the net post tops (blue) and post feet (white) onto the posts; the net
-is fitted on its own because the posts stand outside the sidelines. The painted lines found in the frame are
-drawn in pink, and a court corner dragged near where two of them cross snaps there (hold Alt to place it
-freely); **Find lines in this frame** (`J`) looks again after you move the video. The dark area around
-the video grows as you drag a point towards its edge. Changes save by themselves; press **Save court** if the first guess already fits. Corners may sit off the edge of the video, which is common
-for the end line nearest the camera. Courts are often not regulation size, so positions are kept as
-shares of the court's length and width; fill in the court's size and net height only if you know them.
+The **Fit the court** step jumps to the clearest moment it can find (fewest people in view, looking first in the parts
+trimmed off before and after the match). For a new video, click the two net posts, level with the top of the net, and
+where each meets the floor; press **Can’t see it** for one that is hidden. From those, `court_camera.js` works out
+about where the camera stands, and draws a full court and net as it would see them. Then drag any yellow line or dot
+onto the paint. What you place is held there (a filled dot; click it to let it go) and the rest of the court follows, so
+corners outside the picture never need placing. A held place that can't be right together with the others turns red.
+**Start over** places the court again from the posts, and keeps the old one until you finish.
+
+The court sticks to painted lines close to where you drag (hold Alt to place it freely); **Find lines in this frame**
+(`J`), under **More**, shows all of them. Changes save by themselves. The court is taken to be 18 by 9 m unless you fill in
+its size, also under **More**, and may still bend a little to meet the paint.
 The court is saved to `review/court.json`, and later steps use it to tell which side of the net, which
 zone, and in or out. If the camera was knocked or moved partway through, go to that moment and press **Camera
-moved here**: the fit from then on becomes its own, starting as a copy of the one before, and seeking across
+moved here**: the fit from then on becomes its own, placed the same way, and seeking across
 the move shows each part's fit. The editor also looks for such moves itself (comparing the still parts of the picture
 before and after each moment) and says in the court bar when one has no fit of its own yet.
 

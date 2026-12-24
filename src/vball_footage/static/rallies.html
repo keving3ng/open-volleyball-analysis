@@ -78,9 +78,9 @@
   button:hover { border-color: #8ab4f8; }
   button.guess { border-color: #ffdc3c; box-shadow: inset 0 0 0 1px #ffdc3c; }
   /* What Enter takes, marked where the eye already is. A touch that has its name keeps it, so nothing is marked then. */
-  #toucher:not(.named, .waiting) button.guess::after, #resultStep:not(.waiting) button.guess::after { content: "↵"; background: #ffdc3c;
+  #toucher:not(.named, .waiting) button.guess::after, #touchesDone.guess::after, #resultStep:not(.waiting) button.guess::after { content: "↵"; background: #ffdc3c;
     color: #15171a; border-radius: 3px; padding: 0 5px; font-size: 12px; font-weight: 700; }
-  #toucher:not(.named, .waiting) button.guess kbd, #resultStep:not(.waiting) button.guess kbd { margin-left: auto; }
+  #toucher:not(.named, .waiting) button.guess kbd, #touchesDone.guess kbd, #resultStep:not(.waiting) button.guess kbd { margin-left: auto; }
   button.nearby { border-color: #8a7a2a; }
   button.picked { background: #4caf50; border-color: #4caf50; color: #000; }
   .note { color: #aaa; margin: 0; }
@@ -781,6 +781,7 @@
     const item = items[focus];
     if (!item || savesLeft > 0) return;  // a quick second Enter must not take a suggestion nobody has seen yet
     if (item.player !== undefined) { moveOn(); return; }  // it has a name already: keep that and go on
+    if (isLikelyOver(item)) { chooseResult(); return; }
     const suggested = guessesFor(item)[0];
     if (suggested) name(suggested);
     else showTitle(`No suggestion for touch ${focus + 1}: pick who touched it.`);
@@ -821,10 +822,10 @@
     const rally = rallies[current];
     loadBallPath();
     items = rally.touches.map((touch) => ({ ...touch }));
-    if (rally.left) items.push(...rally.left.map((touch) => ({ t: touch.t, player: undefined, choices: touch.choices, chance: touch.chance, chance_of_second: touch.chance_of_second, their_choices: touch.their_choices })));
+    if (rally.left) items.push(...rally.left.map((touch) => ({ t: touch.t, over: touch.over, player: undefined, choices: touch.choices, chance: touch.chance, chance_of_second: touch.chance_of_second, their_choices: touch.their_choices })));
     else if (!rally.checked) {
       for (const proposal of rally.proposed) {
-        if (!items.some((item) => Math.abs(item.t - proposal.t) < SAME_TOUCH_SECONDS)) items.push({ t: proposal.t, player: undefined, choices: proposal.choices, chance: proposal.chance, chance_of_second: proposal.chance_of_second, their_choices: proposal.their_choices });
+        if (!items.some((item) => Math.abs(item.t - proposal.t) < SAME_TOUCH_SECONDS)) items.push({ t: proposal.t, over: proposal.over, player: undefined, choices: proposal.choices, chance: proposal.chance, chance_of_second: proposal.chance_of_second, their_choices: proposal.their_choices });
       }
     }
     items.sort((first, second) => first.t - second.t);
@@ -866,7 +867,8 @@
       drawTouchers({ choices: [] });
       return;
     }
-    showTitle(focus === 0
+    if (isLikelyOver(item)) showTitle("Rally over? Enter, or say who touched it");
+    else showTitle(focus === 0
       ? `Touch 1 of ${items.length}, the serve: who served?`
       : `Touch ${focus + 1} of ${items.length}: who touched it?`);
     drawTouchers(item);
@@ -948,9 +950,17 @@
     return index === 1 ? THEIR_CHANCE.receiving : THEIR_CHANCE.ballCameOver;
   }
 
+  const OVER = 0.4;  // leaving a real touch out costs one key; naming a dead ball costs more, and may go unnoticed
+
+  function isLikelyOver(item) {
+    // The ball looks dead by this one, so Enter takes "the rally is over" instead of a name. Not while a touch before it
+    // still needs its name: that one would be left out.
+    return item !== undefined && isOpen(item) && item.over >= OVER && !items.slice(0, items.indexOf(item)).some(isOpen);
+  }
+
   function isSureOf(item) {
     const chance = chanceOf(item);
-    return guessesFor(item).length > 0 && chance !== null && chance >= SURE && !checkFor(item);
+    return !(item.over >= OVER) && guessesFor(item).length > 0 && chance !== null && chance >= SURE && !checkFor(item);
   }
 
   function nameOf(playerId) {
@@ -966,18 +976,21 @@
     const suggested = item && item.player === undefined ? guessesFor(item)[0] : null;
     const chance = suggested ? chanceOf(item) : null;
     const isSure = Boolean(suggested) && isSureOf(item);
+    const isOver = isLikelyOver(item);
     label.classList.toggle("named", isNamed);
     label.classList.toggle("theirs", isNamed && isTheirs(item.player));
     label.classList.toggle("unsure", Boolean(suggested) && !isSure);
     const percent = chance === null ? "" : ` ${Math.round(chance * 20) * 5}%`;  // to the nearest 5: it's no more exact than that
-    label.textContent = isNamed ? nameOf(item.player) : suggested ? `${nameOf(suggested)}${percent}${isSure && !isPassing ? " ↵" : ""}` : "";
+    label.textContent = isNamed ? nameOf(item.player) : isOver ? "Rally over? ↵" : suggested ? `${nameOf(suggested)}${percent}${isSure && !isPassing ? " ↵" : ""}` : "";
   }
 
   function drawTouchers(item) {
     drawCheck();
     document.getElementById("toucher").classList.toggle("empty", !items.length);
     document.getElementById("toucher").classList.toggle("named", item.player !== undefined);
-    const guesses = guessesFor(item);
+    const isOver = isLikelyOver(item);
+    document.getElementById("touchesDone").classList.toggle("guess", isOver);
+    const guesses = isOver ? [] : guessesFor(item);
     const buttons = team.map((playerId, index) => {
       const button = document.createElement("button");
       button.append(Object.assign(document.createElement("span"), { className: "label", textContent: nameOf(playerId) }));
@@ -1492,9 +1505,10 @@
     if (rally.checked || moved.player !== undefined || Math.abs(moved.t - time) < SAME_TOUCH_SECONDS) return;
     const guess = rally.proposed.find((proposal) => Math.abs(proposal.t - time) < ROUNDING_SECONDS);
     if (!guess || items.some((item) => Math.abs(item.t - time) < SAME_TOUCH_SECONDS)) return;
-    items.push({ t: guess.t, player: undefined, choices: guess.choices, chance: guess.chance, chance_of_second: guess.chance_of_second, their_choices: guess.their_choices });
+    items.push({ t: guess.t, over: guess.over, player: undefined, choices: guess.choices, chance: guess.chance, chance_of_second: guess.chance_of_second, their_choices: guess.their_choices });
   }
   async function putDown(item, index) {
+    item.over = undefined;  // a person put it here, so it is a touch
     focusOn(index);
     await save();
     if (index > 0) await guessToucher(item);  // who serves is guessed from who is missing, not from the exact moment
@@ -1752,7 +1766,7 @@
     rally.touches = items.filter((item) => item.player !== undefined)
       .map((item) => ({ t: item.t, player: item.player, choices: item.choices, chance: item.chance, chance_of_second: item.chance_of_second, their_choices: item.their_choices }));
     // Once anything here has changed, what is left to name is what shows now, not what was first proposed.
-    rally.left = rallyFinished ? null : items.filter((item) => item.player === undefined).map(({ t, choices, chance, chance_of_second, their_choices }) => ({ t, choices, chance, chance_of_second, their_choices }));
+    rally.left = rallyFinished ? null : items.filter((item) => item.player === undefined).map(({ t, over, choices, chance, chance_of_second, their_choices }) => ({ t, over, choices, chance, chance_of_second, their_choices }));
     if (rallyFinished) rally.checked = true;
   }
 

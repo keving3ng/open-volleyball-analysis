@@ -8,6 +8,7 @@ from vball_footage.body_poses import BodyPoses, hand_distances
 from vball_footage.camera_file import SolvedCamera
 from vball_footage.court import CourtMap, map_at
 from vball_footage.rally_outcomes import RallyOutcome, label_for
+from vball_footage.rally_over import chances_over, read_over_numbers
 from vball_footage.roster import Roster
 from vball_footage.servers import (
     SURE_CHANCE,
@@ -92,6 +93,9 @@ class TouchGuesser:
         self._nobody_known = unnamed_boxes(tracks, roster) if opponents else {}
         self.proposed = [beside_someone(propose_touches(ball, *span), ball, everyone) for span in spans]
         moments = [time for times in self.proposed for time in times]
+        numbers = read_over_numbers()
+        self._over = {time: chance for times, (_, end) in zip(self.proposed, spans, strict=True)
+                      for time, chance in chances_over(ball, times, end, self._maps, numbers).items()}
         self._told: dict[float, dict[str, object]] = {}  # every rally's guesses are asked for again after each one labelled
         self._depth = BallDepth(ball, maps, moments, everyone, solved) if maps else None
 
@@ -110,6 +114,10 @@ class TouchGuesser:
         last = past[-1].server if past else None
         servers = [last, *likely_servers(past, self._opponents_seen, time, map_at(self._maps, time))]
         return list(dict.fromkeys(player for player in servers if player in self.opponents))[:TOUCHER_CHOICES]
+
+    def over_at(self, time: float) -> float | None:
+        """The chance that the rally was already over by a proposed touch; None for the serve, or when it can't be told."""
+        return self._over.get(time)
 
     def at(self, time: float) -> dict[str, object]:
         """What _guess says of this moment, worked out once."""
@@ -168,9 +176,9 @@ def touches_state(spans: list[tuple[float, float]], guesser: TouchGuesser, roste
     rallies = []
     for index, span in enumerate(spans):
         labelled = [{"t": touch.t, "player": touch.player, **guess(touch.t)} for touch in _touches_in(span, labels)]
-        proposed = [{"t": time, **guess(time)} for time in guesser.proposed[index]]
+        proposed = [{"t": time, "over": guesser.over_at(time), **guess(time)} for time in guesser.proposed[index]]
         left_times = _left_in(span, labels)
-        left = None if left_times is None else [{"t": time, **guess(time)} for time in left_times]
+        left = None if left_times is None else [{"t": time, "over": guesser.over_at(time), **guess(time)} for time in left_times]
         serve_is_left = bool(left) and (not labelled or left[0]["t"] < labelled[0]["t"])
         for touches in (labelled, proposed, left if serve_is_left else None):
             if touches and span[0] >= MID_RALLY_SECONDS:

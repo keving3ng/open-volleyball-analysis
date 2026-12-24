@@ -210,3 +210,97 @@ def test_a_redraw_between_pressing_and_moving_keeps_hold(saved_court: Page) -> N
     saved_court.mouse.up()
     saved_court.wait_for_function("courtSaved")
     assert math.dist(*_shown(saved_court, "far left"), [start[0] + 60, start[1] + 20]) < 3
+
+
+def test_a_guess_nobody_placed_is_never_saved(new_court: Page, match: Match) -> None:
+    # Bug: typing a size, or skipping every click, saved our first guess as the person's court.
+    new_court.evaluate("document.querySelector('.courtMore').open = true")
+    new_court.fill("#courtLength", "16")
+    new_court.keyboard.press("Tab")
+    for _ in range(4):
+        new_court.click("#courtSkip")
+    new_court.evaluate("saveCourt()")
+    expect(new_court.locator("#courtNote")).to_contain_text("Not saved yet")
+    assert not (match.review / "court.json").exists()
+    assert new_court.evaluate("courtMap.length_m") == 16
+
+
+def test_a_court_with_no_posts_in_view_is_dragged_from_the_guess(new_court: Page, match: Match) -> None:
+    for _ in range(4):
+        new_court.click("#courtSkip")
+    start = new_court.evaluate("placesNow()[0].point")
+    _drag(new_court, start, [start[0] + 30, start[1] + 10])
+    assert _saved(match)["source"] == "person"
+
+
+@pytest.mark.parametrize(("clicks", "says"), [
+    ([[400, 300]], "At least two"),
+    ([[1500, 300], [400, 300], [1500, 700], [400, 700]], "No court fits"),
+    ([[900, 300], [900, 300], [900, 700], [900, 700]], "No court fits"),
+], ids=["one click", "left and right swapped", "one spot"])
+def test_clicks_that_give_no_court_are_not_saved(new_court: Page, match: Match, clicks: list[list[float]], says: str) -> None:
+    for point in clicks:
+        _click(new_court, point)
+    for _ in range(4 - len(clicks)):
+        new_court.click("#courtSkip")
+    expect(new_court.locator("#courtNote")).to_contain_text(says)
+    assert not (match.review / "court.json").exists()
+
+
+def test_one_post_in_view_still_places_a_court(new_court: Page, match: Match) -> None:
+    # Bug: these clicks could give a mirrored court, seen from the other side of the net.
+    _click(new_court, [160, 300])
+    new_court.click("#courtSkip")
+    _click(new_court, [160, 650])
+    new_court.click("#courtSkip")
+    new_court.wait_for_function("courtSaved")
+    assert court_maps_from({"maps": [_saved(match)]}) is not None
+    near_left, near_right, _, far_left = _saved(match)["corners"]
+    assert near_left[0] < near_right[0]
+    assert far_left[1] < near_left[1]
+
+
+@pytest.mark.parametrize("leave", ["Escape", "ArrowLeft", "Next"])
+def test_a_moved_camera_gets_no_fit_until_it_is_placed(saved_court: Page, match: Match, leave: str) -> None:
+    # Bug: a copy of the old court was saved as a finished fit before the first click.
+    saved_court.click("#cameraMoved")
+    _click(saved_court, [300, 300])
+    if leave == "Next":
+        saved_court.get_by_role("button", name="Next: Trim start and end").click()
+        expect(saved_court.locator("#courtNote")).to_contain_text("2 of 4")
+    else:
+        saved_court.keyboard.press(leave)
+        expect(saved_court.locator("#courtNote")).to_contain_text("Court saved")
+    assert "step=court" in saved_court.url
+    assert len(json.loads((match.review / "court.json").read_text())["maps"]) == 1
+
+
+def test_undo_after_start_over_only_ends_it(saved_court: Page, match: Match) -> None:
+    # Bug: the second undo also took back the change before Start over.
+    corner = _shown(saved_court, "far left")[0]
+    _drag(saved_court, corner, [corner[0] + 30, corner[1]])
+    dragged = _saved(match)
+    saved_court.click("#courtRestart")
+    _click(saved_court, [300, 300])
+    saved_court.keyboard.press("z")
+    saved_court.keyboard.press("z")
+    expect(saved_court.locator("#courtNote")).to_contain_text("Court saved")
+    assert _saved(match) == dragged
+
+
+def test_a_size_no_court_has_is_refused(saved_court: Page, match: Match) -> None:
+    before = _saved(match)
+    saved_court.evaluate("document.querySelector('.courtMore').open = true")
+    saved_court.fill("#courtLength", "1000")
+    saved_court.keyboard.press("Tab")
+    expect(saved_court.locator("#courtLength")).to_have_value("")
+    assert _saved(match) == before
+
+
+def test_the_net_height_keeps_what_was_placed(saved_court: Page) -> None:
+    corner = _shown(saved_court, "far left")[0]
+    _drag(saved_court, corner, [corner[0] + 20, corner[1] + 8])
+    saved_court.evaluate("document.querySelector('.courtMore').open = true")
+    saved_court.fill("#netHeight", "2.43")
+    saved_court.keyboard.press("Tab")
+    assert saved_court.evaluate("floorPinsNow().length") == 1

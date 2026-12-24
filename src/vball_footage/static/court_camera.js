@@ -149,8 +149,9 @@ const CourtCamera = (() => {
 
   const START_YAWS = [-35, 0, 35], START_ACROSS = [-1, 4.5, 10], START_UP = [1.5, 3.5];
 
-  function solve(pins, { court = COURT, netHeight = null, from = null } = {}) {
-    // The camera that best explains the marks. From the last one while dragging; from many places otherwise.
+  function solve(pins, { court = COURT, netHeight = null, from = null, isUsable = () => true } = {}) {
+    // The camera that best explains the marks, of those that give a usable court: few marks can also be explained by one
+    // on the other side of the net. From the last one while dragging; from many places otherwise.
     const usual = USUAL.map((each) => (each.name === "net" && netHeight ? { ...each, mean: netHeight, spread: 0.005 } : each));
     const search = (start, rounds) => minimise(start, (camera) => residuals(camera, pins, court, usual), rounds);
     if (from) return search(from, 25);
@@ -159,7 +160,8 @@ const CourtCamera = (() => {
       if (name === "across") return across;
       return name === "up" ? Math.log(up) : mean;
     }))));
-    return starts.map((start) => search(start, 60)).reduce((best, each) => (each.cost < best.cost ? each : best));
+    const found = starts.map((start) => search(start, 60)).sort((first, second) => first.cost - second.cost);
+    return found.find(({ numbers }) => isUsable(numbers)) || found[0];
   }
 
   // ---- The floor by itself: a 3 x 3 matrix from metres on the floor to the picture. A real court isn't always the

@@ -55,14 +55,19 @@ def test_a_dragged_court_corner_is_saved_without_pressing_anything(page: Page, m
     assert all(math.dist(moved, kept) < 40 for moved, kept in zip(after[1:], before[1:], strict=True))
 
 
+NET_POSTS = [[450, 330], [1470, 330], [450, 640], [1470, 640]]
+ON_SCREEN = "([x, y]) => { const at = new DOMPoint(x, y).matrixTransform(courtLayer.getScreenCTM()); return [at.x, at.y]; }"
+
+
 def test_court_step_waits_for_a_saved_court(page: Page, match: Match) -> None:
     match.forget("court.json", "guide.json")
     page.goto(match.rallies_page)  # goes to the first step left to do
     onward = page.get_by_role("button", name="Next: Trim start and end")
     expect(onward).to_be_disabled()
     expect(page.locator(".guide .steps button", has_text="Label rallies")).to_be_disabled()
-    for _ in range(4):
-        page.click("#courtSkip")
+    expect(page.locator("#courtNote")).to_contain_text("1 of 4")
+    for point in NET_POSTS:
+        page.mouse.click(*page.evaluate(ON_SCREEN, point))
     expect(onward).to_be_enabled()
     onward.click()
     page.wait_for_url("**step=trim**")

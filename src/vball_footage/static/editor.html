@@ -387,12 +387,12 @@
   <button id="goToMove" hidden>Go to where the camera moved</button>
   <button id="courtSave" hidden>Save court</button>
   <button id="undoCourt" title="Nothing to undo" disabled>Undo</button>
-  <button id="courtRestart" title="Place the court again from the net posts. The court stays as it is until you finish">Start over</button>
-  <button id="cameraMoved" title="The camera was knocked or moved at this moment: fit the court again from here on, keeping the fit before">Camera moved here</button>
+  <button id="courtRestart" hidden title="Place the court again from the net posts. The court stays as it is until you finish">Start over</button>
+  <button id="cameraMoved" hidden title="The camera was knocked or moved at this moment: fit the court again from here on, keeping the fit before">Camera moved here</button>
   <details class="courtMore"><summary>More</summary>
-    <label title="Optional: 18 m unless you say otherwise">Court length m <input type="number" id="courtLength" min="0" step="0.1"></label>
-    <label title="Optional: 9 m unless you say otherwise">width m <input type="number" id="courtWidth" min="0" step="0.1"></label>
-    <label title="Optional">net height m <input type="number" id="netHeight" min="0" step="0.01"></label>
+    <label title="Optional: 18 m unless you say otherwise">Court length m <input type="number" id="courtLength" disabled min="10" max="30" step="0.1"></label>
+    <label title="Optional: 9 m unless you say otherwise">width m <input type="number" id="courtWidth" disabled min="5" max="15" step="0.1"></label>
+    <label title="Optional">net height m <input type="number" id="netHeight" disabled min="1" max="3" step="0.01"></label>
     <label title="While you drag the court, stick to painted lines that are close by. Hold Alt to place freely"><input type="checkbox" id="courtSnap" checked> Snap to painted lines</label>
     <button id="courtLines" title="Show the painted lines found in this frame">Find lines in this frame</button>
   </details>
@@ -1067,6 +1067,7 @@
   document.getElementById("play").addEventListener("click", togglePlay);
 
   function playFromStart() {
+    if (courtShown) { showSnackbar("Close Court (V) to play; arrow keys still change the frame"); return; }
     playRange = null;
     requestSeek(trim.start);
     video.play();
@@ -1099,6 +1100,7 @@
 
   function undoAnything() {
     if (placing?.answers.length) { undoPlacing(); return; }
+    if (placing && !courtMap.isNew) { cancelPlacing(); return; }
     while (undoOrder.length) {
       const kind = undoOrder.pop();
       if (kind === "clips" && undoHistory.length) { undoLast(); return; }
@@ -1128,7 +1130,7 @@
     // Every Undo button undoes the newest change of any kind.
     for (const id of ["undo", "undoNames", "undoCourt"]) {
       const button = document.getElementById(id);
-      button.disabled = !undoOrder.length && !placing?.answers.length;
+      button.disabled = !undoOrder.length && !placing?.answers.length && !(placing && !courtMap.isNew);
       button.title = undoOrder.length ? `Undo the last change (${undoOrder.length} left). Cmd/Ctrl+Z` : "Nothing to undo";
     }
   }
@@ -1981,7 +1983,11 @@
     showCourtSizes();
     renderUndo();
     courtChanged();
-    if (placeIfNew()) return;
+    if (courtMap.isNew) {
+      startPlacing();
+      showSnackbar("Place the court again. The one you had stays saved until you finish");
+      return;
+    }
     drawCourt();
     saveCourt();
     showSnackbar("Undid the last change to the court");
@@ -2040,15 +2046,24 @@
     return point.map((value) => Math.round(value * 10) / 10);
   }
 
+  function isSeenFromAbove(corners) {
+    // Round the court from the near left corner, always turning the same way: neither crossed, mirrored nor from below.
+    return corners.every(([x, y], index) => {
+      const [[x1, y1], [x2, y2]] = [corners[(index + 1) % corners.length], corners[(index + 2) % corners.length]];
+      return (x1 - x) * (y2 - y1) - (y1 - y) * (x2 - x1) < 0;
+    });
+  }
+
   function solveCamera(pins, from = null) {
-    return CourtCamera.solve(pins, { court: courtSize(), netHeight: courtMap?.net_height_m || null, from }).numbers;
+    const isUsable = (camera) => courtFrom({ pins, camera, start: null }, courtMap) !== null;
+    return CourtCamera.solve(pins, { court: courtSize(), netHeight: courtMap?.net_height_m || null, from, isUsable }).numbers;
   }
 
   function courtFrom({ pins, camera, start }, before) {
     // The court these marks give, as it is saved, or null when it couldn't be.
     const size = courtSize();
     const corners = CourtCamera.cornersOf(CourtCamera.fitFloor(camera ? CourtCamera.floorOfCamera(camera) : start, pins, size), size);
-    if (!corners.every(canBeSaved)) return null;
+    if (!corners.every(canBeSaved) || !isSeenFromAbove(corners)) return null;
     const placed = (place, old) => {
       const pin = pins.find((each) => each.place === place);
       if (pin) return pin.point;
@@ -2289,6 +2304,7 @@
       const point = rounded(snaps ? snapToLines(free, framePerScreen()) : free);
       if (!hasMoved) rememberCourt();
       hasMoved = true;
+      courtMap.isNew = false;
       draggedTo = point;
       isDraggingFloor = !isNetPlace(pin);
       if (isDraggingFloor) useMarks([...others, { ...pin, point }]);
@@ -2326,7 +2342,10 @@
     { place: "foot right", ask: "Click where the right net post meets the floor." },
   ];
   const MARKS_FOR_A_COURT = 2;
-  let placing = null;  // while placing: one answer for each step so far, a mark or null for a place that can't be seen
+  const FITS_PIXELS = 60;  // a click further than this from where the court it gives would have it doesn't fit
+  // While placing: one answer for each step so far, a mark or null for a place that can't be seen. `movedAt` is when the
+  // camera moved, for a court that will be a fit of its own from then on. `problem` says why the last answer won't do.
+  let placing = null;
 
   function placedPins() {
     return placing.answers.filter((answer) => answer !== null);
@@ -2340,8 +2359,8 @@
     drawCourt();
   }
 
-  function startPlacing() {
-    placing = { answers: [], camera: null };
+  function startPlacing({ movedAt = null } = {}) {
+    placing = { answers: [], camera: null, movedAt, problem: "" };
     courtShield.classList.add("placing");
     showPlacing();
   }
@@ -2360,19 +2379,42 @@
     return true;
   }
 
+  function cancelPlacing() {
+    stopPlacing();
+    showCourtNote();
+    drawCourt();
+  }
+
+  function whyNoCourt({ pins, camera }, court) {
+    if (pins.length < MARKS_FOR_A_COURT) return "At least two of these places are needed. Press Undo, then click the ones you can see.";
+    const size = courtSize();
+    const fits = court && pins.every((pin) => Math.hypot(...CourtCamera.missesOf(pin, camera, size)) < FITS_PIXELS);
+    if (fits) return "";
+    const isOnePost = new Set(pins.map((pin) => pin.place.split(" ")[1])).size === 1;
+    return isOnePost ? "One post isn’t enough to place this court. Press Undo and click about where the other one is." : "No court fits those clicks: one is off, or left and right are swapped. Press Undo and click again.";
+  }
+
   function answerPlacing(answer) {
+    placing.problem = "";
     placing.answers.push(answer);
     if (placing.answers.length < PLACING_STEPS.length) { showPlacing(); return; }
     const pins = placedPins();
-    const marks = { pins, camera: solveCamera(pins), start: null };
-    const court = courtFrom(marks, courtMap);
-    if (!court) {
+    if (!pins.length && placing.movedAt === null) {
+      // No post in the picture at all: the court as it is, to drag by its lines. A new one is saved once it is dragged.
+      cancelPlacing();
+      return;
+    }
+    const marks = { pins, camera: pins.length < MARKS_FOR_A_COURT ? null : solveCamera(pins), start: null };
+    const court = marks.camera && courtFrom(marks, courtMap);
+    const problem = whyNoCourt(marks, court);
+    if (problem) {
       placing.answers.pop();
+      placing.problem = problem;
       showPlacing();
-      showSnackbar("No court fits those clicks. Undo one and try again");
       return;
     }
     rememberCourt();
+    if (placing.movedAt !== null) startFitAt(placing.movedAt);
     stopPlacing();
     Object.assign(courtMap, court, { marks, source: "person", isNew: false });
     courtChanged();
@@ -2382,6 +2424,7 @@
   }
 
   function undoPlacing() {
+    placing.problem = "";
     placing.answers.pop();
     showPlacing();
   }
@@ -2409,28 +2452,25 @@
   });
   courtShield.addEventListener("pointerleave", hideLoupe);
   document.getElementById("courtSkip").addEventListener("click", () => answerPlacing(null));
-  document.getElementById("courtRestart").addEventListener("click", startPlacing);
-  document.getElementById("courtCancel").addEventListener("click", () => {
-    stopPlacing();
-    showCourtNote();
-    drawCourt();
-  });
+  document.getElementById("courtRestart").addEventListener("click", () => startPlacing());
+  document.getElementById("courtCancel").addEventListener("click", cancelPlacing);
 
   let courtProblem = "";  // why the court as shown isn't saved, until it is or is changed again
 
   function showCourtNote() {
     const note = document.getElementById("courtNote");
-    for (const id of ["courtRestart", "cameraMoved"]) document.getElementById(id).hidden = placing !== null;
+    for (const id of ["courtRestart", "cameraMoved"]) document.getElementById(id).hidden = placing !== null || !courtMap;
+    for (const id of ["courtLength", "courtWidth", "netHeight"]) document.getElementById(id).disabled = !courtMap;  // until it is loaded
     document.getElementById("courtSkip").hidden = placing === null;
     document.getElementById("courtCancel").hidden = placing === null || Boolean(courtMap?.isNew);
-    document.getElementById("courtSave").hidden = !courtProblem;
+    document.getElementById("courtSave").hidden = placing !== null || !courtProblem;
     document.getElementById("goToMove").hidden = placing !== null || !unfittedMoves().length;
-    if (courtProblem) { note.textContent = courtProblem; return; }
     if (placing) {
       const step = placing.answers.length;
-      note.textContent = `${step + 1} of ${PLACING_STEPS.length}. ${PLACING_STEPS[step].ask}`;
+      note.textContent = `${step + 1} of ${PLACING_STEPS.length}. ${placing.problem || PLACING_STEPS[step].ask}`;
       return;
     }
+    if (courtProblem) { note.textContent = courtProblem; return; }
     if (!courtMap) return;
     const which = courtMaps.length > 1
       ? ` This fit is for ${clock(courtMap.valid_from)} to ${courtMap.valid_to == null ? "the end" : clock(courtMap.valid_to)}.` : "";
@@ -2491,6 +2531,10 @@
     // Seeking across a camera move shows that part's fit.
     if (!courtShown || !courtMaps.length) return;
     const map = courtMapAt(video.currentTime);
+    if (placing?.movedAt > video.currentTime) {
+      cancelPlacing();
+      showSnackbar("That is before the camera moved, so the court stays as it was");
+    }
     if (map === courtMap) return;
     if (placing) stopPlacing();  // that was for the other part of the video
     courtMap = map;
@@ -2500,21 +2544,20 @@
   }
 
   function cameraMovedHere() {
-    // The camera was knocked or moved: from now on a fit of its own, starting as a copy of the one before.
-    const time = Math.round(video.currentTime * 100) / 100;
+    // The camera was knocked or moved: from now on a fit of its own, once it is placed.
+    const time = Math.floor(video.currentTime * 100) / 100;  // down, so the frame showing is inside it
     const before = courtMapAt(time);
     if (!before || Math.abs(time - before.valid_from) < 1) { showSnackbar("A fit already starts here"); return; }
-    rememberCourt();
+    startPlacing({ movedAt: time });
+    showSnackbar(`New fit from ${clock(time)}: place the court as it is now`);
+  }
+
+  function startFitAt(time) {
+    const before = courtMapAt(time);
     const after = { ...editableCourt(before), marks: undefined, valid_from: time, valid_to: before.valid_to ?? null };
     before.valid_to = time;
     courtMaps = [...courtMaps, after].sort((first, second) => first.valid_from - second.valid_from);
     courtMap = after;
-    courtChanged();
-    showCourtNote();
-    drawCourt();
-    saveCourt();
-    startPlacing();
-    showSnackbar(`New fit from ${clock(time)}: place the court as it is now`);
   }
 
   function readSizeInput(id) {
@@ -2785,8 +2828,8 @@
   }
 
   async function sendCourt() {
-    if (!courtMap) await loadCourt();  // it could not be loaded before
-    if (!courtMap) return;
+    if (!courtMap) { await loadCourt(); return; }  // it could not be loaded before, so nothing was changed either
+    if (courtMap.isNew) return;  // our first guess, which nobody has placed
     // Every fit is saved together; the sizes are the court's, so the same in each.
     const sizes = readSizes();
     const maps = courtMaps.map((item) => ({ ...item, ...sizes, source: item === courtMap ? "person" : item.source }));
@@ -2813,22 +2856,32 @@
   // The guide's Next button saves the court first, so dragged points are never lost by moving on.
   window.saveCourtForGuide = async () => {
     if (placing) {
-      if (!courtSaved) showSnackbar("Finish placing the court first");
-      return courtSaved;
+      const isHalfway = placing.answers.length > 0 || placing.movedAt !== null;
+      if (courtSaved && !isHalfway) return true;
+      showSnackbar(courtMap.isNew ? "Finish placing the court first" : "Finish placing the court first, or press Keep the court as it was");
+      return false;
     }
-    if (courtShown && courtMap) await saveCourt();
+    if (courtShown && !courtSaved) await saveCourt();
+    if (courtMap?.isNew) showSnackbar("Drag the court onto the painted lines first");
     if (courtSaved) findCamera();
     return courtSaved;
   };
 
   for (const id of ["courtLength", "courtWidth", "netHeight"]) {
-    document.getElementById(id).addEventListener("change", () => {
+    document.getElementById(id).addEventListener("change", ({ target }) => {
+      const { badInput, rangeUnderflow, rangeOverflow } = target.validity;
+      if (badInput || rangeUnderflow || rangeOverflow) {
+        showCourtSizes();
+        showSnackbar(`That must be from ${target.min} to ${target.max} metres`);
+        return;
+      }
       rememberCourt();
       const sizes = readSizes();
-      for (const map of courtMaps) Object.assign(map, sizes, { marks: undefined });  // the marks were for the court as it was
+      const isFloorSame = id === "netHeight";  // otherwise the marks were for the court as it was
+      for (const map of courtMaps) Object.assign(map, sizes, isFloorSame ? {} : { marks: undefined });
       courtChanged();
       saveCourt();
-      drawCourt();
+      if (placing) showPlacing(); else drawCourt();
     });
   }
 

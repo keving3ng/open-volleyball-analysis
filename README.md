@@ -134,8 +134,9 @@ before and after each moment) and says in the court bar when one has no fit of i
 
 ### Naming players
 
-**Find players** follows everyone through the video. It is only a wait: the bar shows how far it is, and naming can
-start once players are found, while the name guesses are still being prepared.
+**Find players** follows everyone through the video. It starts when you go on from the clips, and is only a
+wait: the bar shows how far it is. Once players are found the step is passed over, and naming can start while the name
+guesses are still being prepared.
 
 **Name everyone** shows one card per person, most seen first, each with pictures from their most different clips.
 Type a name and press Enter, and every clip on the card gets it. **Other team** sets a card aside with every other

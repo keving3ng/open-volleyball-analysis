@@ -2,6 +2,7 @@
 
 import json
 import math
+from collections.abc import Callable
 
 import pytest
 from conftest import VIDEO_ID, Match
@@ -114,7 +115,7 @@ def test_clips_step_waits_until_every_clip_is_checked(page: Page, match: Match) 
     spans["spans"].append({"start": 65.0, "end": 69.0})  # no ball seen: someone has to look
     (match.review / "spans.json").write_text(json.dumps(spans))
     page.goto(f"{match.address}/edit?video={VIDEO_ID}&step=clips")
-    onward = page.get_by_role("button", name="Next: Find players")
+    onward = page.get_by_role("button", name="Next: Name everyone")  # the players are already found
     expect(onward).to_be_disabled()
     page.get_by_role("button", name="Go to the next one to check").click()
     page.keyboard.press("l")
@@ -127,6 +128,45 @@ def test_find_step_waits_for_players(page: Page, match: Match) -> None:
     page.wait_for_url("**step=find**")
     expect(page.get_by_role("button", name="Find players", exact=True)).to_be_visible()
     expect(page.get_by_role("button", name="Next: Name everyone")).to_be_disabled()
+
+
+def test_find_step_is_passed_over_once_players_are_found(page: Page, match: Match) -> None:
+    page.goto(f"{match.address}/edit?video={VIDEO_ID}&step=find")
+    page.wait_for_url("**/people?*step=names*")
+    expect(page.get_by_role("button", name="✓ Find players")).to_be_disabled()
+
+
+def _finding(state: str, message: str) -> Callable[[Route], None]:
+    def answer(route: Route) -> None:
+        told = route.fetch().json()
+        route.fulfill(json={**told, "find_players": {"state": state, "message": message}})
+    return answer
+
+
+@pytest.mark.parametrize(("state", "message", "value", "shown"), [
+    ("running", "Step 1 of 3, looking for people: 34%, about 12 min left", "34", "about 12 min left"),
+    ("running", "Step 2 of 3: following each person from frame to frame", None, "Step 2 of 3"),
+    ("busy", "", None, "Another video’s players are being found first"),
+])
+def test_find_step_shows_how_far_it_is(page: Page, match: Match, state: str, message: str, value: str | None, shown: str) -> None:
+    match.forget("person_detections.npz")
+    page.route("**/api/guide", _finding(state, message))
+    page.goto(f"{match.address}/edit?video={VIDEO_ID}&step=find")
+    working = page.get_by_role("status").filter(has=page.locator("progress"))
+    expect(working).to_contain_text(shown)
+    assert working.locator("progress").get_attribute("value") == value
+    expect(page.get_by_role("button", name="Find players", exact=True)).to_have_count(0)
+    page.unroute_all(behavior="wait")
+
+
+def test_going_on_from_the_clips_starts_finding_players(page: Page, match: Match) -> None:
+    match.forget("person_detections.npz")
+    asked = []
+    page.route("**/api/find_players", lambda route: (asked.append(route.request.method), route.fulfill(json={"started": True})))
+    page.goto(f"{match.address}/edit?video={VIDEO_ID}&step=clips")
+    page.get_by_role("button", name="Next: Find players").click()
+    page.wait_for_url("**step=find**")
+    assert asked == ["POST"]
 
 
 def test_names_step_waits_until_people_are_named(page: Page, match: Match) -> None:

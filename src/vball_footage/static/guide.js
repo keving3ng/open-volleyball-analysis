@@ -20,7 +20,7 @@
     court: "Click the top of the net and four painted spots, then pull any line that is off onto the paint. This is how players are told from spectators. Changes save by themselves.",
     trim: "Cut off the warm-up before the first serve and anything after the last point. Play to each moment and press Match starts here (S) or Match ends here (E), or drag the white handles. Next saves it, and drops clips outside.",
     clips: "Look at each clip marked “check”. Press Looks right (L) or Not a clip (X), or Fix start or end (A). Add any rally that was missed with Add a missed rally here (N).",
-    find: "Nothing to do here but wait: the computer looks through the video and follows each player. It takes about as long as the whole video, sometimes twice that. You can leave this page; the next step unlocks when players are found.",
+    find: "The computer looks through the video and follows each player, which takes about as long as the video, sometimes twice that. Press Find players to start.",
     names: "Name each person once: type a name and press Enter. Press Other team for opponents, and leave repeats and anyone you don’t care about. If a card shows two people, click the pictures of the second one, then Split. Then press Fill in the rest to name everyone’s other cards and clips.",
     guesses: "Take out the pictures that aren’t them, then press Enter to name the rest. Not sure? Take it out: it stays unnamed or comes back under another player.",
     rallies: "For each rally, say who touched the ball at each marked moment, then who won the point and how.",
@@ -51,6 +51,14 @@
     .guide .what { flex: 1 1 420px; line-height: 1.4; }
     .guide .left { color: #ffdc3c; white-space: nowrap; }
     .guide .now button { border-color: #5a5f67; color: #e8e8e8; padding: 7px 12px; }
+    .guide .working { flex: 1 1 420px; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 6px 12px; align-items: center; }
+    .guide .working strong { font-size: 16px; }
+    .guide .working :is(progress, .detail) { grid-column: 2; }
+    .guide .working progress { width: 100%; height: 10px; accent-color: #8ab4f8; }
+    .guide .working .detail { color: #bdc1c6; }
+    .guide .working .spinner { width: 18px; height: 18px; border: 3px solid #5a5f67; border-top-color: #8ab4f8; border-radius: 50%;
+      animation: guideSpin 1s linear infinite; }
+    @keyframes guideSpin { to { transform: rotate(1turn); } }
     .guide .otherTab { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; margin-top: 6px; color: #ffb74d; }
     .guide .otherTab[hidden] { display: none; }
     .guide .otherTab button { border-color: #5a5f67; color: #e8e8e8; }
@@ -177,6 +185,19 @@
       .catch(() => null);
   }
 
+  // Finding players is the computer's step: once they are found there is nothing to do in it, so it is passed over.
+  function isPassedOver(step) {
+    return step.name === "find" && step.done;
+  }
+
+  function stepAfter(step) {
+    return state.steps.slice(state.steps.indexOf(step) + 1).find((later) => !isPassedOver(later));
+  }
+
+  function isFindingPlayers() {
+    return ["running", "busy"].includes(state.find_players.state);
+  }
+
   async function findPlayers() {
     const response = await send("/api/find_players", {});
     problem = response && response.ok ? "" : "Couldn't start. Another video may still be running.";
@@ -184,6 +205,7 @@
   }
 
   async function leaveFor(step, next) {
+    if (step.done && next.name === "find" && !isFindingPlayers()) await findPlayers();  // pressing Next is asking for it
     // Changes made to the court or trim after saving them are saved on the way out.
     if (step.name === "court" && window.saveCourtForGuide) {
       if (!await window.saveCourtForGuide()) return;
@@ -199,7 +221,7 @@
   async function finishAndGo(step) {
     const response = await send("/api/guide/finish", { step: step.name });
     if (!response || !response.ok) { problem = "Not saved: the editor server didn't answer."; draw(); return; }
-    goTo(state.steps[state.steps.indexOf(step) + 1].name);
+    goTo(stepAfter(step).name);
   }
 
   function progressText(step) {
@@ -211,9 +233,7 @@
     const job = state.find_players;
     if (step.done && job.state === "running") return "Players found. Name guesses are still being prepared";
     if (step.done) return "Players found";
-    if (job.state === "running") return `Finding players… ${job.message}`;
     if (job.state === "failed") return `It stopped: ${job.message}`;
-    if (job.state === "busy") return "Waiting: another video's players are being found";
     return step.progress;
   }
 
@@ -227,6 +247,7 @@
         `${step.done ? "done" : ""} ${step === shown ? "current" : ""}`);
       if (step === shown) chip.setAttribute("aria-current", "step");
       chip.title = step === shown ? "" : whatBlocks(step);
+      if (isPassedOver(step)) chip.title = "Players are found: nothing to do here";
       chip.disabled = chip.title !== "";
       steps.append(chip);
     });
@@ -236,12 +257,34 @@
     document.title = [shown.title, state.name].filter(Boolean).join(" · ");
     const now = document.createElement("div");
     now.className = "now";
-    now.append(Object.assign(document.createElement("span"), { className: "what", textContent: WHAT_TO_DO[shown.name] }),
-      Object.assign(document.createElement("span"), { className: "left", textContent: progressText(shown) }));
+    if (shown.name === "find" && isFindingPlayers() && !shown.done) now.append(findingPlayers());
+    else now.append(...whatToDo(shown));
     if (here !== shown.name) now.append(button(`Start: ${shown.title}`, () => goTo(shown.name), "main"));
     else now.append(...buttonsFor(shown));
     bar.replaceChildren(steps, now, otherTabNote);
     fitPage();
+  }
+
+  function element(tag, className, textContent = "") {
+    return Object.assign(document.createElement(tag), { className, textContent });
+  }
+
+  function whatToDo(step) {
+    const what = isPassedOver(step) ? "Players are found. Go on to naming them." : WHAT_TO_DO[step.name];
+    return [element("span", "what", what), element("span", "left", progressText(step))];
+  }
+
+  function findingPlayers() {
+    const isOurs = state.find_players.state === "running";
+    const working = element("div", "working");
+    working.setAttribute("role", "status");
+    const bar = document.createElement("progress");
+    const percent = isOurs && /(\d+)%/.exec(state.find_players.message);
+    if (percent) Object.assign(bar, { max: 100, value: Number(percent[1]) });  // without a value it shows only that it is busy
+    const detail = isOurs ? state.find_players.message || "Starting" : "Another video’s players are being found first. Come back when that is done";
+    working.append(element("span", "spinner"), element("strong", "", isOurs ? "Finding players…" : "Waiting for another video"), bar,
+      element("span", "detail", `${detail}. You can leave this page${isOurs ? ": it carries on, as long as the app stays open" : ""}.`));
+    return working;
   }
 
   async function comeBack() {
@@ -264,10 +307,10 @@
   function buttonsFor(step) {
     const buttons = [];
     const action = ACTIONS[step.name];
-    const busy = step.name === "find" && ["running", "busy"].includes(state.find_players.state);
+    const busy = step.name === "find" && isFindingPlayers();
     const wouldLoseTrim = step.name === "trim" && isTrimUnsaved();  // "Nothing to trim", when something was
     if (action && !busy && !wouldLoseTrim && (!step.done || step.name === "stats")) buttons.push(button(action.label, action.run, "main"));
-    const next = state.steps[state.steps.indexOf(step) + 1];
+    const next = stepAfter(step);
     if (!next) return buttons;
     const onward = button(`Next: ${next.title}`, () => leaveFor(step, next), step.done || !action || wouldLoseTrim ? "main" : "");
     if (step.done) onward.title = whatBlocks(next);
@@ -299,6 +342,10 @@
     const first = state === null;
     state = latest;
     const opened = state.steps.find((step) => step.name === stepHere());
+    if (first && opened && isPassedOver(opened)) {
+      window.location.replace(PLACES[stepAfter(opened).name](editorAddress()));
+      return;
+    }
     if (first && (startsAtNextStep || (opened && whatBlocks(opened)))) {
       window.location.replace(PLACES[stepToDo().name](editorAddress()));
       return;

@@ -15,6 +15,7 @@ from vball_footage.ball import (
     track_ball,
     write_ball_track,
 )
+from vball_footage.ball_spots import SPOTS_FILE_NAME, write_spots
 from vball_footage.carry_names import replace_tracks
 from vball_footage.court import (
     COURT_FILE_NAME,
@@ -145,8 +146,9 @@ def _motion_spans(video: Path, window: tuple[float, float]) -> list[Span]:
 def _track_ball_step(video: Path, window: tuple[float, float], work_dir: Path, weights: Path) -> None:
     if not weights.exists():
         raise FileNotFoundError(WEIGHTS_HELP.format(path=weights))
-    samples = track_ball(video, window, weights, select_device())
-    write_ball_track(samples, _review_dir(work_dir) / BALL_TRACK_FILE_NAME)
+    track = track_ball(video, window, weights, select_device())
+    write_ball_track(track.samples, _review_dir(work_dir) / BALL_TRACK_FILE_NAME)
+    write_spots(track.spots, _review_dir(work_dir) / SPOTS_FILE_NAME)
 
 
 def _cut_step(video: Path, window: tuple[float, float], work_dir: Path, cutter: str, settings: RallySettings) -> None:
@@ -188,7 +190,7 @@ def _processing_steps(video: Path, work_dir: Path, options: argparse.Namespace) 
         Step("guess_court", (), (GUESS_FILE_NAME,), lambda: _guess_court_step(video, window, work_dir)),
     ]
     if options.cutter == "ball":
-        steps.append(Step("track_ball", (), (BALL_TRACK_FILE_NAME,),
+        steps.append(Step("track_ball", (), (BALL_TRACK_FILE_NAME, SPOTS_FILE_NAME),
                           lambda: _track_ball_step(video, window, work_dir, options.ball_weights)))
     if options.track:
         steps.append(Step("track_players", ("spans.json",), ("tracks.json",), lambda: _run_tracking(video, work_dir)))

@@ -9,11 +9,14 @@ single position is always a little off. Gravity bends every path a little all th
 import math
 from collections.abc import Sequence
 from dataclasses import dataclass
+from functools import lru_cache
 from itertools import pairwise
+from pathlib import Path
 
 import numpy as np
 
-from vball_footage.ball import BallSample
+from vball_footage.ball import BallSample, read_ball_track
+from vball_footage.ball_spots import SPOTS_FILE_NAME, likeliest_path, read_spots
 
 MAX_GAP_SECONDS = 0.4  # sightings further apart than this are separate stretches of path
 MAX_SPEED = 6000.0  # pixels per second: faster than any spike seen, so not the same ball
@@ -77,6 +80,20 @@ def without_misreads(ball: Sequence[BallSample]) -> list[BallSample]:
         if len(stretch) > MISREAD_SIGHTINGS or not is_beside_path:
             kept.extend(stretch)
     return kept
+
+
+def read_ball_path(ball_track: Path) -> list[BallSample]:
+    """The ball's sightings along its likeliest path. A video tracked before every spot was kept has only its first choices."""
+    spots_file = ball_track.with_name(SPOTS_FILE_NAME)
+    source = spots_file if spots_file.exists() else ball_track
+    return list(_path_as_of(source, source.stat().st_mtime_ns))
+
+
+@lru_cache(maxsize=4)
+def _path_as_of(source: Path, changed: int) -> list[BallSample]:  # noqa: ARG001 - only tells versions apart
+    if source.name != SPOTS_FILE_NAME:
+        return without_misreads(read_ball_track(source))
+    return [BallSample(spot.time, spot.x, spot.y, detected=True) for spot in likeliest_path(read_spots(source))]
 
 
 class _Path:

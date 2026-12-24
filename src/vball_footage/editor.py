@@ -22,7 +22,8 @@ from vball_footage.ball import (
     last_fast_ball_times,
     read_ball_track,
 )
-from vball_footage.ball_path import bend_times, contact_at, smoothed, without_misreads
+from vball_footage.ball_path import bend_times, contact_at, read_ball_path, smoothed
+from vball_footage.ball_spots import SPOTS_FILE_NAME
 from vball_footage.body_outline import Outliner
 from vball_footage.body_poses import POSES_FILE_NAME, read_body_poses
 from vball_footage.camera_file import CAMERA_FILE_NAME, read_camera
@@ -1133,7 +1134,7 @@ def _float_or_none(text: str) -> float | None:
 
 def _clean_ball(files: EditorFiles) -> list[BallSample]:
     """Every sighting of the ball, less the misread ones."""
-    return without_misreads(read_ball_track(files.ball_track)) if files.ball_track is not None and files.ball_track.exists() else []
+    return read_ball_path(files.ball_track) if files.ball_track is not None and files.ball_track.exists() else []
 
 
 def _touch_inputs(files: EditorFiles) -> tuple[list[BallSample], list[dict], Roster]:
@@ -1173,7 +1174,7 @@ def _guesser(files: EditorFiles) -> TouchGuesser:
     """Made once and kept until a file it reads changes: labelling a rally changes none of them."""
     review = files.spans_json.parent
     paths = [files.spans_json, review / TRACKS_FILE_NAME, review / ROSTER_FILE_NAME, _court_path(files), files.ball_track,
-             review / CAMERA_FILE_NAME, review / POSES_FILE_NAME]
+             review / SPOTS_FILE_NAME, review / CAMERA_FILE_NAME, review / POSES_FILE_NAME]
     return _guesser_as_of(files, tuple(path.stat().st_mtime_ns if path is not None and path.exists() else None for path in paths))
 
 

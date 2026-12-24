@@ -13,6 +13,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 
+from vball_footage.ball_spots import Spot, spots_in
 from vball_footage.dead_time import Span
 
 INPUT_WIDTH = 512
@@ -35,6 +36,16 @@ class BallSample:
     x: float
     y: float
     detected: bool
+
+
+@dataclass(frozen=True)
+class BallTrack:
+    samples: list[BallSample]  # one per frame, at the network's first choice: what rallies are cut from
+    spots: list[Spot]  # everywhere the ball might have been: what its path is worked out from
+
+    def add(self, later: "BallTrack") -> None:
+        self.samples.extend(later.samples)
+        self.spots.extend(later.spots)
 
 
 @dataclass(frozen=True)
@@ -106,45 +117,47 @@ def _heatmaps(model, device: str, background: np.ndarray, frames: list[np.ndarra
         return model(batch)[0].cpu().numpy()
 
 
-def _track_segment(model, device: str, video: Path, start: float, end: float, fps: float) -> list[BallSample]:  # noqa: ANN001
+def _track_segment(model, device: str, video: Path, start: float, end: float, fps: float) -> BallTrack:  # noqa: ANN001
     background = background_image(video, start, end)
-    samples: list[BallSample] = []
+    track = BallTrack([], [])
     pending: list[np.ndarray] = []
     fps_filter = f"fps={fps}," if fps < source_fps(video) else ""
     for frame in _frames(video, start, end, fps_filter=fps_filter):
         pending.append(frame)
         if len(pending) == FRAMES_PER_STEP:
-            samples.extend(_samples_for(model, device, background, pending, start + len(samples) / fps, fps))
+            track.add(_track_frames(model, device, background, pending, start + len(track.samples) / fps, fps))
             pending = []
     if pending:
-        samples.extend(_samples_for(model, device, background, pending, start + len(samples) / fps, fps))
-    return samples
+        track.add(_track_frames(model, device, background, pending, start + len(track.samples) / fps, fps))
+    return track
 
 
-def _samples_for(model, device: str, background: np.ndarray, frames: list[np.ndarray],  # noqa: ANN001
-                 first_time: float, fps: float) -> list[BallSample]:
+def _track_frames(model, device: str, background: np.ndarray, frames: list[np.ndarray],  # noqa: ANN001
+                  first_time: float, fps: float) -> BallTrack:
     heatmaps = _heatmaps(model, device, background, frames)
     samples: list[BallSample] = []
+    spots: list[Spot] = []
     for index in range(len(frames)):
         position = _locate(heatmaps[index])
         time = first_time + index / fps
+        spots.extend(spots_in(heatmaps[index], time, (FRAME_WIDTH / INPUT_WIDTH, FRAME_HEIGHT / INPUT_HEIGHT)))
         if position is None:
             samples.append(BallSample(time, -1.0, -1.0, detected=False))
         else:
             samples.append(BallSample(time, position[0], position[1], detected=True))
-    return samples
+    return BallTrack(samples, spots)
 
 
-def track_ball(video: Path, window: tuple[float, float], weights: Path, device: str) -> list[BallSample]:
+def track_ball(video: Path, window: tuple[float, float], weights: Path, device: str) -> BallTrack:
     """Track the ball over the window. Each segment gets its own background, so camera bumps recover."""
     fps = tracking_fps(source_fps(video))
     model = load_tracknet(weights, device)
-    samples: list[BallSample] = []
+    track = BallTrack([], [])
     for segment_start, segment_end in background_segments(window):
-        samples.extend(_track_segment(model, device, video, segment_start, segment_end, fps))
+        track.add(_track_segment(model, device, video, segment_start, segment_end, fps))
         done, total = segment_end - window[0], window[1] - window[0]
         print(f"tracking the ball: {done / total:.0%} of {total / 60:.0f} min", flush=True)
-    return samples
+    return track
 
 
 def source_fps(video: Path) -> float:

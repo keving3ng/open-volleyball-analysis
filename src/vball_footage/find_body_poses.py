@@ -12,8 +12,8 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from vball_footage.ball import BallSample, read_ball_track
-from vball_footage.ball_path import without_misreads
+from vball_footage.ball import BallSample
+from vball_footage.ball_path import read_ball_path
 from vball_footage.body_outline import load_outliner
 from vball_footage.body_poses import POSES_FILE_NAME, BodyPoses, write_body_poses
 from vball_footage.court import FRAME_HEIGHT, FRAME_WIDTH
@@ -122,7 +122,7 @@ def _proposed_moments(review: Path, ball: list[BallSample]) -> list[float]:
 
 def run_find_poses(video: Path, review: Path) -> int:
     """Writes the joints file and returns how many frames were looked at."""
-    ball = without_misreads(read_ball_track(review / BALL_TRACK_FILE_NAME))
+    ball = read_ball_path(review / BALL_TRACK_FILE_NAME)
     seen = [sample for sample in ball if sample.detected]
     seen_times = [sample.time for sample in seen]
     fps = cv2.VideoCapture(str(video)).get(cv2.CAP_PROP_FPS)

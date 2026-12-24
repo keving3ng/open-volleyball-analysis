@@ -106,6 +106,18 @@ def test_a_touch_can_be_added_at_the_very_start_and_end_of_a_rally(rally: Page) 
     assert _times(rally) == kept
 
 
+def test_shift_with_comma_or_dot_moves_the_touch_and_is_undone_as_one(rally: Page) -> None:
+    before = _times(rally)
+    for key in ("Shift+Period", "Shift+Period", "Shift+Comma", "Shift+Period"):
+        rally.keyboard.press(key)
+    moved = _times(rally)
+    assert moved[0] == pytest.approx(before[0] + 2 * NUDGE, abs=0.001)
+    assert moved[1:] == before[1:]
+    assert rally.evaluate("video.currentTime") == pytest.approx(moved[0], abs=0.001)
+    rally.keyboard.press("Control+z")
+    assert _times(rally) == before
+
+
 def test_earlier_and_later_move_only_the_playhead(rally: Page) -> None:
     before = _times(rally)
     _seek(rally, 15.0)
@@ -201,7 +213,7 @@ def test_a_touch_dragged_to_the_very_start_of_a_rally_is_kept(rally: Page) -> No
 def test_touches_taken_out_moved_or_added_stay_so_after_a_reload(rally: Page) -> None:
     before = _times(rally)
     rally.evaluate("focusOn(1)")
-    _press_and_save(rally, "x")
+    _press_and_save(rally, "Delete")
     rally.evaluate("focusOn(1)")
     _seek(rally, 14.0)
     _press_and_save(rally, "m")
@@ -217,7 +229,7 @@ def test_touches_taken_out_moved_or_added_stay_so_after_a_reload(rally: Page) ->
 def test_naming_one_touch_does_not_bring_back_one_taken_out(rally: Page) -> None:
     before = _times(rally)
     rally.evaluate("focusOn(3)")
-    _press_and_save(rally, "x")
+    _press_and_save(rally, "Delete")
     rally.evaluate("focusOn(0)")
     _press_and_save(rally, "o")
     _reload(rally)
@@ -228,14 +240,14 @@ def test_naming_one_touch_does_not_bring_back_one_taken_out(rally: Page) -> None
 def test_every_touch_taken_out_stays_out(rally: Page) -> None:
     _show(rally, 2)
     for _ in HITS[SHORT]:
-        _press_and_save(rally, "x")
+        _press_and_save(rally, "Delete")
     _reload(rally)
     _show(rally, 2)
     assert _times(rally) == []
 
 
 def test_other_rallies_keep_their_proposals(rally: Page) -> None:
-    _press_and_save(rally, "x")
+    _press_and_save(rally, "Delete")
     _reload(rally)
     _show(rally, 1)
     assert len(_times(rally)) == len(HITS[BLOCKED])
@@ -262,7 +274,8 @@ def test_the_other_team_is_guessed_when_it_is_their_turn(rally: Page) -> None:
         rally.wait_for_function(f"document.getElementById('otherTeam').classList.contains('guess') === {str(is_theirs_next).lower()}")
     rally.evaluate("focusOn(1)")
     expect(other_team).to_contain_class("picked")
-    _press_and_save(rally, "0")  # can't tell who: no turn to go by after it
+    with rally.expect_response("**/api/touches"):
+        rally.evaluate("name(null)")  # nobody could tell who, in older labels: no turn to go by after it
     rally.evaluate("focusOn(2)")
     expect(other_team).not_to_contain_class("guess")
 
@@ -276,7 +289,7 @@ def test_how_it_ended_is_suggested_and_enter_takes_it(rally: Page) -> None:
     expect(rally.locator("#progress")).to_contain_text("Rally 3 of 3 · 1 done")
     for _ in HITS[SHORT][1:]:
         rally.evaluate("focusOn(1)")
-        _press_and_save(rally, "x")
+        _press_and_save(rally, "Delete")
     rally.evaluate("focusOn(0)")
     _press_and_save(rally, "1")
     rally.wait_for_function("choosingResult")
@@ -348,9 +361,9 @@ def test_holding_a_key_down_changes_one_touch(rally: Page) -> None:
     # Bug: holding X took out touch after touch, and holding a number named them.
     before = _times(rally)
     for _ in range(3):
-        rally.keyboard.down("x")
+        rally.keyboard.down("Delete")
         rally.wait_for_timeout(100)
-    rally.keyboard.up("x")
+    rally.keyboard.up("Delete")
     assert _times(rally) == before[1:]
 
 
@@ -392,7 +405,7 @@ def test_the_panel_waits_faded_back_until_the_next_rally_is_ready(rally: Page) -
 
 
 def test_a_failed_save_loses_nothing(rally: Page) -> None:
-    _press_and_save(rally, "x")
+    _press_and_save(rally, "Delete")
     kept = _times(rally)
     rally.click("#touchesDone")
     rally.keyboard.press("n")
@@ -454,7 +467,7 @@ def test_a_slow_save_does_not_undo_a_newer_one(rally: Page, match: Match) -> Non
     assert [touch["player"] for touch in match.saved_touches()["touches"]] == ["p1", "p2"]
 
 
-@pytest.mark.parametrize("key", ["1", "x"])
+@pytest.mark.parametrize("key", ["1", "Delete"])
 def test_a_touch_that_could_not_be_saved_says_so_until_one_is(rally: Page, key: str) -> None:
     # Bug: moving on to the next touch wrote over the message at once, so labelling went on unsaved.
     title = rally.locator("#touchTitle")
@@ -480,7 +493,7 @@ def test_a_key_pressed_during_a_slow_save_names_the_next_touch(rally: Page) -> N
 def test_a_slow_save_after_taking_a_touch_out_leaves_the_next_rally_alone(rally: Page) -> None:
     # Bug: once saved, it went to the first unnamed touch of whichever rally was open by then.
     held = _hold_first(rally, "**/api/touches", "PUT")
-    rally.keyboard.press("x")
+    rally.keyboard.press("Delete")
     _show(rally, 1)
     rally.evaluate("focusOn(2)")
     held[0].continue_()
@@ -765,7 +778,7 @@ def _open_the_last_rally_with_a_serve_only(rally: Page) -> None:
     expect(rally.locator("#progress")).to_contain_text("Rally 3 of 3 · 1 done")
     for _ in HITS[SHORT][1:]:
         rally.evaluate("focusOn(1)")
-        _press_and_save(rally, "x")
+        _press_and_save(rally, "Delete")
     rally.evaluate("focusOn(0)")
     _press_and_save(rally, "1")
     rally.wait_for_function("choosingResult")

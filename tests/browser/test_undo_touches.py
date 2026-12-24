@@ -48,7 +48,7 @@ def _move(page: Page) -> None:
     _press(page, "m")
 
 
-@pytest.mark.parametrize("change", [lambda page: _press(page, "1"), lambda page: _press(page, "x"), _add, _move],
+@pytest.mark.parametrize("change", [lambda page: _press(page, "1"), lambda page: _press(page, "Delete"), _add, _move],
                          ids=["name", "remove", "add", "move"])
 def test_undo_and_redo_a_change_to_a_touch(rally: Page, change: Callable[[Page], None]) -> None:
     rally.evaluate("focusOn(2)")
@@ -66,7 +66,7 @@ def test_undo_goes_back_one_change_at_a_time_and_is_saved(rally: Page) -> None:
     start = _labels(rally)
     _press(rally, "1")
     named = _labels(rally)
-    _press(rally, "x")
+    _press(rally, "Delete")
     _press(rally, "ControlOrMeta+z")
     assert _labels(rally) == named
     _press(rally, "ControlOrMeta+z")

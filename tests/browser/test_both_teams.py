@@ -29,6 +29,20 @@ def test_the_buttons_are_split_by_team(page: Page, both: Match) -> None:
     expect(page.locator("#theirChoices button.guess .label")).to_have_text("Cy Dunn")  # the only one of theirs to guess
 
 
+def test_knowing_everyone_leaves_no_other_team_button(page: Page, both: Match) -> None:
+    sheet = {"team": ["Ana Lima", "Bo Chen"], "opponents": ["Cy Dunn"], "knows_both": True}
+    (both.review / "team.json").write_text(json.dumps(sheet))
+    page.goto(both.rallies_page)
+    expect(page.locator("#theirChoices button .label")).to_have_text(["Cy Dunn"])
+    expect(page.locator("#otherTeam")).to_be_hidden()
+    page.keyboard.press("o")  # does nothing now
+    page.keyboard.press("1")
+    assert page.evaluate("guessesFor(items[1])").count(OTHER_TEAM) == 0
+    page.evaluate("rallies[current].ourSide = 'far'; drawTouch()")
+    expect(page.locator("#ourTitle")).to_have_text("Far side")
+    expect(page.locator("#theirTitle")).to_have_text("Near side")
+
+
 def test_with_no_opponent_named_there_is_one_list(page: Page, match: Match) -> None:
     page.goto(match.rallies_page)
     expect(page.locator("#choices button")).to_have_count(3)

@@ -50,7 +50,7 @@
   h2 { font-size: 14px; margin: 0 0 6px; color: #aaa; font-weight: 500; }
   /* Every button the same size, in two columns, its key always at the right; nothing moves from touch to touch. */
   .choices { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
-  .choices[hidden] { display: none; }
+  .choices[hidden], .choices button[hidden] { display: none; }
   .teamTitle { grid-column: 1 / -1; margin: 0; font-size: 13px; font-weight: 600; color: #9aa0a6; }
   #ourTitle { margin-bottom: 6px; }
   .choices button { display: flex; justify-content: space-between; align-items: center; gap: 6px; min-width: 0; height: 32px;
@@ -146,13 +146,14 @@
         <button id="otherTeam" class="wide" title="Key: the letter O"><span id="otherTeamName">Other team</span> <kbd>O</kbd></button>
       </div>
       <div class="choices apart">
-        <button id="unknown" title="Someone touched it, but you can't tell who">Can't tell <kbd>0</kbd></button>
-        <button id="noTouch" title="Nobody touched it here: take this one out">No touch <kbd>X</kbd></button>
+        <button id="noTouch" class="wide" title="Nobody touched it here: take this one out">Delete touch <kbd>⌫</kbd></button>
       </div>
       </div>
       <div class="choices" style="margin-top: 6px">
         <button id="earlier" title="Move the playhead back a twentieth of a second">Earlier <kbd>,</kbd></button>
         <button id="later" title="Move the playhead on a twentieth of a second">Later <kbd>.</kbd></button>
+        <button id="touchEarlier" title="Move the selected touch, the outlined one, back a twentieth of a second">Touch earlier <kbd>⇧ ,</kbd></button>
+        <button id="touchLater" title="Move the selected touch, the outlined one, on a twentieth of a second">Touch later <kbd>⇧ .</kbd></button>
         <button id="addTouch" title="Add a new touch at the playhead">Add touch <kbd>T</kbd></button>
         <button id="moveTouch" title="Move the selected touch, the outlined one, to the playhead">Move here <kbd>M</kbd></button>
         <button id="serveError" title="The serve missed: name who served, leave out the other touches, and give the other side the point">Serve error <kbd>S</kbd></button>
@@ -190,8 +191,8 @@
         <kbd>B</kbd> hides or shows the ball's pink tail: a dot for each place we saw it.
         <kbd>P</kbd> turns on filling in: the rally plays on through the touches we're sure of and names them, with a dashed
         border, and stops at the rest. When a name is wrong, press the right key before the next touch starts.
-        Drag a touch along the timeline to move it, or go to the moment with <kbd>,</kbd> and <kbd>.</kbd> and press
-        <kbd>M</kbd> to move the outlined touch there, or <kbd>T</kbd> to add a new one. A guess moved far with <kbd>M</kbd> leaves a ring where it was: <kbd>X</kbd> removes it.
+        Drag a touch along the timeline to move it, or hold <kbd>Shift</kbd> and press <kbd>,</kbd> or <kbd>.</kbd> to move it a little; or go to the moment with <kbd>,</kbd> and <kbd>.</kbd> and press
+        <kbd>M</kbd> to move the outlined touch there, or <kbd>T</kbd> to add a new one. A guess moved far with <kbd>M</kbd> leaves a ring where it was: <kbd>Delete</kbd> removes it.
         <kbd>⌘Z</kbd> or <kbd>Ctrl Z</kbd> undoes your last change, to a touch or a result, even in a rally you've finished; add <kbd>Shift</kbd> to redo it.
         Scroll the timeline to look along a long rally; pinch it, or press <kbd>-</kbd> and <kbd>=</kbd>, to zoom.
         <kbd>←</kbd> <kbd>→</kbd> move between touches, <kbd>[</kbd> <kbd>]</kbd> between rallies.
@@ -268,6 +269,7 @@
   let touchNamed = false;  // a named touch loops at normal speed: there's nothing left to make out
   let team = [];  // the named players' ids, in button order
   let opponents = new Set();  // the named players on the other team
+  let knowsBoth = false;  // everyone on both teams has a name, so nobody is just "other team"
   let nicknames = {};  // reminders of who a letter stands for, such as "purple shorts"
   let shortNames = {};  // what each player's touch marker says
   const SHARED_INITIALS_LETTERS = 3;
@@ -291,7 +293,7 @@
       return response.json();
     }));
     // Both lists are the saved clips in order.
-    rallies = state.rallies.map((rally, index) => ({ ...rally, winner: results.rallies[index].winner,
+    rallies = state.rallies.map((rally, index) => ({ ...rally, ourSide: state.our_sides?.[index] ?? null, winner: results.rallies[index].winner,
                                                      how: results.rallies[index].how, guess: results.rallies[index].guess,
                                                      howGuess: results.rallies[index].how_guess,
                                                      winnerByHow: results.rallies[index].winner_by_how }));
@@ -303,6 +305,7 @@
     touchChecks = state.checks;
     // Always the same order, so each player keeps their number key from touch to touch.
     opponents = new Set(state.opponents);
+    knowsBoth = Boolean(state.knows_both) && opponents.size > 0;
     const byName = Object.keys(players).sort((first, second) => players[first].localeCompare(players[second]));
     team = [...byName.filter((id) => !opponents.has(id)), ...byName.filter((id) => opponents.has(id))];
     players[OTHER_TEAM] = "Other team";
@@ -916,7 +919,7 @@
     if (index === 0 || !isTheirTurn(index)) return guesses;
     const theirs = [...(item.their_choices || [])];
     if (theirs.length && theirs[0] === toucherOf(items[index - 1])) theirs.push(theirs.shift());
-    return [...theirs, OTHER_TEAM, ...guesses];
+    return [...theirs, ...(knowsBoth ? [] : [OTHER_TEAM]), ...guesses];
   }
 
   // How often the other team did touch it when it was their turn, on 80 rallies of the three videos CHANCE_BY_LEAD in touches.py was measured on.
@@ -1007,6 +1010,11 @@
     document.getElementById("choices").replaceChildren(...buttons.slice(0, ours));
     document.getElementById("theirChoices").replaceChildren(...buttons.slice(ours));
     for (const id of ["ourTitle", "theirTitle", "theirChoices"]) document.getElementById(id).hidden = opponents.size === 0;
+    const { ourSide } = rallies[current];
+    const [ourTitle, theirTitle] = !knowsBoth || !ourSide ? ["Your team", "Other team"] : ourSide === "near" ? ["Near side", "Far side"] : ["Far side", "Near side"];
+    document.getElementById("ourTitle").textContent = ourTitle;
+    document.getElementById("theirTitle").textContent = theirTitle;
+    document.getElementById("otherTeam").hidden = knowsBoth;
     document.getElementById("otherTeamName").textContent = opponents.size ? "Someone else on their team" : "Other team";
     document.getElementById("otherTeam").classList.toggle("picked", item.player === OTHER_TEAM);
     document.getElementById("otherTeam").classList.toggle("guess", guesses[0] === OTHER_TEAM);
@@ -1697,6 +1705,29 @@
     await putDown(item, items.indexOf(item));
   }
 
+  const ONE_NUDGE_MS = 1500;  // presses closer together than this are undone as one move
+  let lastNudged = { item: null, at: 0 };
+
+  async function nudgeTouch(seconds) {
+    // The selected touch moves a little, and the picture with it. It stays between its neighbours.
+    const item = items[focus];
+    if (!item) return;
+    const [earliest, latest] = roomFor(focus);
+    const time = Math.min(latest, Math.max(earliest, Math.round((item.t + seconds) * 1000) / 1000));
+    if (time === item.t) return;
+    const now = performance.now();
+    if (lastNudged.item !== item || now - lastNudged.at > ONE_NUDGE_MS) rememberStep();
+    lastNudged = { item, at: now };
+    item.t = time;
+    item.over = undefined;  // a person put it here, so it is a touch
+    stopPlaying();
+    video.currentTime = time;
+    drawBar();
+    showPlayhead();
+    await save();
+    if (focus > 0) await guessToucher(item);
+  }
+
   async function addTouch() {
     const time = playheadTime();
     if (time === null) return;
@@ -1785,10 +1816,11 @@
   }
 
   document.getElementById("nextProblem").addEventListener("click", openNextProblem);
-  document.getElementById("unknown").addEventListener("click", () => name(null));
   document.getElementById("noTouch").addEventListener("click", removeTouch);
   document.getElementById("earlier").addEventListener("click", () => step(-NUDGE_SECONDS));
   document.getElementById("later").addEventListener("click", () => step(NUDGE_SECONDS));
+  document.getElementById("touchEarlier").addEventListener("click", () => nudgeTouch(-NUDGE_SECONDS));
+  document.getElementById("touchLater").addEventListener("click", () => nudgeTouch(NUDGE_SECONDS));
   document.getElementById("addTouch").addEventListener("click", addTouch);
   document.getElementById("moveTouch").addEventListener("click", moveTouch);
   video.addEventListener("seeked", showPlayhead);
@@ -1799,7 +1831,7 @@
   document.getElementById("replayed").addEventListener("click", markReplayed);
   document.getElementById("otherTeam").addEventListener("click", () => name(OTHER_TEAM));
 
-  const CHANGING_KEYS = /^([0-9oxtmdnfrs]|enter|backspace|delete)$/;  // held down, these must not go on to change the next touch
+  const CHANGING_KEYS = /^([1-9otmdnfrs]|enter|backspace|delete)$/;  // held down, these must not go on to change the next touch
 
   document.addEventListener("keydown", (event) => {
     if (dragging || trimDialog.open) return;
@@ -1816,14 +1848,15 @@
     if (!rallies.length || (event.repeat && CHANGING_KEYS.test(key))) return;
     if (event.target.closest("button, summary") && [" ", "enter"].includes(key)) event.target.blur();
     if (choosingResult && /^[1-9]$/.test(key)) { if (howList[Number(key) - 1]) pickHow(howList[Number(key) - 1]); }
-    else if (choosingResult && ["o", "0", "x", "backspace", "delete"].includes(key)) return;  // these change a touch: pick one first
+    else if (choosingResult && ["o", "<", ">", "backspace", "delete"].includes(key)) return;  // these change a touch: pick one first
     else if (key === "n") pickWinner("near");
     else if (key === "f") pickWinner("far");
     else if (key === "r") markReplayed();
     else if (/^[1-9]$/.test(key) && item && team[Number(key) - 1]) name(team[Number(key) - 1]);
-    else if (key === "o" && item) name(OTHER_TEAM);
-    else if (key === "0") name(null);
-    else if (key === "x" || key === "backspace" || key === "delete") removeTouch();
+    else if (key === "o" && item && !knowsBoth) name(OTHER_TEAM);
+    else if (key === "backspace" || key === "delete") removeTouch();
+    else if (event.shiftKey && event.code === "Comma") nudgeTouch(-NUDGE_SECONDS);
+    else if (event.shiftKey && event.code === "Period") nudgeTouch(NUDGE_SECONDS);
     else if (key === ",") step(-NUDGE_SECONDS);
     else if (key === ".") step(NUDGE_SECONDS);
     else if (key === "t") addTouch();

@@ -92,6 +92,7 @@ from vball_footage.rally_outcomes import (
     set_ending,
     write_outcomes,
 )
+from vball_footage.rally_sides import our_sides_seen
 from vball_footage.reid import (
     EMBEDDINGS_FILE_NAME,
     OUTLINED,
@@ -1315,9 +1316,11 @@ def _checks_beside(review: Path) -> list[dict[str, object]]:
 
 def _touches_page(files: EditorFiles) -> dict[str, object]:
     review = files.spans_json.parent
-    return touches_state(_saved_spans(files), _guesser(files), read_roster(review / ROSTER_FILE_NAME),
-                         read_touches(review / TOUCHES_FILE_NAME), read_outcomes(review / OUTCOMES_FILE_NAME)) | {
-                             "checks": _checks_beside(review)}
+    spans, guesser, sheet = _saved_spans(files), _guesser(files), read_sheet(review)
+    state = touches_state(spans, guesser, read_roster(review / ROSTER_FILE_NAME),
+                          read_touches(review / TOUCHES_FILE_NAME), read_outcomes(review / OUTCOMES_FILE_NAME))
+    return state | {"checks": _checks_beside(review), "knows_both": sheet is not None and sheet.knows_both,
+                    "our_sides": our_sides_seen(spans, guesser.sightings, guesser.opponents, read_court_maps(_court_path(files)))}
 
 
 def _outcomes_page(files: EditorFiles) -> dict[str, object]:

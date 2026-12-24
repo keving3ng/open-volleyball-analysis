@@ -1,4 +1,4 @@
-"""Placing a court from the net posts, then pulling its lines onto the paint."""
+"""Placing a court from the net above the sidelines, then pulling its lines onto the paint."""
 
 import json
 import math
@@ -12,11 +12,11 @@ from vball_footage.court import CourtMap, court_maps_from, write_court_maps
 
 SAVED = CourtMap(((-400.0, 1500.0), (2400.0, 1450.0), (1300.0, 560.0), (600.0, 550.0)), ((400.0, 300.0), (1500.0, 300.0)),
                  source="person", posts=((400.0, 700.0), (1500.0, 700.0)))
-NET = ("net left", "net right")
+NET = ("tape left", "tape right")
 PAINTED = ("near 3 m left", "near 3 m right", "far 3 m left", "far 3 m right")  # asked in this order
 # The numbers court_camera.js works out: focal length, turn, tilt, roll, where the camera stands, and the net.
-BEHIND_THE_END_LINE = [math.log(1600), 0.12, -0.05, 0.01, 3.5, -3.0, math.log(1.8), 2.35, 0.8, 0.8]
-ON_THE_END_LINE = [math.log(1300), -0.1, -0.1, 0.0, 5.0, 0.3, math.log(1.7), 2.35, 0.8, 0.8]
+BEHIND_THE_END_LINE = [math.log(1600), 0.12, -0.05, 0.01, 3.5, -3.0, math.log(1.8), 2.35, 0.8, 0.8, 0, 0]
+ON_THE_END_LINE = [math.log(1300), -0.1, -0.1, 0.0, 5.0, 0.3, math.log(1.7), 2.35, 0.8, 0.8, 0, 0]
 
 
 def _seen_by(page: Page, camera: list[float], *places: str) -> list[list[float]]:
@@ -98,7 +98,7 @@ def test_the_net_and_four_painted_spots_fit_the_court(new_court: Page, match: Ma
     for shown, real in zip(_shown(page, *places), _seen_by(page, BEHIND_THE_END_LINE, *places), strict=True):
         assert math.dist(shown, real) < 12
     for saved, real in zip(_saved(match)["net"], _seen_by(page, BEHIND_THE_END_LINE, "net left", "net right"), strict=True):
-        assert math.dist(saved, real) < 3
+        assert math.dist(saved, real) < 12  # the posts are worked out, not clicked
     assert set(_saved(match)) == {"corners", "net", "posts", "valid_from", "valid_to", "length_m", "width_m", "net_height_m", "source", "placed"}
 
 
@@ -112,7 +112,7 @@ def test_a_court_seen_from_its_own_end_line_can_be_saved(new_court: Page, match:
 
 
 def test_places_that_cannot_be_seen_are_skipped(new_court: Page, match: Match) -> None:
-    for point in _seen_by(new_court, BEHIND_THE_END_LINE, "net left", "net right"):
+    for point in _seen_by(new_court, BEHIND_THE_END_LINE, "tape left", "tape right"):
         _click(new_court, point)
     note = new_court.locator("#courtNote")
     expect(note).to_contain_text("near 3 m line meets the left sideline")
@@ -128,7 +128,7 @@ def test_places_that_cannot_be_seen_are_skipped(new_court: Page, match: Match) -
 
 
 def test_a_half_placed_court_is_not_saved_and_not_dropped(new_court: Page, match: Match) -> None:
-    _click(new_court, _seen_by(new_court, BEHIND_THE_END_LINE, "net left")[0])
+    _click(new_court, _seen_by(new_court, BEHIND_THE_END_LINE, "tape left")[0])
     expect(new_court.locator("#courtNote")).to_contain_text("2 of 6")
     assert new_court.evaluate("window.hasWorkInHand()")
     assert not new_court.evaluate("window.saveCourtForGuide()")
@@ -403,12 +403,12 @@ def test_any_spot_can_be_picked_on_the_small_court_and_clicked_again(new_court: 
     new_court.click("[data-spot='near 3 m left'] .grip")
     _click(new_court, [200, 800])
     pins = new_court.evaluate("placedPins().map((pin) => [pin.place, pin.point.map(Math.round)])")
-    assert [place for place, _ in pins] == ["net left", "net right", "far right", "near 3 m left"]
+    assert [place for place, _ in pins] == ["tape left", "tape right", "far right", "near 3 m left"]
     assert math.dist(pins[-1][1], [200, 800]) < 3
 
 
 def test_left_and_right_swapped_is_said_at_once_and_can_be_put_right(new_court: Page) -> None:
-    for point in _seen_by(new_court, BEHIND_THE_END_LINE, "net right", "net left"):
+    for point in _seen_by(new_court, BEHIND_THE_END_LINE, "tape right", "tape left"):
         _click(new_court, point)
     note = new_court.locator("#courtNote")
     expect(note).to_contain_text("Left and right are swapped")
@@ -453,12 +453,12 @@ def test_a_court_without_attack_lines_is_placed_from_its_corners_and_under_the_n
 
 def test_attack_line_spots_already_placed_are_kept(new_court: Page) -> None:
     new_court.evaluate("""() => {
-        placing.answers = [{ place: "net left", point: [400, 300] }, { place: "net right", point: [1500, 300] },
+        placing.answers = [{ place: "tape left", point: [400, 300] }, { place: "tape right", point: [1500, 300] },
                            { place: "near 3 m left", point: [100, 800] }];
         showPlacing();
     }""")
     new_court.get_by_role("button", name="No 3 m lines here").click()
-    assert new_court.evaluate("placedPins().map((pin) => pin.place)") == ["net left", "net right", "near 3 m left"]
+    assert new_court.evaluate("placedPins().map((pin) => pin.place)") == ["tape left", "tape right", "near 3 m left"]
     assert new_court.evaluate("askedPlace()") == "far left"
 
 
@@ -476,9 +476,9 @@ def test_a_court_known_from_another_video_only_needs_a_look(page: Page, match: M
     assert saved.source == "person"
 
 
-@pytest.mark.parametrize("place", ["centre left", "net right"])
+@pytest.mark.parametrize("place", ["centre left", "tape right"])
 def test_wasd_moves_the_dot_clicked_last(saved_court: Page, match: Match, place: str) -> None:
-    where = "[...courtMap.net][1]" if place == "net right" else f"shownPlaces(courtMap)['{place}']"
+    where = "[...courtMap.net][1]" if place == "tape right" else f"shownPlaces(courtMap)['{place}']"
     before, time = saved_court.evaluate(where), saved_court.evaluate("video.currentTime")
     others = _shown(saved_court, "centre right", "far left")
     _click(saved_court, before)
@@ -490,7 +490,7 @@ def test_wasd_moves_the_dot_clicked_last(saved_court: Page, match: Match, place:
     assert _shown(saved_court, "centre right", "far left") == others
     assert saved_court.evaluate("video.currentTime") == time
     [saved] = court_maps_from(json.loads((match.review / "court.json").read_text()))
-    kept = saved.net[1] if place == "net right" else dict(saved.placed)[place]
+    kept = saved.net[1] if place == "tape right" else dict(saved.placed)[place]
     assert list(kept) == pytest.approx([before[0] + 2, before[1] - 10], abs=0.11)
 
 

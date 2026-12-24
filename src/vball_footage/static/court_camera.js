@@ -6,7 +6,7 @@ const CourtCamera = (() => {
   const COURT = { width: 9, length: 18, attack: 3 };
   const POST_SIDES = ["left", "right"];
   // How closely a mark shows where a real court would have it. Nets sag and lean, and people and pads hide the feet.
-  const PIN_PIXELS = { floor: 3, net: 6, foot: 12 };
+  const PIN_PIXELS = { floor: 3, net: 6, tape: 6, foot: 12 };
   const NEAREST = 0.05;  // metres in front of the camera: anything closer has no place in the picture
   const RAD = Math.PI / 180;
 
@@ -22,6 +22,8 @@ const CourtCamera = (() => {
     { name: "net", mean: 2.35, spread: 0.06 },
     { name: "left", mean: 0.8, spread: 0.3 },  // how far each net post stands outside its sideline
     { name: "right", mean: 0.8, spread: 0.3 },
+    { name: "leftTape", mean: 0, spread: 0.15 },  // how far outside its sideline a click on the net above it is
+    { name: "rightTape", mean: 0, spread: 0.15 },
   ];
   const INDEX = Object.fromEntries(USUAL.map(({ name }, index) => [name, index]));
 
@@ -36,6 +38,10 @@ const CourtCamera = (() => {
     if (what === "net" || what === "foot") {
       const across = side === "left" ? -camera[INDEX.left] : court.width + camera[INDEX.right];
       return [across, court.length / 2, what === "net" ? camera[INDEX.net] : 0];
+    }
+    if (what === "tape") {
+      const across = side === "left" ? -camera[INDEX.leftTape] : court.width + camera[INDEX.rightTape];
+      return [across, court.length / 2, camera[INDEX.net]];
     }
     return floorPlaces(court)[name];
   }
@@ -87,7 +93,7 @@ const CourtCamera = (() => {
 
   function kindOf(pin) {
     const kind = pin.place?.split(" ")[0];
-    return kind === "net" || kind === "foot" ? kind : "floor";
+    return kind in PIN_PIXELS ? kind : "floor";
   }
 
   function residuals(camera, pins, court, usual) {

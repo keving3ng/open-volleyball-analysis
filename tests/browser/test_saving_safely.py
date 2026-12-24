@@ -234,8 +234,11 @@ def test_names_are_saved_before_the_pictures_have_loaded(page: Page, match: Matc
     page.route("**/api/stretch*", held.append)  # still loading
     page.goto(f"{match.address}/edit?video={VIDEO_ID}&mode=players&step=guesses&t=20")
     page.wait_for_function("roster.players.length === 3 && playerTracks")
-    page.evaluate("for (let at = 0; at < 20; at += 1) loadPicture(new Image(), `/api/stretch?track=1&at=${at}`)")
-    assert page.evaluate("[picturesLoading, picturesWaiting.length > 10]") == [2, True]
+    asked = page.evaluate("""() => {
+      for (let at = 0; at < 20; at += 1) loadPicture(new Image(), `/api/stretch?track=1&at=${at}`);
+      return [picturesLoading, picturesWaiting.length > 10];  // at once: showing a player's guesses clears those waiting
+    }""")
+    assert asked == [2, True]
     with page.expect_response("**/api/roster", timeout=5000):
         page.evaluate("roster.players[0].name = 'Saved'; saveRoster()")
     assert json.loads((match.review / "roster.json").read_text())["players"][0]["name"] == "Saved"

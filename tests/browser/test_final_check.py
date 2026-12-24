@@ -234,6 +234,7 @@ def test_a_problem_about_two_rallies_goes_back_and_forth(check: Page, match: Mat
     _open(check, problem)
     check.keyboard.press("f")
     check.wait_for_url("**/rallies?*from=check*")
+    expect(check.locator("#fixText")).to_contain_text(problem)
     here = check.evaluate("current")
     check.get_by_role("button", name=f"Look at rally {here}").click()
     assert check.evaluate("current") == here - 1

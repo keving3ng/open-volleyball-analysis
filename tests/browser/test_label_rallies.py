@@ -742,3 +742,14 @@ def test_the_other_teams_touches_have_their_own_colour(rally: Page) -> None:
     expect(markers.nth(1)).to_have_class(re.compile("theirs"))
     ours, theirs = (markers.nth(place).evaluate("(marker) => getComputedStyle(marker).backgroundColor") for place in (0, 1))
     assert ours != theirs
+
+
+def test_the_rally_list_stays_in_order_with_the_current_one_at_the_top(rally: Page) -> None:
+    rows = rally.locator("#rallyList li")
+    rally.add_style_tag(content="#rallyList { max-height: 40px; }")
+    rally.evaluate("() => { rallies[0].checked = true; rallies[0].winner = 'near'; rallies[0].how = 'kill'; showRally(1); }")
+    expect(rows).to_have_text([re.compile(f"^Rally {number}") for number in (1, 2, 3)])
+    above = "(row) => row.getBoundingClientRect().top - row.parentElement.getBoundingClientRect().top"
+    assert abs(rows.nth(1).evaluate(above)) <= 2
+    rally.evaluate("() => { document.getElementById('rallyList').scrollTop = 0; drawStrip(); }")
+    assert rally.evaluate("document.getElementById('rallyList').scrollTop") == 0  # scrolled by hand: it stays

@@ -43,10 +43,8 @@
   .rallyList { list-style: none; margin: 0; padding: 0; min-height: 0; overflow-y: auto; border: 1px solid #3a3d42; border-radius: 6px; }
   .rallyList li { display: flex; justify-content: space-between; gap: 8px; padding: 5px 10px; font-size: 13px; cursor: pointer;
     border-bottom: 1px solid #23262a; font-variant-numeric: tabular-nums; }
-  .rallyList li[hidden] { display: none; }
   .rallyList li:hover { background: #23262a; }
   .rallyList li.current { background: #3d3522; color: #ffd166; }
-  .rallyList li.fold { color: #9aa0a6; background: #1d2024; }
   .rallyList .result { color: #9aa0a6; }
   .right { display: flex; flex-direction: column; min-height: 0; }
   h2 { font-size: 14px; margin: 0 0 6px; color: #aaa; font-weight: 500; }
@@ -265,7 +263,6 @@
   let choosingResult = false;  // the touches are settled: N, F, R and the numbers now say who won and how
   let pickedWinner = null;
   let finishing = false;  // a rally is being saved: a second key press must not finish the next one too
-  let doneOpen = false;
   const OTHER_TEAM = "other_team";  // stored as the toucher when someone on the other team touched it
 
   async function readRallies() {
@@ -932,25 +929,21 @@
     return row;
   }
 
+  let listedAt = null;  // the rally the list was last put at
+
   function drawStrip() {
-    // Rallies left to do first; the done ones fold under one line, unless the one showing is among them.
-    const rows = rallies.map(rallyRow);
-    const left = rows.filter((_, index) => !isDone(rallies[index]));
-    const done = rows.filter((_, index) => isDone(rallies[index]));
-    document.getElementById("progress").textContent = `Rally ${current + 1} of ${rallies.length} · ${done.length} done`;
-    document.getElementById("listTitle").textContent = left.length ? `${left.length} rallies left` : `All ${done.length} rallies done`;
+    // In the order they were played, with the one showing at the top: its place only changes with the rally, so a list
+    // scrolled by hand stays there meanwhile.
+    const left = rallies.filter((rally) => !isDone(rally)).length;
+    const done = rallies.length - left;
+    document.getElementById("progress").textContent = `Rally ${current + 1} of ${rallies.length} · ${done} done`;
+    document.getElementById("listTitle").textContent = left ? `${left} ${left === 1 ? "rally" : "rallies"} left` : `All ${done} rallies done`;
     const list = document.getElementById("rallyList");
-    if (!left.length || !done.length) {
-      list.replaceChildren(...rows);
-    } else {
-      const open = doneOpen || isDone(rallies[current]);
-      const fold = Object.assign(document.createElement("li"), { className: "fold", textContent: `${open ? "▾" : "▸"} Done (${done.length})` });
-      fold.addEventListener("click", () => { doneOpen = !open; drawStrip(); });
-      for (const row of done) row.hidden = !open;
-      list.replaceChildren(...left, fold, ...done);
-    }
+    const scrolled = list.scrollTop;
+    list.replaceChildren(...rallies.map(rallyRow));
     const shown = list.querySelector(".current");
-    if (shown) shown.scrollIntoView({ block: "nearest" });
+    list.scrollTop = listedAt === current || !shown ? scrolled : shown.offsetTop - list.firstElementChild.offsetTop;
+    listedAt = current;
   }
 
   const FRAME_W = 1920, FRAME_H = 1080;  // ball positions are in the full frame's pixels

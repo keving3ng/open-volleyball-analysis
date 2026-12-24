@@ -1,6 +1,7 @@
 // On every page: once the app has been updated, the page opens again by itself, where it was, as soon as nothing on
 // it would be lost. Until then a small note says so. A page can say more about itself:
 //   window.hasWorkInHand()  true while a choice is half made or a save failed
+//   window.canUndo()        true while there is something to undo, which opening it again forgets
 //   window.placeNow()       what its address needs to come back to the same place, as { name: value or null }
 //   window.savesUnderWay()  resolves once the saves on their way have been answered
 //   window.playsByItself    its video plays without anyone watching
@@ -8,6 +9,7 @@
   const CHECK_MS = 15000;
   const UNUSED_MS = 180000;  // someone may be looking at a page they are not touching
   const UNUSED_HIDDEN_MS = 60000;
+  const UNUSED_WITH_UNDO_MS = 1800000;  // long enough that nobody is coming back to undo what they just did
   const pageVersion = document.documentElement.dataset.version;
   const pageVideo = document.documentElement.dataset.video;
   let lastUsed = Date.now();
@@ -57,7 +59,8 @@
 
   function isInUse() {
     const unusedFor = Date.now() - lastUsed;
-    return unusedFor < (document.hidden ? UNUSED_HIDDEN_MS : UNUSED_MS)
+    const longEnough = document.hidden ? UNUSED_HIDDEN_MS : UNUSED_MS;
+    return unusedFor < (window.canUndo && window.canUndo() ? UNUSED_WITH_UNDO_MS : longEnough)
       || (typedIn !== null && typedIn === document.activeElement)
       || document.querySelector("dialog:modal, :popover-open:not(#snackbar)") !== null
       || isWatching()

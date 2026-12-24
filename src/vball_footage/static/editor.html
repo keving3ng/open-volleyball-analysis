@@ -120,7 +120,7 @@
   .clipName b { display: block; font-size: 14px; }
   .rejected .clipName { color: #fff; }
   .tick { position: absolute; bottom: 0; height: 16px; padding-left: 4px; border-left: 1px solid #6d737b; color: #b4b9bf;
-    font-size: 11px; line-height: 16px; pointer-events: none; font-variant-numeric: tabular-nums; }
+    font-size: 12px; line-height: 16px; pointer-events: none; font-variant-numeric: tabular-nums; }
   .zoomRow { justify-content: flex-end; gap: 6px; margin: 10px 0 0; color: #9aa0a6; font-size: 13px; }
   .zoomRow span { margin-right: auto; }
   .zoomRow button { padding: 3px 9px; }
@@ -135,7 +135,7 @@
     border-radius: 4px; background: rgba(255,255,255,0.12); }
   .card { background: #1d2024; border: 1px solid #3a3d42; border-radius: 8px; padding: 10px 14px; margin: 8px 0; }
   .card h3 { margin: 0 0 6px; font-size: 15px; font-weight: 600; }
-  kbd { display: inline-block; margin-left: 6px; padding: 0 5px; min-width: 10px; border: 1px solid #666; border-bottom-width: 2px; border-radius: 3px; background: #1a1c1f; color: #c8c8c8; font: 11px/16px ui-monospace, monospace; text-align: center; }
+  kbd { display: inline-block; margin-left: 6px; padding: 0 5px; min-width: 10px; border: 1px solid #666; border-bottom-width: 2px; border-radius: 3px; background: #1a1c1f; color: #c8c8c8; font: 12px/16px ui-monospace, monospace; text-align: center; }
   button:disabled { opacity: 0.4; cursor: default; }
   .courtTime { display: none; position: absolute; left: 10px; bottom: 8px; z-index: 5; padding: 2px 8px; border-radius: 4px; background: rgba(0, 0, 0, 0.7); font-variant-numeric: tabular-nums; pointer-events: none; }
   body[data-step="court"] .courtTime { display: block; }
@@ -313,7 +313,7 @@
   #clipList li.fold { color: #9aa0a6; background: #1d2024; }
   #clipList li.selected, #guessPlayers li.selected { background: #3d3522; color: #ffd166; }
   #clipList li .length { color: #9aa0a6; }
-  #clipList li.check .length::before { content: "check"; margin-right: 8px; padding: 0 5px; border-radius: 3px; background: #4a3b1f; color: #ffb547; font-size: 11px; }
+  #clipList li.check .length::before { content: "check"; margin-right: 8px; padding: 0 5px; border-radius: 3px; background: #4a3b1f; color: #ffb547; font-size: 12px; }
   .clip.check { background: #ffb547; }
   #renderStatus { color: #9aa0a6; font-size: 13px; }
   .legend span { display: inline-block; width: 12px; height: 12px; vertical-align: middle; margin-right: 4px; }
@@ -1232,6 +1232,7 @@
   }
 
   // For newer_version.js, which opens this page again after an update. The address already says where it is.
+  window.canUndo = () => undoOrder.length > 0;
   window.hasWorkInHand = () => clipsUnsaved || courtProblem !== "" || Boolean(placing?.answers.length) || isDraggingCourt || adjusting || drawing !== null || pendingDrawn !== null
     || document.querySelector("#reviewTiles :is(.notThem, .other, .opponent, .bad)") !== null
     || !document.getElementById("reviewZoom").hidden || choosingPhotoFor.size > 0 || fixingPicturesOf.size > 0
@@ -2472,6 +2473,7 @@
   function showPlacing() {
     const pins = placedPins();
     placing.camera = pins.length >= MARKS_FOR_A_COURT ? solveCamera(pins) : null;
+    keepPlacing();
     renderUndo();
     showCourtNote();
     drawCourt();
@@ -2483,8 +2485,31 @@
     showPlacing();
   }
 
+  // A court half placed is kept in this tab, so another step can be looked at, or the page opened again, in between.
+  const KEPT_PLACING_KEY = `placing-court-${document.documentElement.dataset.video}`;
+
+  function keepPlacing() {
+    if (!courtShown) return;  // placing only shows, and only changes, in the court step
+    if (!placing?.answers.length) { sessionStorage.removeItem(KEPT_PLACING_KEY); return; }
+    const { answers, movedAt } = placing;
+    sessionStorage.setItem(KEPT_PLACING_KEY, JSON.stringify({ answers, movedAt, time: video.currentTime }));
+  }
+
+  function resumePlacing() {
+    const kept = JSON.parse(sessionStorage.getItem(KEPT_PLACING_KEY) || "null");
+    if (!kept || !courtMap) return false;
+    video.currentTime = kept.time;
+    courtMap = courtMapAt(kept.time);
+    startPlacing({ movedAt: kept.movedAt });
+    placing.answers = kept.answers;
+    showPlacing();
+    showSnackbar("Carrying on with the court you were placing");
+    return true;
+  }
+
   function stopPlacing() {
     placing = null;
+    keepPlacing();
     courtShield.classList.remove("placing");
     hideLoupe();
     renderUndo();
@@ -2871,7 +2896,7 @@
     courtMap = courtMapAt(video.currentTime);
     courtSaved = state.saved;
     showCourtSizes();
-    if (placeIfNew()) return;
+    if ((courtShown && resumePlacing()) || placeIfNew()) return;
     showCourtNote();
     drawCourt();
   }
@@ -3032,7 +3057,9 @@
       loadCameraMoves();
       loadCamera();
     }
+    if (!placing?.answers.length) resumePlacing();
     fitCourtView();
+    if (placing?.answers.length) courtFrameShown = true;  // it stays where the first clicks were made
     if (courtFrameShown) return;
     if (reopenedAtMoment) {
       courtFrameShown = true;

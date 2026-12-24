@@ -114,6 +114,21 @@ def test_a_rally_asked_for_is_still_the_one_an_ordinary_reload_opens(page: Page,
     assert "asked" not in page.url
 
 
+def test_what_was_just_done_can_still_be_undone(page: Page, match: Match, monkeypatch: pytest.MonkeyPatch) -> None:
+    # Bug: a page left alone for three minutes opened again and forgot what Undo would take back.
+    _open(page, f"{match.address}/edit?video={VIDEO_ID}&step=clips&t=20", "typeof lastSaved !== 'undefined' && lastSaved !== null")
+    with page.expect_response(lambda response: response.request.method == "PUT"):
+        page.keyboard.press("x")
+    assert page.evaluate("window.canUndo()")
+    _update(monkeypatch)
+    page.clock.fast_forward(UNUSED)
+    page.get_by_text(NOTE).wait_for()
+    page.wait_for_timeout(SETTLE_MS)
+    assert page.evaluate("window.isOldPage")
+    page.clock.fast_forward("30:00")
+    _wait_until_opened_again(page)
+
+
 def test_cleared_names_can_still_be_brought_back(page: Page, match: Match, monkeypatch: pytest.MonkeyPatch) -> None:
     # Bug: the page opened again by itself, and with it went the only way to undo Clear all names.
     _open(page, f"{match.address}/edit?video={VIDEO_ID}&mode=players&step=guesses", "typeof roster !== 'undefined' && roster.players.length === 3 && playerTracks")

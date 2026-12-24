@@ -11,7 +11,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from vball_footage.court import CourtMap, map_at, to_court
+from vball_footage.court import CourtMap, Point, map_at, to_court_all
 from vball_footage.learned_view import learn_projection, project
 from vball_footage.roster import Roster, is_verified, player_for, stretches_of
 
@@ -51,21 +51,24 @@ def overlaps(first: TrackSpan, second: TrackSpan) -> bool:
 def on_court_tracks(tracks: list[dict], maps: list[CourtMap]) -> set[int]:
     """Tracks whose person mostly stands on or just around the fitted court: players, not the people sitting
     or waiting at the sides. A track with no fitted court at its time counts as on court."""
-    found = set()
+    seen: dict[CourtMap, list[tuple[int, Point]]] = {}  # under each fit of the court: whose feet, and where
     for track in tracks:
-        inside = [_stands_inside(maps, sample) for sample in track["samples"]]
-        known = [value for value in inside if value is not None]
-        if not known or sum(known) >= MOSTLY * len(known):
-            found.add(int(track["id"]))
-    return found
+        for sample in track["samples"]:
+            court = map_at(maps, sample["t"])
+            if court is not None:
+                left, _, right, bottom = sample["box"]
+                seen.setdefault(court, []).append((int(track["id"]), ((left + right) / 2, bottom)))
+    known: Counter[int] = Counter()
+    inside: Counter[int] = Counter()
+    for court, feet in seen.items():
+        known.update(track_id for track_id, _ in feet)
+        places = to_court_all(court, [point for _, point in feet])
+        inside.update(track_id for (track_id, _), place in zip(feet, places, strict=True) if _is_near_court(place))
+    return {track_id for track in tracks if inside[track_id := int(track["id"])] >= MOSTLY * known[track_id]}
 
 
-def _stands_inside(maps: list[CourtMap], sample: dict) -> bool | None:
-    court = map_at(maps, sample["t"])
-    if court is None:
-        return None
-    box = sample["box"]
-    across, along = to_court(court, ((box[0] + box[2]) / 2, box[3]))
+def _is_near_court(place: Point) -> bool:
+    across, along = place
     return -SIDE_MARGIN <= across <= 1 + SIDE_MARGIN and -END_MARGIN <= along <= 1 + END_MARGIN
 
 
@@ -110,6 +113,7 @@ class Suggester:
             self._ruled_out.setdefault(pair.track, set()).add(pair.player)
         self._by_average = True  # until the learned view is on
         self._learn_from_names()
+        self._looks = self._looks_by_player()
 
     def _learn_from_names(self) -> None:
         """Compare people in the directions that tell this video's named players apart (see learned_view)."""
@@ -123,6 +127,14 @@ class Suggester:
         self._by_average = projection is None
         if projection is not None:
             self._vectors = {track_id: project(vector, projection) for track_id, vector in self._vectors.items()}
+
+    def _looks_by_player(self) -> dict[str, tuple[list[int], np.ndarray]]:
+        """Each named player's checked stretches, and their vectors one below another."""
+        stretches: dict[str, list[int]] = {}
+        for track_id, owner in self._gallery.items():
+            if track_id in self._vectors:
+                stretches.setdefault(owner, []).append(track_id)
+        return {owner: (ids, np.stack([self._vectors[track_id] for track_id in ids])) for owner, ids in stretches.items()}
 
     def _busy(self, span: TrackSpan) -> set[str]:
         """Players named on another stretch seen at the same moments as this one, so not this person."""
@@ -152,14 +164,14 @@ class Suggester:
         if vector is None:
             return {}
         unavailable = self._busy(self._spans[track_id]) | self._ruled_out.get(track_id, set())
-        looks: dict[str, list[np.ndarray]] = {}
-        for other_id, owner in self._gallery.items():
-            if owner in unavailable or other_id == track_id or other_id not in self._vectors:
+        scores = {}
+        for owner, (ids, looks) in self._looks.items():
+            if owner in unavailable:
                 continue
-            looks.setdefault(owner, []).append(self._vectors[other_id])
-        if self._by_average:
-            return {owner: _cosine(vector, np.mean(seen, axis=0)) for owner, seen in looks.items()}
-        return {owner: max(float(vector @ other) for other in seen) for owner, seen in looks.items()}
+            others = np.delete(looks, ids.index(track_id), axis=0) if track_id in ids else looks
+            if len(others):
+                scores[owner] = _cosine(vector, others.mean(axis=0)) if self._by_average else float((others @ vector).max())
+        return scores
 
     def ranked(self, track_id: int) -> list[Choice]:
         """Every free player, most alike first: the full list behind "Someone else?"."""

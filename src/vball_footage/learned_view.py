@@ -40,18 +40,22 @@ def learn_projection(vectors: list[np.ndarray], players: list[str]) -> LearnedVi
     labels = np.array([players[index] for index in kept])
     mean = matrix.mean(axis=0)
     within = np.zeros((matrix.shape[1], matrix.shape[1]))
-    between = np.zeros_like(within)
+    offsets = []  # each player's average from everyone's, weighted by how much they were seen
     for player in classes:
         own = matrix[labels == player]
         centre = own.mean(axis=0)
         within += (own - centre).T @ (own - centre)
-        between += len(own) * np.outer(centre - mean, centre - mean)
+        offsets.append(np.sqrt(len(own) / len(matrix)) * (centre - mean))
     within = within / len(matrix)
     even = np.trace(within) / len(within) * np.eye(len(within))
     within = (1 - SHRINKAGE) * within + SHRINKAGE * even
-    values, directions = np.linalg.eig(np.linalg.solve(within, between / len(matrix)))
-    order = np.argsort(-values.real)[: min(len(classes) - 1, MAX_DIRECTIONS)]
-    return LearnedView(mean, directions[:, order].real)
+    # The players differ in fewer directions than there are players, so only those are searched, not every one a
+    # vector has: the same answer in a fraction of the time.
+    apart = np.stack(offsets, axis=1)
+    lifted = np.linalg.solve(within, apart)
+    values, mixes = np.linalg.eigh(apart.T @ lifted)
+    directions = lifted @ mixes[:, np.argsort(-values)[: min(len(classes) - 1, MAX_DIRECTIONS)]]
+    return LearnedView(mean, directions / np.linalg.norm(directions, axis=0))
 
 
 def project(vector: np.ndarray, view: LearnedView) -> np.ndarray:

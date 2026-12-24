@@ -71,6 +71,12 @@ def to_court(court: CourtMap, point: Point) -> Point:
     return float(mapped[0]), float(mapped[1])
 
 
+def to_court_all(court: CourtMap, points: list[Point]) -> list[Point]:
+    """The same for many points at once, much faster than one by one."""
+    mapped = cv2.perspectiveTransform(np.float32([points]), homography(court))[0]
+    return [(float(across), float(along)) for across, along in mapped]
+
+
 def to_image(court: CourtMap, court_point: Point) -> Point:
     """Image pixels of a floor point given in court fractions."""
     inverse = np.linalg.inv(homography(court))

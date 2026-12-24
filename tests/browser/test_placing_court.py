@@ -159,6 +159,26 @@ def test_undoing_a_camera_move_also_stops_placing_its_court(saved_court: Page, m
     assert len(json.loads((match.review / "court.json").read_text())["maps"]) == 1
 
 
+def test_a_court_half_placed_is_still_there_after_another_step(new_court: Page, match: Match) -> None:
+    # Bug: the clicks so far were lost without a word when another step was looked at.
+    note = new_court.locator("#courtNote")
+    _click(new_court, [300, 400])
+    _click(new_court, [1500, 410])
+    expect(note).to_contain_text("3 of 4")
+    clicked = new_court.evaluate("placing.answers")
+    address = new_court.url
+    new_court.goto(f"{match.address}/")
+    new_court.goto(address)
+    expect(note).to_contain_text("3 of 4")
+    assert new_court.evaluate("placing.answers") == clicked
+    new_court.keyboard.press("z")
+    new_court.keyboard.press("z")
+    expect(note).to_contain_text("1 of 4")
+    new_court.goto(address)
+    new_court.wait_for_function("typeof placing !== 'undefined' && placing !== null")
+    assert new_court.evaluate("placing.answers") == []
+
+
 def test_before_three_are_placed_the_rest_follows(new_court: Page) -> None:
     _place(new_court, BEHIND_THE_END_LINE)
     left, right, before = _shown(new_court, "far 3 m left", "far 3 m right", "centre left")

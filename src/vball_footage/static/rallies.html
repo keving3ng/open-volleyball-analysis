@@ -50,9 +50,12 @@
   h2 { font-size: 14px; margin: 0 0 6px; color: #aaa; font-weight: 500; }
   /* Every button the same size, in two columns, its key always at the right; nothing moves from touch to touch. */
   .choices { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  .choices[hidden] { display: none; }
+  .teamTitle { grid-column: 1 / -1; margin: 0; font-size: 13px; font-weight: 600; color: #9aa0a6; }
+  #ourTitle { margin-bottom: 6px; }
   .choices button { display: flex; justify-content: space-between; align-items: center; gap: 6px; min-width: 0; height: 32px;
     padding: 0 8px; text-align: left; white-space: nowrap; }
-  .choices button.wide { grid-column: 1 / -1; }
+  .choices .wide { grid-column: 1 / -1; }
   .choices .label { overflow: hidden; text-overflow: ellipsis; }
   .choices.apart { margin-top: 12px; padding-top: 12px; border-top: 1px solid #3a3d42; }
   /* Room to slide any section to the top, and titles of one height, so each one's buttons land under the mouse. */
@@ -133,10 +136,11 @@
       <h2 id="touchTitle">Getting the rallies ready…</h2>
       <p id="touchCheck" role="status" hidden></p>
       <div id="toucher">
+      <h3 id="ourTitle" class="teamTitle" hidden>Your team</h3>
       <div class="choices" id="choices"></div>
       <div class="choices apart">
-        <h3 id="theirTitle" hidden>Other team</h3>
-        <div class="choices" id="theirChoices"></div>
+        <h3 id="theirTitle" class="teamTitle" hidden>Other team</h3>
+        <div class="choices wide" id="theirChoices" hidden></div>
         <button id="otherTeam" class="wide" title="Key: the letter O"><span id="otherTeamName">Other team</span> <kbd>O</kbd></button>
       </div>
       <div class="choices apart">
@@ -885,7 +889,7 @@
     const ours = team.filter((playerId) => !opponents.has(playerId)).length;
     document.getElementById("choices").replaceChildren(...buttons.slice(0, ours));
     document.getElementById("theirChoices").replaceChildren(...buttons.slice(ours));
-    document.getElementById("theirTitle").hidden = opponents.size === 0;
+    for (const id of ["ourTitle", "theirTitle", "theirChoices"]) document.getElementById(id).hidden = opponents.size === 0;
     document.getElementById("otherTeamName").textContent = opponents.size ? "Someone else on their team" : "Other team";
     document.getElementById("otherTeam").classList.toggle("picked", item.player === OTHER_TEAM);
     document.getElementById("otherTeam").classList.toggle("guess", guesses[0] === OTHER_TEAM);

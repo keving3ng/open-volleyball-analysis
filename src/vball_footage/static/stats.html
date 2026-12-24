@@ -75,6 +75,7 @@
   .card canvas { display: block; margin: 6px auto 0; }
   .warning { color: #ffb547; font-size: 12px; margin: 4px 0 0; }
   @media (max-width: 1100px) { main { grid-template-columns: minmax(0, 1fr) 420px; } }
+  tr.teamName th { padding-top: 12px; color: #9aa0a6; font-weight: 600; text-align: left; }
 </style>
 </head>
 <body>
@@ -520,6 +521,11 @@
     return element("td", {}, [button]);
   }
 
+  function teamBody(title, rows) {
+    const heading = element("th", { textContent: title, colSpan: COLUMNS.length + 1, scope: "rowgroup" });
+    return element("tbody", {}, [element("tr", { className: "teamName" }, [heading]), ...rows]);
+  }
+
   function drawPlayers() {
     const listed = playersBySide().filter(({ id }) => match.numbers[id]);
     const section = document.getElementById("players");
@@ -533,7 +539,10 @@
       const title = id === OTHER_TEAM ? name : element("a", { href: `/player?name=${encodeURIComponent(nameKey)}`, textContent: name });
       return element("tr", { className: isTheirs(id) ? "theirs" : "" }, [element("th", {}, [title]), ...COLUMNS.map(([column]) => numberCell(id, column, numbers[column]))]);
     });
-    section.replaceChildren(element("h2", { textContent: "Players" }), element("table", {}, [element("thead", {}, [head]), element("tbody", {}, rows)]),
+    const bodies = opponentsNamed().length
+      ? [teamBody("Your team", rows.filter((row) => !row.classList.contains("theirs"))), teamBody("Other team", rows.filter((row) => row.classList.contains("theirs")))]
+      : [element("tbody", {}, rows)];
+    section.replaceChildren(element("h2", { textContent: "Players" }), element("table", {}, [element("thead", {}, [head]), ...bodies]),
       element("p", { className: "note", textContent: "Kills, blocks and errors go to the last player on the team to touch the ball." }));
   }
 

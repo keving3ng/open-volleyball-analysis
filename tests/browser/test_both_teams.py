@@ -44,6 +44,7 @@ def test_the_match_lists_opponents_under_their_team(page: Page, both: Match) -> 
     outcomes = [RallyOutcome(start, end, "near", "block"), RallyOutcome(next_start, next_end, "far", "serve_error")]
     write_outcomes(outcomes, both.review / "rally_outcomes.json")
     page.goto(f"{both.address}/stats?video={VIDEO_ID}&step=stats&tab=stats")
+    expect(page.locator("#players tr.teamName")).to_have_text(["Your team", "Other team"])
     expect(page.locator("#players tbody tr.theirs th")).to_have_text(["Cy Dunn", "Others on their team"])
     page.goto(f"{both.address}/stats?video={VIDEO_ID}&step=stats&player=their_team")
     expect(page.locator('[data-filter="player"]')).to_contain_text("Other team")

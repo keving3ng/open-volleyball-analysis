@@ -60,8 +60,23 @@ from vball_footage.export import (
 from vball_footage.fill_names import names_to_fill
 from vball_footage.find_players_job import FindPlayersJob
 from vball_footage.guide import clips_to_check, finish_step, guide_state
+from vball_footage.known_looks import (
+    guess_on_team,
+    known_looks,
+    looks_in,
+    read_team,
+    team_from,
+    write_team,
+)
 from vball_footage.match_view import match_view
-from vball_footage.people import Clip, card_json, cards_left, clips_from, person_picture
+from vball_footage.people import (
+    Card,
+    Clip,
+    card_json,
+    cards_left,
+    clips_from,
+    person_picture,
+)
 from vball_footage.player_pages import LibraryVideo, players_across
 from vball_footage.player_stats import player_stats
 from vball_footage.player_suggest import Suggester, on_court_tracks, split_touched
@@ -360,7 +375,7 @@ def make_handler(session: EditorSession, port: int) -> type[BaseHTTPRequestHandl
             elif self.path.startswith("/api/person_picture"):
                 self._send_person_picture(files, parse_qs(urlsplit(self.path).query))
             elif self.path == "/api/people":
-                self._send_saved([files.spans_json.parent / ROSTER_FILE_NAME], lambda: _people_state(files)
+                self._send_saved([files.spans_json.parent / ROSTER_FILE_NAME], lambda: _people_state(files, session.roster_paths())
                                  | {"names": known_names(session.roster_paths()), "video": session.id_of(files)})
             elif self.path == "/api/roster":
                 path = files.spans_json.parent / ROSTER_FILE_NAME
@@ -432,6 +447,9 @@ def make_handler(session: EditorSession, port: int) -> type[BaseHTTPRequestHandl
                 return
             if self.path == "/api/people" and files is not None:
                 self._put_card_answer(files)
+                return
+            if self.path == "/api/people/team" and files is not None:
+                self._put_team(files)
                 return
             if self.path == "/api/people/fill" and files is not None:
                 self._change_names(files, lambda: {"filled": _fill_in_names(files)})
@@ -646,6 +664,14 @@ def make_handler(session: EditorSession, port: int) -> type[BaseHTTPRequestHandl
                 return
             touching = _players_touching(files.spans_json.parent)
             self._change_names(files, lambda: _change_roster(files, lambda roster: apply_answer(roster, answer, touching)))
+
+        def _put_team(self, files: EditorFiles) -> None:
+            team = team_from(self._read_json()) if self._is_json() else None
+            if team is None:
+                self.send_error(400, "Bad team")
+                return
+            write_team(files.spans_json.parent, team)
+            self._send_bytes(b'{"saved": true}', "application/json")
 
         def _change_names(self, files: EditorFiles, change: Callable[[], dict[str, object] | None]) -> None:
             with _ROSTER_LOCK:
@@ -1029,15 +1055,29 @@ def _people_found(files: EditorFiles) -> _PeopleFound | None:
     return _PeopleFound([clip for clip in clips if clip.track in on_court], name_of, aside)
 
 
-def _people_state(files: EditorFiles) -> dict[str, object]:
+def _people_state(files: EditorFiles, rosters: list[Path]) -> dict[str, object]:
     """Cards for everyone on court not named or set aside yet; not ready until tracked with looks saved."""
+    review = files.spans_json.parent
+    team = read_team(review)
     found = _people_found(files)
     if found is None:
-        return {"ready": False, "cards": [], "named": 0, "filled": 0}
-    left = [clip for clip in found.clips if clip.track not in found.aside]
-    return {"ready": True, "cards": [card_json(card) for card in cards_left(left, found.names)],
+        return {"ready": False, "cards": [], "named": 0, "filled": 0, "team": team, "newcomers": []}
+    cards = cards_left([clip for clip in found.clips if clip.track not in found.aside], found.names)
+    known = known_looks([path.parent for path in rosters if path.parent != review]) if team else {}
+    looks = {name: known[name] for name in team or [] if name in known}
+    return {"ready": True, "cards": [card_json(card) | _team_guess(card, review, looks) for card in cards],
             "named": len(set(found.names.values())),
-            "filled": len(still_filled(read_roster(files.spans_json.parent / ROSTER_FILE_NAME)))}
+            "filled": len(still_filled(read_roster(review / ROSTER_FILE_NAME))),
+            "team": team, "newcomers": [name for name in team or [] if name not in known]}
+
+
+def _team_guess(card: Card, review: Path, team: dict[str, np.ndarray]) -> dict[str, object]:
+    """Who a card nobody in this video explains yet looks like from other games, or that they look like nobody there."""
+    seen = looks_in(review) if team and card.name is None else None
+    guess = guess_on_team([clip.track for clip in card.clips], seen, team) if seen else None
+    if guess is None:
+        return {}
+    return {"name": guess.name, "from_other_games": True} if guess.name else {"is_stranger": True}
 
 
 def _roster_page(files: EditorFiles) -> dict[str, object]:

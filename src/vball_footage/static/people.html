@@ -10,6 +10,11 @@
   header a { color: #8ab4f8; }
   .note { color: #aaa; }
   p.note { margin: 0 16px 12px; max-width: 80ch; }
+  .team { margin: 0 16px 12px; padding: 10px 12px; background: #1d2024; border: 1px solid #33363b; border-radius: 8px; }
+  .team summary { cursor: pointer; }
+  .team .names { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0; }
+  .team .names button[aria-pressed="true"] { background: #2e7d32; border-color: #81c995; }
+  .team .line input { flex: 0 1 220px; }
   .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(420px, 1fr)); gap: 12px; padding: 0 16px 24px; }
   .card { background: #1d2024; border: 2px solid #33363b; border-radius: 8px; padding: 10px; }
   .card:focus-within { border-color: #ffdc3c; }
@@ -40,7 +45,17 @@
   <span class="note" id="progress">Finding everyone…</span>
   <button id="fill" hidden>Fill in the rest</button>
   <button id="undoFill" hidden>Undo</button>
+  <button id="asideStrangers" hidden></button>
 </header>
+<details class="team" id="team" hidden>
+  <summary id="teamSummary"></summary>
+  <div class="names" id="teamNames"></div>
+  <form class="line" id="teamForm">
+    <input id="newcomer" placeholder="Someone new" aria-label="Someone new" maxlength="60" autocomplete="off">
+    <button type="submit">Add</button>
+    <button type="button" id="saveTeam" class="picked">Find them</button>
+  </form>
+</details>
 <div class="cards" id="cards"></div>
 <script>
   let canFill = false;  // two people named before the page opened: one isn't enough to tell people apart
@@ -112,7 +127,7 @@
   function namesLike(typed) {
     const wanted = typed.toLowerCase();
     const here = cards.map((card) => (card.answer ? card.answer.name : card.name)).filter(Boolean);
-    const all = [...new Set([...here, ...namesUsed])];  // people in this video first
+    const all = [...new Set([...here, ...team, ...namesUsed])];  // people in this video first
     const starts = all.filter((name) => name.toLowerCase().startsWith(wanted));
     return [...starts, ...all.filter((name) => !starts.includes(name) && name.toLowerCase().includes(` ${wanted}`))];
   }
@@ -186,8 +201,70 @@
     return box;
   }
 
-  function makeCard({ pictures, shirt, name }) {
-    const card = { pictures, shirt, name, answer: null, unsaved: null };  // name: who it looks to be, not an answer until Enter
+  // ---- Who is on the team, so they can be named from how they looked in other games.
+  let team = new Set();
+  let newcomers = [];  // on the team, but in no other game: nothing to know them by
+
+  function drawTeam() {
+    const all = [...new Set([...team, ...namesUsed])];
+    document.getElementById("team").hidden = all.length === 0;
+    document.getElementById("teamSummary").textContent = team.size
+      ? `Your team: ${[...team].join(", ")}` : "Who played on your team? Tick them, and the app looks for them from your other games";
+    document.getElementById("teamNames").replaceChildren(...all.map((name) => {
+      const button = Object.assign(document.createElement("button"), { type: "button", textContent: name });
+      button.setAttribute("aria-pressed", String(team.has(name)));
+      button.addEventListener("click", () => {
+        if (!team.delete(name)) team.add(name);
+        button.setAttribute("aria-pressed", String(team.has(name)));
+      });
+      return button;
+    }));
+  }
+
+  function addNewcomer(event) {
+    event.preventDefault();
+    const input = document.getElementById("newcomer");
+    const typed = input.value.trim();
+    if (!typed) return;
+    team.add(namesUsed.find((name) => name.toLowerCase() === typed.toLowerCase()) || typed);
+    input.value = "";
+    drawTeam();
+  }
+
+  async function saveTeam() {
+    addNewcomer(new Event("submit"));  // a name still in the box counts
+    setBusy(true);
+    if (!await saveAllAnswers()) { setBusy(false); return; }
+    const response = await whileUnderWay(fetch("/api/people/team", { method: "PUT", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ team: [...team] }) }).catch(() => null));
+    if (!response || !response.ok) {
+      setBusy(false);
+      document.getElementById("progress").textContent = "Your team wasn't saved: try again.";
+      return;
+    }
+    if (await load()) document.getElementById("team").open = false;
+  }
+
+  function strangersLeft() {
+    return cards.filter((card) => card.isStranger && !card.answer && !card.unsaved && !isNameUnsaved(card));
+  }
+
+  async function asideStrangers() {
+    setBusy(true);
+    for (const card of strangersLeft()) {
+      if (!await saveAnswer(card, { aside: "other_team" })) break;
+    }
+    setBusy(false);
+  }
+
+  function lookNote(card) {
+    if (card.name) return `Looks like ${card.name}${card.isFromOtherGames ? ", from your other games" : ""}: press Enter if so · `;
+    if (card.isStranger) return newcomers.length ? `Not a teammate seen before: ${newcomers.join(", ")}, or not on your team · ` : "Doesn’t look like anyone on your team · ";
+    return card.isNobodyFree ? "No guess: everyone named so far is somewhere else at that moment · " : "";
+  }
+
+  function makeCard({ pictures, shirt, name, from_other_games: isFromOtherGames = false, is_stranger: isStranger = false }) {
+    const card = { pictures, shirt, name, isFromOtherGames, isStranger, answer: null, unsaved: null };  // name: who it looks to be, not an answer until Enter
     card.element = cardElement(card);
     return card;
   }
@@ -202,6 +279,10 @@
     const before = namedBefore ? `${namedBefore} ${namedBefore === 1 ? "person" : "people"} named already · ` : "";
     document.getElementById("progress").textContent = `${before}${left} of these ${cards.length} cards left`;
     document.getElementById("fill").hidden = !canFill && namedPeople() < 2;
+    const strangers = newcomers.length ? 0 : strangersLeft().length;  // one of them may be the new teammate
+    const aside = document.getElementById("asideStrangers");
+    aside.hidden = strangers < 2;
+    aside.textContent = `Set aside the ${strangers} not on your team`;
   }
 
   let loaded = false;
@@ -249,7 +330,7 @@
 
   function setBusy(isBusy) {
     // Nothing can be answered while names are filled in or taken off: the cards are drawn again after.
-    for (const id of ["fill", "undoFill"]) document.getElementById(id).disabled = isBusy;
+    for (const id of ["fill", "undoFill", "asideStrangers", "saveTeam"]) document.getElementById(id).disabled = isBusy;
     document.getElementById("cards").inert = isBusy;
     document.getElementById("fill").textContent = isBusy ? "Working…" : "Fill in the rest";
   }
@@ -398,7 +479,7 @@
     });
     line.append(nameBox(card, input), split, ...buttons);
     const about = Object.assign(document.createElement("div"), { className: "note" });
-    card.showAbout = () => { about.textContent = `${card.name ? `Looks like ${card.name}: press Enter if so · ` : ""}${!card.name && card.isNobodyFree ? "No guess: everyone named so far is somewhere else at that moment · " : ""}${clock(secondsOf(card))} on court in ${tracksOf(card).length} clips`; };
+    card.showAbout = () => { about.textContent = `${lookNote(card)}${clock(secondsOf(card))} on court in ${tracksOf(card).length} clips`; };
     card.showAbout();
     element.append(pictures, line, about);
     return element;
@@ -440,6 +521,10 @@
     const { state } = answer;
     namesVersion = answer.version;
     namesUsed = state.names;
+    team = new Set(state.team || []);
+    newcomers = state.newcomers || [];
+    drawTeam();
+    document.getElementById("team").open = !state.team && state.named === 0;
     if (!state.ready) {
       document.getElementById("progress").textContent = "This video needs its players tracked again before people can be grouped.";
       return false;
@@ -458,6 +543,9 @@
 
   document.getElementById("fill").addEventListener("click", fillIn);
   document.getElementById("undoFill").addEventListener("click", undoFill);
+  document.getElementById("asideStrangers").addEventListener("click", asideStrangers);
+  document.getElementById("saveTeam").addEventListener("click", saveTeam);
+  document.getElementById("teamForm").addEventListener("submit", addNewcomer);
   load().then(() => { if (window.refreshGuide) window.refreshGuide(); });  // the bar can load after the people
 </script>
 <script src="/guide.js"></script>

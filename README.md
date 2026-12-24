@@ -148,6 +148,11 @@ card that is mostly someone you've already named offers their name; press Enter 
 count as checked; the rest are accepted guesses. Clips that aren't clearly anyone are left unnamed. Fit the court
 first, so spectators get no card.
 
+At the top of that page, tick **who played on your team** and press **Find them**: each card gets the name of the
+teammate it looks like in your other videos, or says it looks like nobody on the team, and one button sets all of those
+aside. Every name still needs your Enter. Add someone new by name, and the app says when a card may be them. The team is
+kept in `review/team.json`.
+
 **Fill in the rest** (on the same page) names everyone's other cards and clips once each person has been named on one
 card. It solves the whole video together: nobody can be in two places at once, and each person's look is learned again
 from their surest clips. Anyone you didn't name stays unnamed. Undo takes the last fill back.

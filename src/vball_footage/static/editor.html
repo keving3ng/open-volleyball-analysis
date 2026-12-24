@@ -547,6 +547,7 @@
   <ol id="clipList"></ol>
   <h2 class="guessSide" id="guessPlayersTitle">Players to check</h2>
   <ol class="guessSide" id="guessPlayers"></ol>
+  <p class="guessSide rosterHint" id="acrossNet" hidden></p>
 <div class="row legend">
   <span style="background:#2c3f36"></span> inside the trim
   <span style="background:#1f2124"></span> trimmed away
@@ -3671,6 +3672,9 @@
     // Everyone with guesses left, most first, as shown one by one; click to go to one.
     guessesLeft = ordered.reduce((sum, [, tracks]) => sum + tracks.length, 0);
     document.getElementById("guessPlayersTitle").textContent = `${ordered.length} players, ${guessesLeft} pictures left`;
+    const across = document.getElementById("acrossNet");
+    across.hidden = acrossNetLeftOut === 0;
+    across.textContent = `${acrossNetLeftOut} ${acrossNetLeftOut === 1 ? "clip isn’t" : "clips aren’t"} asked about: they are across the net from your team.`;
     window.refreshGuide();
     document.getElementById("guessPlayers").replaceChildren(...ordered.map(([playerId, tracks]) => {
       const item = document.createElement("li");
@@ -3700,7 +3704,7 @@
     document.getElementById("reviewTitle").textContent = "Loading the guesses for the whole video…";
     document.getElementById("reviewTiles").replaceChildren();
     if (!dialog.open) { if (onGuessPage()) dialog.show(); else dialog.showModal(); }
-    const choices = await wholeVideoGuesses();
+    const [choices] = await Promise.all([wholeVideoGuesses(), loadCourtsForSides()]);
     if (!choices) {
       if (onGuessPage()) document.getElementById("reviewTitle").textContent = "Guesses not loaded: reload the page to try again.";
       else dialog.close();
@@ -3752,6 +3756,74 @@
     return (choices[trackId] || []).find((choice) => choice.score !== null && !ruledOut.has(choice.player_id));
   }
 
+  // ---- Who is across the net from the team, so not on it. In four games 1 of 292 checked clips of teammates was across
+  // it during play, and 1463 of 1888 of opponents. The team's side is read rally by rally: sides are changed in a match.
+  const NET_MARGIN = 0.03;  // of the court's length past the net, as feet are placed no better than that
+  let courtsForSides = null;  // null until asked for
+
+  async function loadCourtsForSides() {
+    if (courtsForSides) return;
+    const response = await fetch("/api/court").catch(() => null);
+    const court = response?.ok ? await response.json().catch(() => null) : null;
+    if (court) courtsForSides = court.saved ? court.maps : [];  // a court nobody has fitted says nothing about sides
+  }
+
+  function pastNet(sample) {
+    // How far beyond the net their feet are, as a share of the court's length; negative on the near side.
+    const court = courtsForSides.findLast((map) => map.valid_from <= sample.t && (map.valid_to == null || sample.t < map.valid_to));
+    if (!court) return null;
+    const [[a, b, c], [d, e, f], [g, h, i]] = floorFromCorners(court.corners, { width: 1, length: 1 });
+    const [left, , right, y] = sample.box;
+    const x = (left + right) / 2;
+    // The way back from the picture to the floor: the inverse of that map.
+    const along = (f * g - d * i) * x + (a * i - c * g) * y + (c * d - a * f);
+    const rest = (d * h - e * g) * x + (b * g - a * h) * y + (a * e - b * d);
+    return rest === 0 ? null : along / rest - 0.5;
+  }
+
+  function middleOf(values) {
+    return values.length ? values.toSorted((first, second) => first - second)[Math.floor(values.length / 2)] : null;
+  }
+
+  function teamSides() {
+    // Per rally, 1 when the team is beyond the net and -1 when it is this side; a rally with nobody named goes by the nearest.
+    const seen = playWindows.map(() => []);
+    for (const track of shownTracks) {
+      if (!ownerByTrack.has(track.id)) continue;
+      for (const sample of track.samples) {
+        const rally = rallyOf(sample);
+        const past = rally < 0 ? null : pastNet(sample);
+        if (past !== null) seen[rally].push(past);
+      }
+    }
+    const known = seen.flatMap((values, rally) => (values.length ? [{ rally, side: Math.sign(middleOf(values)) }] : []));
+    return seen.map((_, rally) => known.reduce((best, each) =>
+      (best === null || Math.abs(each.rally - rally) < Math.abs(best.rally - rally) ? each : best), null)?.side ?? 0);
+  }
+
+  function rallyOf(sample) {
+    return playWindows.findIndex((play) => sample.t >= play.start && sample.t <= play.end);
+  }
+
+  function isAcrossNet(track, sides) {
+    const past = track.samples.flatMap((sample) => {
+      const rally = rallyOf(sample);
+      const far = rally < 0 || !sides[rally] ? null : pastNet(sample);
+      return far === null ? [] : [-sides[rally] * far];
+    });
+    return past.length > 0 && middleOf(past) > NET_MARGIN;
+  }
+
+  let acrossNetLeftOut = 0;
+
+  function withoutAcrossNet(tracks) {
+    if (!courtsForSides?.length) { acrossNetLeftOut = 0; return tracks; }
+    const sides = teamSides();
+    const kept = tracks.filter((track) => !isAcrossNet(track, sides));
+    acrossNetLeftOut = tracks.length - kept.length;
+    return kept;
+  }
+
   function reviewCandidates(choices) {
     // Per player, the stretches left to name that the guesses give them (the longest kept when two are at
     // once), shown least alike first: on the home gym's hidden names, all 7 wrong guesses among 121 clips of 2 s
@@ -3759,9 +3831,8 @@
     const byPlayer = new Map();
     const score = new Map();
     reviewSecondGuess.clear();
-    for (const track of namingQueue()) {
+    for (const track of withoutAcrossNet(namingQueue().filter((each) => likeliestGuess(each.id, choices)))) {
       const guess = likeliestGuess(track.id, choices);
-      if (!guess) continue;
       score.set(track.id, guess.score);
       const second = (choices[track.id] || []).find((choice) => choice.score !== null && choice.player_id !== guess.player_id);
       if (second) reviewSecondGuess.set(track.id, second.player_id);

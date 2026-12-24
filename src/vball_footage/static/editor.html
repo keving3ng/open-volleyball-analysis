@@ -227,6 +227,10 @@
   .reviewTile.bad .reviewBad { background: #ffdc3c; color: #000; border-color: #ffdc3c; }
   .reviewTile .reviewOther { overflow-wrap: anywhere; }
   .reviewTile.other img { opacity: 0.35; outline: 3px solid #42a5f5; }
+  .reviewTile .reviewWho { width: 100%; box-sizing: border-box; grid-column: 1 / -1; background: #111; color: #fff; border: 1px solid #555; border-radius: 5px; padding: 5px 6px; font: inherit; font-size: 12px; }
+  .reviewTile.other .reviewWho.isAnswer { border-color: #42a5f5; }
+  .reviewTile.unsure img { outline: 3px solid #ffb74d; }
+  .reviewTile.unsure .reviewWho { border-color: #ffb74d; }
   .reviewTile:is(.opponent, .watching) img { opacity: 0.35; outline: 3px solid #9e9e9e; }
   .reviewTile.watching::after { content: "not playing"; }
   .reviewTile.opponent::after { content: "not on your team"; }
@@ -3741,6 +3745,8 @@
   const MAX_REVIEW_TILES = 40;
   const reviewSkipped = new Set();  // players left for now with Next player
   const reviewSecondGuess = new Map();  // track id -> the next likeliest player, offered on its picture
+  const MANY_WRONG_GUESSES = 2;  // after this many, the app stops guessing at a picture and asks who it is
+  const leftUnnamed = new Set();  // tracks asked about that way and passed over: not again until the page is opened anew
   let reviewTiles = [];  // the tracks shown for reviewPlayerId
   let reviewPlayerId = null;
   let guessesLeft = null;  // pictures left to go through over all players; null until they've loaded
@@ -3842,8 +3848,16 @@
     // The best-scored guess not already taken out for this person.
     // The server no longer guesses a player for a stretch a person said is not them (roster.not_them); this
     // covers the moment between saving that and the new guesses arriving.
+    return possibleGuesses(trackId, choices)[0];
+  }
+
+  function possibleGuesses(trackId, choices) {
     const ruledOut = new Set(roster.not_them.filter((pair) => pair.track === trackId).map((pair) => pair.player));
-    return (choices[trackId] || []).find((choice) => choice.score !== null && !ruledOut.has(choice.player_id));
+    return (choices[trackId] || []).filter((choice) => choice.score !== null && !ruledOut.has(choice.player_id));
+  }
+
+  function isGuessedWrongOften(trackId) {
+    return roster.not_them.filter((pair) => pair.track === trackId).length >= MANY_WRONG_GUESSES;
   }
 
   // ---- Who is across the net from the team, so not on it. In four games 1 of 292 checked clips of teammates was across
@@ -3946,11 +3960,11 @@
     const byPlayer = new Map();
     const score = new Map();
     reviewSecondGuess.clear();
-    for (const track of onTeamSide(namingQueue().filter((each) => likeliestGuess(each.id, choices)),
+    for (const track of onTeamSide(namingQueue().filter((each) => !leftUnnamed.has(each.id) && likeliestGuess(each.id, choices)),
       (each) => opponentIds.has(likeliestGuess(each.id, choices).player_id))) {
       const guess = likeliestGuess(track.id, choices);
       score.set(track.id, guess.score);
-      const second = (choices[track.id] || []).find((choice) => choice.score !== null && choice.player_id !== guess.player_id);
+      const second = possibleGuesses(track.id, choices)[1];
       if (second) reviewSecondGuess.set(track.id, second.player_id);
       if (!byPlayer.has(guess.player_id)) byPlayer.set(guess.player_id, []);
       byPlayer.get(guess.player_id).push(track);
@@ -4162,17 +4176,59 @@
     tile.addEventListener("click", takeOut);
     const second = playerById(reviewSecondGuess.get(track.id));
     const under = Object.assign(document.createElement("div"), { className: "reviewUnder" });
-    under.append(notThem, opponent, watching, bad, ...(second ? [otherPlayerButton(tile, second)] : []));
+    under.append(notThem, opponent, watching, bad, ...(second ? [otherPlayerButton(tile, second)] : []), whoBox(tile));
     tile.append(expand, under);
+    if (isGuessedWrongOften(track.id)) {
+      markTile(tile, "unsure", true);
+      tile.append(Object.assign(document.createElement("span"), { className: "rosterHint", textContent: "Guessed wrong twice, so it stays unnamed unless you say who it is." }));
+    }
     return tile;
   }
 
-  const TILE_MARKS = ["other", "notThem", "bad", "opponent", "watching"];
+  function whoBox(tile) {
+    // Whoever it is, typed: named that on Enter, whatever the guesses say.
+    const input = Object.assign(document.createElement("input"), { className: "reviewWho", placeholder: "Or type who it is", maxLength: 60, autocomplete: "off" });
+    input.setAttribute("list", "playerNames");
+    input.setAttribute("aria-label", "Who it is");
+    const answer = () => {
+      const typed = input.value.trim();
+      const alike = realNames().filter((name) => name.toLowerCase().startsWith(typed.toLowerCase()));
+      const isWhole = alike.some((name) => name.toLowerCase() === typed.toLowerCase());
+      if (typed && alike.length === 1 && !isWhole) input.value = alike[0];
+      const name = input.value.trim();
+      const wasAnswer = Boolean(tile.dataset.typed);
+      tile.dataset.typed = name;
+      input.classList.toggle("isAnswer", Boolean(name));
+      if (name) markTile(tile, "other", true);
+      else if (wasAnswer) markTile(tile, "other", false);
+    };
+    input.addEventListener("click", (event) => event.stopPropagation());
+    input.addEventListener("change", answer);
+    input.addEventListener("keydown", (event) => {
+      if (event.key !== "Enter" || event.isComposing) return;
+      event.preventDefault();
+      event.stopPropagation();  // this one takes the name; the next confirms the page
+      answer();
+      document.getElementById("guessCommit").focus({ preventScroll: true });
+    });
+    return input;
+  }
+
+  const TILE_MARKS = ["other", "notThem", "bad", "opponent", "watching", "unsure"];
 
   function markTile(tile, mark, isOn) {
     // One answer at a time: the last one pressed counts.
     tile.classList.remove(...TILE_MARKS);
+    if (mark !== "other") forgetTyped(tile);
     tile.classList.toggle(mark, isOn);
+  }
+
+  function forgetTyped(tile) {
+    delete tile.dataset.typed;
+    const input = tile.querySelector(".reviewWho");
+    if (!input) return;
+    input.value = "";
+    input.classList.remove("isAnswer");
   }
 
   function asideButton(tile, mark, look) {
@@ -4191,7 +4247,9 @@
     tile.dataset.other = player.id;
     button.addEventListener("click", (event) => {
       event.stopPropagation();
-      markTile(tile, "other", !tile.classList.contains("other"));
+      const isTyped = Boolean(tile.dataset.typed);
+      forgetTyped(tile);
+      markTile(tile, "other", isTyped || !tile.classList.contains("other"));
     });
     return button;
   }
@@ -4221,7 +4279,9 @@
         if (!roster.not_player.includes(track.id)) roster.not_player.push(track.id);
         continue;
       }
-      const other = tile.classList.contains("other") ? playerById(tile.dataset.other) : null;
+      if (tile.classList.contains("unsure")) { leftUnnamed.add(track.id); continue; }
+      const typed = tile.dataset.typed;
+      const other = tile.classList.contains("other") ? (typed ? playerNamed(typed) : playerById(tile.dataset.other)) : null;
       if (other) {
         nameTrack(track, other);
         roster.batch_checked.push(track.id);

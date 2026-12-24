@@ -13,6 +13,7 @@ import numpy as np
 from vball_footage.ball import BallSample
 from vball_footage.touches import Box, ball_at
 from vball_footage.tracking import iou
+from vball_footage.whole_file import write_whole_arrays
 
 POSES_FILE_NAME = "body_poses.npz"
 HAND_SECONDS = 0.12  # a hand is looked for this long before and after a touch
@@ -34,7 +35,7 @@ class BodyPoses:
 
 
 def write_body_poses(poses: BodyPoses, path: Path) -> None:
-    np.savez_compressed(path, times=poses.times, boxes=poses.boxes, joints=poses.joints)
+    write_whole_arrays(path, times=poses.times, boxes=poses.boxes, joints=poses.joints)
 
 
 def read_body_poses(path: Path) -> BodyPoses | None:

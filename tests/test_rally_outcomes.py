@@ -1,9 +1,13 @@
+import json
+from pathlib import Path
+
 import pytest
 
 from vball_footage.rally_outcomes import (
     RallyOutcome,
     label_for,
     outcomes_from,
+    outcomes_state,
 )
 
 
@@ -26,3 +30,11 @@ def test_a_label_stays_with_its_clip_when_the_start_moves_a_little() -> None:
     outcomes = [RallyOutcome(10.0, 20.0, "near", "kill"), RallyOutcome(30.0, 40.0, "far", "ace")]
     assert label_for((10.8, 19.0), outcomes) == outcomes[0]
     assert label_for((25.0, 40.0), outcomes) is None
+
+
+def test_a_video_without_a_fitted_court_still_lists_its_rallies(tmp_path: Path) -> None:
+    # Bug: reading which end a serve came from stopped the page when there was no court.
+    spans = tmp_path / "spans.json"
+    spans.write_text(json.dumps({"spans": [{"start": 1.0, "end": 5.0}, {"start": 9.0, "end": 15.0}]}))
+    rallies = outcomes_state(spans, None, tmp_path / "court.json")["rallies"]
+    assert [rally["guess"] for rally in rallies] == [None, None]

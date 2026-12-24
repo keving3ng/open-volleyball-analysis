@@ -1231,7 +1231,7 @@ def _block_finder_as_of(files: EditorFiles, changed: str) -> BlockFinder | None:
     poses = read_body_poses(review / POSES_FILE_NAME)
     colours = read_colours(review / COLOURS_FILE_NAME, poses) if poses is not None else None
     maps = read_court_maps(_court_path(files))
-    if poses is None or colours is None or not maps:
+    if poses is None or colours is None or not maps or not len(poses.times):
         return None
     _, tracks, roster = _touch_inputs(files)
     ours = sightings_of(tracks, only_our_team(roster, opponents_in(review, roster)))

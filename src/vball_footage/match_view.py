@@ -38,12 +38,13 @@ def _touches(rally: Rally) -> list[dict[str, object]]:
 
 
 def _with_jumps(rally: Rally, blockers: Blockers) -> Rally:
-    return replace(rally, block_jumps=tuple(BlockJump(attack, time, player) for attack in their_attacks(rally)
-                                            for player, time in blockers(attack, rally.our_side == "near")))
+    attacks = tuple(their_attacks(rally))
+    jumps = tuple(BlockJump(attack, time, player) for attack in attacks for player, time in blockers(attack, rally.our_side == "near"))
+    return replace(rally, block_jumps=jumps, watched_attacks=attacks)
 
 
 def _jumps(rally: Rally) -> list[dict[str, object]]:
-    return [{"t": jump.time, "player": jump.player, "credits": ["block_jumps"]} for jump in rally.block_jumps or ()]
+    return [{"t": jump.time, "player": jump.player, "credits": ["block_jumps"]} for jump in rally.block_jumps]
 
 
 def match_view(spans: list[tuple[float, float]], labels: TouchLabels, outcomes: list[RallyOutcome], roster: Roster,

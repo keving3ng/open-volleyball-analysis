@@ -17,6 +17,7 @@ import numpy as np
 from vball_footage.body_poses import SURE_JOINT, BodyPoses
 from vball_footage.touches import Sightings, sightings_around
 from vball_footage.tracking import iou
+from vball_footage.whole_file import write_whole_arrays
 
 COLOURS_FILE_NAME = "clothing_colours.npz"
 SHOULDERS, HIPS, KNEES, ANKLES = (5, 6), (11, 12), (13, 14), (15, 16)
@@ -50,7 +51,7 @@ def colours_of(frame_bgr: np.ndarray, joints: np.ndarray) -> np.ndarray:
 
 
 def write_colours(poses: BodyPoses, colours: np.ndarray, path: Path) -> None:
-    np.savez_compressed(path, times=poses.times, boxes=poses.boxes, colours=colours.astype(np.float32))
+    write_whole_arrays(path, times=poses.times, boxes=poses.boxes, colours=colours.astype(np.float32))
 
 
 def read_colours(path: Path, poses: BodyPoses) -> np.ndarray | None:

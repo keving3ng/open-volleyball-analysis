@@ -1,11 +1,13 @@
 import pytest
 
 from vball_footage.match_stats import (
+    BlockJump,
     Rally,
     played_rallies,
     player_numbers,
     rotations,
     team_numbers,
+    touch_credits,
 )
 from vball_footage.rally_outcomes import RallyOutcome
 from vball_footage.touches import OTHER_TEAM, Touch, TouchLabels
@@ -86,3 +88,24 @@ def test_a_rotation_lasts_until_the_next_of_us_serves(servers: list[str | None],
     rallies = [Rally(number, float(number), (float(number),), [server], True, "kill") for number, server in enumerate(servers, start=1)]
     found = rotations(rallies)
     assert [found.get(rally.number) for rally in rallies] == expected
+
+
+def test_an_ace_counts_against_whoever_received_it_even_when_a_teammate_reached_it_last() -> None:
+    # Bug: only the last touch was looked at, so the receiver wasn't aced.
+    numbers, _ = _numbers([*MATCH[:3], ([THEM, "kim", "pat"], "far", "ace")])
+    assert numbers["kim"]["receive_errors"] == 1
+    assert numbers["pat"]["receive_errors"] == 0
+
+
+@pytest.mark.parametrize(("watched", "went_up", "kind"), [
+    ((3.0,), ["sam"], "block_touches"),
+    ((3.0,), ["kim"], "digs"),
+    ((3.0,), [None], "block_touches"),  # someone went up, and it may have been sam
+    ((), [], "block_touches"),  # nobody looked
+])
+def test_a_quick_reply_is_a_dig_only_when_its_player_is_known_to_have_stayed_down(
+        watched: tuple[float, ...], went_up: list[str | None], kind: str) -> None:
+    jumps = tuple(BlockJump(3.0, 3.1, player) for player in went_up)
+    rally = Rally(1, 0.0, (0.0, 1.0, 2.0, 3.0, 3.3, 4.5), ["kim", THEM, THEM, THEM, "sam", THEM], True, "attack_error",
+                  block_jumps=jumps, watched_attacks=watched)
+    assert kind in touch_credits(rally)[4]

@@ -2,9 +2,13 @@
 
 import json
 
+import numpy as np
 import pytest
 from conftest import BLOCKED, HITS, LONG, SHORT, VIDEO_ID, Match
 from playwright.sync_api import Page, expect
+
+from vball_footage.body_poses import BodyPoses, write_body_poses
+from vball_footage.clothing import PARTS, write_colours
 
 SPANS = [{"start": start, "end": end} for start, end in (LONG, BLOCKED, SHORT)]
 NOW = "video.currentTime"
@@ -150,3 +154,13 @@ def test_a_rotation_opens_the_rallies_it_counts(view: Page) -> None:
     expect(view.locator("[data-filter=rotation]")).to_contain_text("in the serving spot")
     view.click("#clear")
     expect(view.locator("[data-filter=rotation]")).to_have_count(0)
+
+
+def test_a_video_where_nobody_was_found_near_the_ball_still_opens(page: Page, match: Match) -> None:
+    # Bug: with no joints to learn clothes from, the whole page failed.
+    _label(match)
+    nobody = BodyPoses(np.zeros(0), np.zeros((0, 4)), np.zeros((0, 17, 3)))
+    write_body_poses(nobody, match.review / "body_poses.npz")
+    write_colours(nobody, np.zeros((0, PARTS, 3)), match.review / "clothing_colours.npz")
+    _open(page, match)
+    expect(page.locator("#moments li")).to_have_count(3)

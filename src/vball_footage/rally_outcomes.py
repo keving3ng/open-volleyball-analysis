@@ -100,7 +100,7 @@ def outcomes_state(spans_json: Path, ball_track: Path | None, court_json: Path) 
     saved = json.loads(spans_json.read_text()) if spans_json.exists() else {}
     spans = [(float(span["start"]), float(span["end"])) for span in saved.get("spans", [])]
     ball = read_ball_path(ball_track) if ball_track is not None and ball_track.exists() else []
-    served_from = serving_sides([start for start, _ in spans], ball, read_court_maps(court_json))
+    served_from = serving_sides([start for start, _ in spans], ball, read_court_maps(court_json) or [])
     outcomes = read_outcomes(spans_json.parent / OUTCOMES_FILE_NAME)
     rallies = []
     for (start, end), guess in zip(spans, [*served_from[1:], None], strict=False):

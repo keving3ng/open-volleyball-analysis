@@ -63,7 +63,8 @@ class Rally:
     how: str
     opponents: frozenset[str] = frozenset()  # those on the other team known by name
     our_side: str = ""
-    block_jumps: tuple[BlockJump, ...] | None = None  # None when nobody looked
+    block_jumps: tuple[BlockJump, ...] = ()
+    watched_attacks: tuple[float, ...] = ()  # the other team's, at which it was looked for who went up
 
     @property
     def is_our_serve(self) -> bool | None:
@@ -102,12 +103,11 @@ def touch_credits(rally: Rally) -> list[set[str]]:
 
 
 def _stayed_down(rally: Rally) -> set[int]:
-    """Our touches right after an attack at which their player wasn't among those who went up."""
-    if rally.block_jumps is None:
-        return set()
-    up_at = {(jump.attack, jump.player) for jump in rally.block_jumps}
+    """Our touches right after an attack at which everyone who went up is known, and their player isn't one of them."""
+    up = {attack: {jump.player for jump in rally.block_jumps if jump.attack == attack} for attack in rally.watched_attacks}
     return {place for place, toucher in enumerate(rally.touchers) if place and toucher is not None
-            and not is_theirs(toucher, rally.opponents) and (rally.touch_times[place - 1], toucher) not in up_at}
+            and not is_theirs(toucher, rally.opponents) and rally.touch_times[place - 1] in up
+            and up[rally.touch_times[place - 1]].isdisjoint({toucher, None})}
 
 
 def their_attacks(rally: Rally) -> list[float]:
@@ -135,8 +135,10 @@ def _credit_types(rally: Rally, credits: list[set[str]]) -> None:
             credits[place].add(TYPE_CREDITS[kind])
         if kind == "dig" and place + 1 < len(types):
             credits[place].add("digs")
-    if rally.how == "ace" and "receives" in credits[-1]:
-        credits[-1].add("receive_errors")
+    if rally.how == "ace":
+        for credited in credits:
+            if "receives" in credited:
+                credited.add("receive_errors")
 
 
 def _credit_team(rally: Rally, places: list[int], won: bool, credits: list[set[str]]) -> None:
@@ -166,7 +168,7 @@ def player_numbers(rallies: Sequence[Rally]) -> dict[str, dict[str, int]]:
         for toucher, credited in zip(rally.touchers, touch_credits(rally), strict=True):
             if toucher is not None:
                 counts.setdefault(toucher, Counter()).update(credited)
-        for jump in rally.block_jumps or ():
+        for jump in rally.block_jumps:
             if jump.player is not None:
                 counts.setdefault(jump.player, Counter()).update(["block_jumps"])
     return {player: asdict(PlayerNumbers(**counted)) for player, counted in counts.items()}

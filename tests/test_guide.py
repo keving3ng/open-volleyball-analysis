@@ -49,7 +49,8 @@ def test_names_from_an_older_player_search_do_not_count_until_players_are_found_
 
 
 def test_a_step_called_finished_stays_finished(tmp_path: Path) -> None:
-    (tmp_path / "spans.json").write_text(json.dumps({"spans": [{"start": 0.0, "end": 5.0}]}))
+    clip = {"start": 0.0, "end": 5.0}
+    (tmp_path / "spans.json").write_text(json.dumps({"spans": [clip], "reviewed": [clip]}))
     assert finish_step(tmp_path, "court")
     assert not finish_step(tmp_path, "nonsense")
     assert [step["name"] for step in guide_state(tmp_path, None) if step["done"]] == ["court", "trim", "clips"]  # checked clips count as trimmed

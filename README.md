@@ -82,8 +82,8 @@ far along each video is. **Find players** runs in the background; on the command
 
 ### Fixing clips by hand
 
-Open the editor again (`--edit-only`). Start with **Next to check** (`U`), which steps through the clips
-the cutter is least sure of; **Looks right** (`L`) marks one reviewed and moves to the next. For a rally
+Open the editor again (`--edit-only`). **Check clips** goes through every clip in order: **Looks right** (`L`) marks one
+reviewed and moves to the next one left, as does **Next to check** (`U`). Orange ones are those the cutter is least sure of. For a rally
 the cutter missed, put the playhead at its start and press **Add a missed rally here** (`N`), then set the end
 with `O`. Clips you edit, add or mark reviewed keep their reviewed state in `spans.json`. Select any clip
 by clicking it on the timeline, or with Prev and Next.

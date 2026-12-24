@@ -139,10 +139,10 @@ def test_undo_takes_back_looks_right(page: Page, match: Match) -> None:
     _wait_for_clips(page)
     with page.expect_response(lambda response: response.request.method == "PUT"):
         page.keyboard.press("l")
-    assert json.loads((match.review / "spans.json").read_text())["reviewed"]
+    assert {"start": 65.0, "end": 69.0} in json.loads((match.review / "spans.json").read_text())["reviewed"]
     with page.expect_response(lambda response: response.request.method == "PUT"):
         page.keyboard.press("z")
-    assert json.loads((match.review / "spans.json").read_text())["reviewed"] == []
+    assert json.loads((match.review / "spans.json").read_text())["reviewed"] == spans["reviewed"]
 
 
 def test_names_changed_quickly_are_saved_in_order(page: Page, match: Match) -> None:

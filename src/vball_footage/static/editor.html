@@ -328,11 +328,10 @@
   #clipList, #guessPlayers { list-style: none; margin: 0; padding: 0; overflow-y: auto; border: 1px solid #3a3d42; border-radius: 6px; }
   #clipList li, #guessPlayers li { display: flex; justify-content: space-between; gap: 8px; padding: 5px 10px; cursor: pointer; font-variant-numeric: tabular-nums; font-size: 13px; border-bottom: 1px solid #23262a; }
   #clipList li:hover, #guessPlayers li:hover { background: #23262a; }
-  #clipList li[hidden] { display: none; }
-  #clipList li.fold { color: #9aa0a6; background: #1d2024; }
   #clipList li.selected, #guessPlayers li.selected { background: #3d3522; color: #ffd166; }
   #clipList li .length { color: #9aa0a6; }
-  #clipList li.check .length::before { content: "check"; margin-right: 8px; padding: 0 5px; border-radius: 3px; background: #4a3b1f; color: #ffb547; font-size: 12px; }
+  #clipList li.reviewed .length::before { content: "✓"; margin-right: 8px; color: #57c98a; }
+  #clipList li.check .length::before { content: "not sure"; margin-right: 8px; padding: 0 5px; border-radius: 3px; background: #4a3b1f; color: #ffb547; font-size: 12px; }
   .clip.check { background: #ffb547; }
   #renderStatus { color: #9aa0a6; font-size: 13px; }
   .legend span { display: inline-block; width: 12px; height: 12px; vertical-align: middle; margin-right: 4px; }
@@ -368,7 +367,7 @@
   <div class="row">
     <button id="prevClip">&#9664; Prev</button>
     <button id="nextClip">Next &#9654;</button>
-    <button id="nextCheck" title="Jump to the next clip marked check: little fast ball, so it may be dead time or a failed serve">Next to check</button>
+    <button id="nextCheck" title="Jump to the next clip you haven't checked yet">Next to check</button>
     <button id="playClip">Play clip</button>
     <button id="splitClip" title="Cut the clip in two at the playhead">Split</button>
   </div>
@@ -856,7 +855,7 @@
     const marks = autoSpans.map((span, index) => {
       const mark = document.createElement("i");
       mark.classList.toggle("selected", index === selected);
-      mark.classList.toggle("check", needsCheck(span));
+      mark.classList.toggle("check", isUnsure(span));
       return place(mark, span.start, span.end);
     });
     const now = Object.assign(document.createElement("i"), { className: "playheadMark" });
@@ -976,7 +975,7 @@
     }
     autoSpans.forEach((span, index) => {
       const band = document.createElement("div");
-      band.className = "clip" + (index === selected ? " selected" : "") + (needsCheck(span) ? " check" : "");
+      band.className = "clip" + (index === selected ? " selected" : "") + (isUnsure(span) ? " check" : "");
       band.title = `Clip ${index + 1}: ${clock(span.start)} to ${clock(span.end)}`;
       placeBand(band, span.start, span.end);
       band.addEventListener("click", (event) => {
@@ -1344,12 +1343,15 @@
   // ---- Clips: select, quick +1 s edits, and the adjustment panel ----
 
   // How far a clip edge may move: not past its neighbours or the trim.
-  // Clips the cutter is unsure of (little fast ball). Matched by exact times, so an edited clip loses the mark.
+  // The clips to go through, and among them the ones the cutter is unsure of (little fast ball). Matched by exact times.
   // Reviewed clips (edited, added or marked "Looks right") are saved, so their marks stay cleared.
   let checkKeys = new Set();
+  let unsureKeys = new Set();
   let reviewedKeys = new Set();
   function spanKey(span) { return `${span.start}-${span.end}`; }
   function needsCheck(span) { return checkKeys.has(spanKey(span)) && !reviewedKeys.has(spanKey(span)); }
+
+  function isUnsure(span) { return needsCheck(span) && unsureKeys.has(spanKey(span)); }
 
   function markChangedSpansReviewed(previousSpans) {
     const before = new Set(previousSpans.map(spanKey));
@@ -1440,25 +1442,6 @@
 
   let listedSpans = null;
   let scrolledTo = -1;
-  let checkedClipsOpen = false;
-
-  function groupedClips(items) {
-    // While clips are left to check, those come first and the rest fold under one line.
-    const left = items.filter((item) => item.classList.contains("check"));
-    if (document.body.dataset.step !== "clips" || !left.length) return items;
-    const fold = document.createElement("li");
-    fold.className = "fold";
-    const done = items.filter((item) => !left.includes(item));
-    const showDone = () => {
-      fold.textContent = `${checkedClipsOpen ? "▾" : "▸"} Nothing to do (${done.length})`;
-      for (const item of done) item.hidden = !checkedClipsOpen;
-    };
-    fold.addEventListener("click", () => { checkedClipsOpen = !checkedClipsOpen; showDone(); });
-    showDone();
-    const heading = Object.assign(document.createElement("li"), { className: "fold", textContent: `To check (${left.length})` });
-    return [heading, ...left, fold, ...done];
-  }
-
   function renderClipList() {
     const list = document.getElementById("clipList");
     const signature = JSON.stringify(autoSpans) + autoSpans.filter(needsCheck).map(spanKey).join();
@@ -1467,20 +1450,22 @@
       const items = autoSpans.map((span, index) => {
         const item = document.createElement("li");
         item.dataset.index = index;
-        if (needsCheck(span)) item.className = "check";
+        item.classList.toggle("check", isUnsure(span));
+        item.classList.toggle("reviewed", !needsCheck(span));
         item.innerHTML = `<span>${index + 1}. ${clock(span.start)}</span><span class="length">${(span.end - span.start).toFixed(1)} s</span>`;
         item.addEventListener("click", () => {
           if (!adjusting) selectClip(index, true);
         });
         return item;
       });
-      list.replaceChildren(...groupedClips(items));
+      list.replaceChildren(...items);
     }
     for (const item of list.querySelectorAll("[data-index]")) item.classList.toggle("selected", Number(item.dataset.index) === selected);
     const current = list.querySelector(`[data-index="${selected}"]`);
     if (current && selected !== scrolledTo) current.scrollIntoView({ block: "nearest" });
     scrolledTo = selected;
-    document.getElementById("clipListTitle").textContent = `Clips (${autoSpans.length})`;
+    const left = autoSpans.filter(needsCheck).length;
+    document.getElementById("clipListTitle").textContent = `Clips (${autoSpans.length})${left ? ` \u00b7 ${left} to check` : ""}`;
   }
 
   function renderClipText() {
@@ -5564,6 +5549,7 @@
     autoSpans = data.spans;
     rejectedSpans = data.rejected || [];
     checkKeys = new Set((data.check || []).map(spanKey));
+    unsureKeys = new Set((data.unsure || []).map(spanKey));
     playWindows = data.play || [];
     reviewedKeys = new Set((data.reviewed || []).map(spanKey));
     trim = {

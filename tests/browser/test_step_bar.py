@@ -117,7 +117,7 @@ def test_clips_step_waits_until_every_clip_is_checked(page: Page, match: Match) 
     page.goto(f"{match.address}/edit?video={VIDEO_ID}&step=clips")
     onward = page.get_by_role("button", name="Next: Name everyone")  # the players are already found
     expect(onward).to_be_disabled()
-    page.get_by_role("button", name="Go to the next one to check").click()
+    page.get_by_role("button", name="Go to the next clip").click()
     page.keyboard.press("l")
     expect(onward).to_be_enabled(timeout=2000)  # at once, not at the bar's next look every 5 seconds
 

@@ -62,7 +62,7 @@ from vball_footage.export import (
 )
 from vball_footage.fill_names import names_to_fill
 from vball_footage.find_players_job import FindPlayersJob
-from vball_footage.guide import clips_to_check, finish_step, guide_state
+from vball_footage.guide import clips_to_check, finish_step, guide_state, unsure_clips
 from vball_footage.known_gym import FittedVideo, known_court
 from vball_footage.known_looks import (
     guess_on_team,
@@ -1357,7 +1357,8 @@ def _read_state(files: EditorFiles) -> str:
         "spans": spans,
         "rejected": saved.get("rejected", []),
         "reviewed": saved.get("reviewed", []),
-        "check": clips_to_check(files.ball_track, spans, saved.get("reviewed", [])),
+        "check": clips_to_check(files.spans_json.parent, files.ball_track, saved),
+        "unsure": unsure_clips(files.ball_track, spans, saved.get("reviewed", [])),
         "play": play_windows(files.ball_track, spans),
     })
 

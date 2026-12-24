@@ -35,6 +35,11 @@ def _shown_seconds(page: Page) -> tuple[float, float]:
     return start, end
 
 
+def _nothing_reviewed(match: Match) -> None:
+    path = match.review / "spans.json"
+    path.write_text(json.dumps(json.loads(path.read_text()) | {"reviewed": []}))
+
+
 def _spans(match: Match) -> list[dict[str, float]]:
     return json.loads((match.review / "spans.json").read_text())["spans"]
 
@@ -125,3 +130,26 @@ def test_not_a_clip_goes_on_to_the_next_one_to_check(clips: Page) -> None:
     with clips.expect_response("**/api/spans"):
         clips.keyboard.press("x")
     assert clips.evaluate("spanKey(autoSpans[selected])") == third
+
+
+def test_every_clip_of_a_new_video_is_gone_through_in_order(page: Page, match: Match) -> None:
+    # Only the clips the cutter was unsure of used to be asked about, and it is wrong about others too.
+    match.forget("roster.json")
+    (match.review / "guide.json").write_text(json.dumps({"finished": ["trim"]}))
+    _nothing_reviewed(match)
+    page.goto(f"{match.address}/edit?video={VIDEO_ID}&step=clips")
+    onward = page.get_by_role("button", name="Next: ")
+    for number in (1, 2, 3):
+        expect(page.locator("#clipText")).to_contain_text(f"{number} of 3")
+        expect(page.locator("#clipListTitle")).to_contain_text(f"{4 - number} to check")
+        expect(onward).to_be_disabled()
+        page.keyboard.press("l")
+    expect(page.locator("#clipList li.reviewed")).to_have_count(3)
+    expect(page.locator("#clipListTitle")).to_have_text("Clips (3)")
+    expect(onward).to_be_enabled(timeout=2000)
+
+
+def test_a_video_with_names_does_not_ask_for_its_clips_again(page: Page, match: Match) -> None:
+    _nothing_reviewed(match)
+    page.goto(f"{match.address}/edit?video={VIDEO_ID}&step=clips")
+    expect(page.locator("#clipListTitle")).to_have_text("Clips (3)")

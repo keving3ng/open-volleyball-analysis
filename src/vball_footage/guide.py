@@ -62,7 +62,7 @@ class Step:
     progress: str
 
 
-def clips_to_check(ball_track: Path | None, spans: list[dict[str, float]],
+def unsure_clips(ball_track: Path | None, spans: list[dict[str, float]],
                    reviewed: list[dict[str, float]]) -> list[dict[str, float]]:
     """Saved clips with little fast ball that nobody has reviewed yet; empty when there is no ball track."""
     if ball_track is None or not ball_track.exists():
@@ -72,6 +72,16 @@ def clips_to_check(ball_track: Path | None, spans: list[dict[str, float]],
     as_spans = [Span(float(span["start"]), float(span["end"])) for span in unreviewed]
     seconds = fast_ball_seconds(read_ball_track(ball_track), as_spans)
     return [span for span, fast in zip(unreviewed, seconds, strict=True) if fast < CHECK_FAST_BALL_SECONDS]
+
+
+def clips_to_check(review: Path, ball_track: Path | None, saved: dict[str, list[dict[str, float]]]) -> list[dict[str, float]]:
+    """Saved clips a person still has to look at: every one not reviewed yet. Once people are named the clips are settled,
+    as they were in videos finished when only the unsure ones were asked about, so then it is only those."""
+    spans, reviewed = saved.get("spans", []), saved.get("reviewed", [])
+    if read_roster(review / ROSTER_FILE_NAME).players:
+        return unsure_clips(ball_track, spans, reviewed)
+    done = {(float(span["start"]), float(span["end"])) for span in reviewed}
+    return [span for span in spans if (float(span["start"]), float(span["end"])) not in done]
 
 
 def _has_colours(detections: Path) -> bool:
@@ -136,7 +146,7 @@ def _progress_as_of(review: Path, ball_track: Path | None, changed: frozenset[tu
         court_saved=(review / COURT_FILE_NAME).exists(),
         trimmed=_is_trimmed(review / TRIM_FILE_NAME),
         clips=len(spans),
-        clips_to_check=len(clips_to_check(ball_track, spans, saved.get("reviewed", []))),
+        clips_to_check=len(clips_to_check(review, ball_track, saved)),
         players_found=found,
         share_named=share,
         rallies=sum(label_for((float(span["start"]), float(span["end"])), outcomes) is not None

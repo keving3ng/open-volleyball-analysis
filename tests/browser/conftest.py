@@ -103,7 +103,8 @@ def match(tmp_path: Path, video: Path) -> Iterator[Match]:
     shutil.copy(video, review / "scrub_proxy.mp4")
     (review / "video_id.txt").write_text(VIDEO_ID)
     (review / "spans.json").write_text(json.dumps(
-        {"duration": VIDEO_SECONDS, "spans": [{"start": start, "end": end} for start, end in HITS]}))
+        {"duration": VIDEO_SECONDS, "spans": [{"start": start, "end": end} for start, end in HITS],
+         "reviewed": [{"start": start, "end": end} for start, end in HITS]}))
     (review / "guide.json").write_text(json.dumps({"finished": STEPS_BEFORE_RALLIES}))
     write_ball_track(_ball_track(), review / "ball_track.csv")
     write_court_maps([CourtMap(((200, 1000), (1700, 1000), (1300, 550), (600, 550)), ((400, 300), (1500, 300)))],

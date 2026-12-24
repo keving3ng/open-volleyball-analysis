@@ -365,7 +365,7 @@ def test_a_number_key_on_a_replayed_rally_asks_who_won_and_saves_nothing_yet(ral
     rally.keyboard.press("1")
     rally.wait_for_timeout(300)
     assert puts == []
-    expect(rally.locator("#guessNote")).to_contain_text("Who won?")
+    expect(rally.locator("#guessNote")).to_contain_text("side won. Enter takes it.")
     assert rally.evaluate("[rallies[0].winner, rallies[0].how]") == ["none", "replayed"]
 
 

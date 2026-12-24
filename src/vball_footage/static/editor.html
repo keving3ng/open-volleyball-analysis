@@ -5399,7 +5399,8 @@
   document.getElementById("reviewZoom").addEventListener("click", closeReviewZoom);
   // A clicked button on a picture would keep the focus, and Enter would press it again instead of confirming.
   document.getElementById("reviewTiles").addEventListener("click", (event) => {
-    if (event.detail > 0) document.getElementById("guessCommit").focus({ preventScroll: true });  // by mouse, not by key
+    const isTypingBox = event.target.matches(".reviewWho");  // it keeps the focus, to be typed in
+    if (event.detail > 0 && !isTypingBox) document.getElementById("guessCommit").focus({ preventScroll: true });  // by mouse, not by key
   }, { capture: true });
   document.addEventListener("keydown", (event) => {
     // Esc closes the bigger picture first, not the whole check: handled before the dialog sees the key.

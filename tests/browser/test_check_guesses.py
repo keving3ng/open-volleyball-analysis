@@ -38,7 +38,8 @@ def _confirm(page: Page) -> None:
 
 def test_typing_who_it_is_names_them_that(guesses: Page, match: Match) -> None:
     track = _open(guesses, match)
-    guesses.locator(".reviewWho").first.fill("Somebody New")
+    guesses.locator(".reviewWho").first.click()
+    guesses.keyboard.type("Somebody New")
     guesses.keyboard.press("Enter")
     expect(guesses.locator("#guessCommit")).to_be_focused()
     _confirm(guesses)

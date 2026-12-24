@@ -20,15 +20,15 @@
     .teams .who.ours { border-color: #81c995; } .teams .who.ours span { background: #81c995; }
     .teams .who.theirs { border-color: #ffa657; } .teams .who.theirs span { background: #ffa657; }
     .teams .who.pointed { border-color: #ffdc3c; border-width: 4px; z-index: 1; } .teams .who.pointed span { background: #ffdc3c; }
-    .teams .side { border: 1px dashed #5a5f67; border-radius: 8px; padding: 8px; margin-bottom: 10px; min-height: 58px; }
-    .teams .side.over { border-color: #8ab4f8; background: #8ab4f822; }
-    .teams .side h2 { font-size: 13px; margin: 0 0 6px; }
-    .teams .side.ours h2 { color: #81c995; } .teams .side.theirs h2 { color: #ffa657; }
-    .teams .player { display: flex; gap: 8px; align-items: center; padding: 4px 8px; margin-bottom: 4px; background: #2a2d32; border: 1px solid #44484f;
+    .teams .teamSide { border: 1px dashed #5a5f67; border-radius: 8px; padding: 8px; margin-bottom: 10px; min-height: 58px; }
+    .teams .teamSide.over { border-color: #8ab4f8; background: #8ab4f822; }
+    .teams .teamSide h2 { font-size: 13px; margin: 0 0 6px; }
+    .teams .teamSide.ours h2 { color: #81c995; } .teams .teamSide.theirs h2 { color: #ffa657; }
+    .teams .teamPlayer { display: flex; gap: 8px; align-items: center; padding: 4px 8px; margin-bottom: 4px; background: #2a2d32; border: 1px solid #44484f;
       border-radius: 6px; cursor: grab; }
-    .teams .player .name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .teams .teamPlayer .teamPlayerName { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .teams :is(button, select) { background: #2a2d32; color: #e8e8e8; border: 1px solid #5a5f67; border-radius: 6px; padding: 5px 9px; font: inherit; cursor: pointer; }
-    .teams .player :is(button, select) { padding: 2px 6px; font-size: 12px; }
+    .teams .teamPlayer :is(button, select) { padding: 2px 6px; font-size: 12px; }
     .teams .teamsButtons { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 12px; }
     .teams .teamsButtons label { flex: 1; }
     .teams button.main { background: #8ab4f8; border-color: #8ab4f8; color: #10131a; font-weight: 600; }
@@ -90,7 +90,7 @@
   }
 
   function rowFor(name) {
-    const row = element("div", "player");
+    const row = element("div", "teamPlayer");
     row.draggable = true;
     row.addEventListener("dragstart", (event) => event.dataTransfer.setData("text/plain", name));
     row.addEventListener("pointerenter", () => { pointed = name; markPointed(); });
@@ -99,12 +99,12 @@
     const swap = button("⇄", () => move(name, other));
     swap.title = other === "ours" ? "Move to your team" : "Move to the other team";
     swap.setAttribute("aria-label", `${swap.title}: ${name}`);
-    row.append(element("span", "name", name), positionFor(name), swap);
+    row.append(element("span", "teamPlayerName", name), positionFor(name), swap);
     return row;
   }
 
   function boxOfSide(side) {
-    const box = element("div", `side ${side}`);
+    const box = element("div", `teamSide ${side}`);
     box.append(element("h2", "", titleOf(side)), ...namesOn(side).map(rowFor));
     box.addEventListener("dragover", (event) => { event.preventDefault(); box.classList.add("over"); });
     box.addEventListener("dragleave", () => box.classList.remove("over"));

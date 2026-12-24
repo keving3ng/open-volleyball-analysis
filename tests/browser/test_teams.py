@@ -25,19 +25,19 @@ def _open(page: Page, match: Match, path: str = "/rallies?step=rallies", **chang
 @pytest.mark.parametrize("path", ["/edit?step=clips", "/people?step=names", "/edit?mode=players&step=guesses", "/rallies?step=rallies", "/stats?step=stats"])
 def test_it_opens_from_any_step(page: Page, match: Match, path: str) -> None:
     _open(page, match, path)
-    expect(page.locator(".teams .side.ours")).to_contain_text("Your team, near side in this picture (1)")
+    expect(page.locator(".teams .teamSide.ours")).to_contain_text("Your team, near side in this picture (1)")
     page.unroute_all(behavior="wait")
 
 
 def test_dragging_and_the_arrows_move_people_and_saving_keeps_it(page: Page, match: Match) -> None:
     _open(page, match)
-    ours, theirs = page.locator(".teams .side.ours"), page.locator(".teams .side.theirs")
-    page.locator(".teams .player", has_text="Cy").drag_to(theirs)
+    ours, theirs = page.locator(".teams .teamSide.ours"), page.locator(".teams .teamSide.theirs")
+    page.locator(".teams .teamPlayer", has_text="Cy").drag_to(theirs)
     expect(theirs).to_contain_text("Cy")
     page.get_by_role("button", name="Move to the other team: Ana").click()
     page.get_by_role("button", name="Move to your team: Zed").click()
     expect(ours).to_contain_text("Zed")
-    expect(page.locator(".teams .side.none")).to_be_hidden()
+    expect(page.locator(".teams .teamSide.none")).to_be_hidden()
     expect(page.locator(".teams .who.theirs")).to_contain_text("Ana")
     page.get_by_label("Position of Zed").select_option("setter")
     page.get_by_label("I can name everyone").check()

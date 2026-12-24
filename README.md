@@ -118,13 +118,14 @@ The **Fit the court** step jumps to the clearest moment it can find (fewest peop
 trimmed off before and after the match). For a new video, click the two net posts, level with the top of the net, and
 where each meets the floor; press **Can’t see it** for one that is hidden. From those, `court_camera.js` works out
 about where the camera stands, and draws a full court and net as it would see them. Then drag any yellow line or dot
-onto the paint. What you place is held there (a filled dot; click it to let it go) and the rest of the court follows, so
-corners outside the picture never need placing. A held place that can't be right together with the others turns red.
+onto the paint. The rest of the court follows, so corners outside the picture never need placing. Once three are placed,
+only what you drag moves. The saved corners are those of the real court that fits every dot best; a dot that can't be
+right together with the others turns red, and a click puts it where they say.
 **Start over** places the court again from the posts, and keeps the old one until you finish.
 
 The court sticks to painted lines close to where you drag (hold Alt to place it freely); **Find lines in this frame**
 (`J`), under **More**, shows all of them. Changes save by themselves. The court is taken to be 18 by 9 m unless you fill in
-its size, also under **More**, and may still bend a little to meet the paint.
+its size, also under **More**.
 The court is saved to `review/court.json`, and later steps use it to tell which side of the net, which
 zone, and in or out. If the camera was knocked or moved partway through, go to that moment and press **Camera
 moved here**: the fit from then on becomes its own, placed the same way, and seeking across

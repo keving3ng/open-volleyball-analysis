@@ -21,7 +21,14 @@
   .pictures img { cursor: pointer; }
   .pictures img.someoneElse { outline: 3px solid #e53935; outline-offset: -3px; opacity: 0.6; }
   .line { display: flex; gap: 6px; margin-top: 8px; align-items: center; }
-  .line input { flex: 1; min-width: 0; background: #111; color: #fff; border: 1px solid #44484f; border-radius: 6px; padding: 8px; font: inherit; }
+  .nameBox { flex: 1; min-width: 0; position: relative; }
+  .nameBox ul { position: absolute; left: 0; right: 0; top: calc(100% + 4px); z-index: 2; margin: 0; padding: 4px; list-style: none;
+    background: #2a2d32; border: 1px solid #5a5f67; border-radius: 6px; box-shadow: 0 6px 18px #000a; max-height: 260px; overflow: auto; }
+  .nameBox ul[hidden] { display: none; }
+  .nameBox li { padding: 7px 8px; border-radius: 4px; cursor: pointer; }
+  .nameBox li[aria-selected="true"] { background: #8ab4f8; color: #10131a; }
+  .nameBox li:hover:not([aria-selected="true"]) { background: #3a3e45; }
+  .line input { width: 100%; box-sizing: border-box; background: #111; color: #fff; border: 1px solid #44484f; border-radius: 6px; padding: 8px; font: inherit; }
   button { background: #2a2d32; color: #e8e8e8; border: 1px solid #44484f; border-radius: 6px; padding: 8px 10px; font: inherit; cursor: pointer; }
   button:hover { border-color: #8ab4f8; }
   button.picked { background: #8ab4f8; color: #000; }
@@ -34,12 +41,13 @@
   <button id="fill" hidden>Fill in the rest</button>
   <button id="undoFill" hidden>Undo</button>
 </header>
-<datalist id="names"></datalist>
 <div class="cards" id="cards"></div>
 <script>
   let canFill = false;  // two people named before the page opened: one isn't enough to tell people apart
   let namedBefore = 0;  // people named before the page opened: their cards aren't shown again
   let cards = [];  // { pictures, shirt, element, answer }: a picture carries the clips it stands for
+
+  let namesUsed = [];  // in any video, the ones in most videos first
 
   function tracksOf(card) {
     return card.pictures.flatMap((picture) => picture.clips);
@@ -61,6 +69,121 @@
     card.element.replaceWith(...parts.map((part) => part.element));
     showProgress();
     parts[0].element.querySelector("input").focus();
+    parts[1].isTakenOut = true;
+    parts[1].notThem = card.name;  // taking them out says so
+    guessWho(parts[1]);
+  }
+
+  // ---- A guess at who was taken out of a card, from the people named so far.
+  async function rankedFor(picture) {
+    const response = await fetch(`/api/suggestions?start=${picture.t}&end=${picture.t}`).catch(() => null);
+    const found = response && response.ok ? await response.json().catch(() => null) : null;
+    return found && found.ready ? found.ranked[picture.track] || [] : [];
+  }
+
+  async function guessWho(card) {
+    await window.savesUnderWay();
+    const ranked = await Promise.all(card.pictures.map(rankedFor));
+    const alike = new Map();
+    ranked.forEach((choices, index) => {
+      for (const { name, score } of choices) alike.set(name, (alike.get(name) || 0) + score * card.pictures[index].seconds);
+    });
+    if (card.notThem) alike.delete(card.notThem);
+    const input = card.element.querySelector("input");
+    const isUntouched = !card.answer && !card.entered && !card.unsaved && input.value === (card.name || "");
+    if (!isUntouched) return;
+    if (!alike.size) {
+      card.isNobodyFree = namedBefore + namedPeople() > 1;
+      card.showAbout();
+      return;
+    }
+    card.name = [...alike].reduce((best, next) => (next[1] > best[1] ? next : best))[0];
+    input.value = card.name;
+    if (document.activeElement === input) input.select();  // typing another name replaces it
+    card.showAbout();
+  }
+
+  function guessAgain() {
+    // Whoever was taken out may be the person named just now.
+    for (const card of cards) if (card.isTakenOut && !card.answer) guessWho(card);
+  }
+
+  // ---- Finishing a name as it is typed: what the box says is always what Enter saves.
+  function namesLike(typed) {
+    const wanted = typed.toLowerCase();
+    const here = cards.map((card) => (card.answer ? card.answer.name : card.name)).filter(Boolean);
+    const all = [...new Set([...here, ...namesUsed])];  // people in this video first
+    const starts = all.filter((name) => name.toLowerCase().startsWith(wanted));
+    return [...starts, ...all.filter((name) => !starts.includes(name) && name.toLowerCase().includes(` ${wanted}`))];
+  }
+
+  function nameBox(card, input) {
+    const box = Object.assign(document.createElement("div"), { className: "nameBox" });
+    const list = Object.assign(document.createElement("ul"), { hidden: true });
+    list.setAttribute("role", "listbox");
+    input.setAttribute("role", "combobox");
+    input.setAttribute("aria-label", "Name");
+    let offered = [];
+
+    function close() {
+      list.hidden = true;
+      input.setAttribute("aria-expanded", "false");
+    }
+
+    function draw() {
+      list.replaceChildren(...offered.map(({ name, label }) => {
+        const option = Object.assign(document.createElement("li"), { textContent: label });
+        option.setAttribute("role", "option");
+        option.setAttribute("aria-selected", String(name === input.value));
+        option.addEventListener("mousedown", (event) => event.preventDefault());  // keeps the box in focus, so leaving it saves nothing
+        option.addEventListener("click", () => { input.value = name; close(); nameCard(card, name); });
+        return option;
+      }));
+      list.hidden = offered.length === 0;
+      input.setAttribute("aria-expanded", String(!list.hidden));
+      const chosen = list.querySelector('[aria-selected="true"]');
+      if (chosen) chosen.scrollIntoView({ block: "nearest" });
+    }
+
+    function offer(typed) {
+      const names = namesLike(typed);
+      offered = names.map((name) => ({ name, label: name }));
+      const isKnown = names.some((name) => name.toLowerCase() === typed.toLowerCase());
+      if (typed && names.length && !isKnown) offered.push({ name: typed, label: `“${typed}” as a new name` });
+    }
+
+    function step(by) {
+      if (list.hidden) offer("");
+      if (!offered.length) return;
+      const at = offered.findIndex(({ name }) => name === input.value);
+      const next = at < 0 && by < 0 ? offered.length - 1 : (at + by + offered.length) % offered.length;
+      input.value = offered[next].name;
+      card.unsaved = null;
+      draw();
+    }
+
+    input.addEventListener("input", (event) => {
+      const typed = input.value.trim();
+      if (!typed || event.isComposing) { close(); return; }
+      offer(typed);
+      const [first] = namesLike(typed);
+      const isTypingOn = event.inputType === "insertText" && input.selectionEnd === input.value.length && input.value === input.value.trimStart();
+      if (isTypingOn && first && first.toLowerCase().startsWith(input.value.toLowerCase())) {
+        const { length } = input.value;
+        input.value = first;
+        input.setSelectionRange(length, first.length);  // the part filled in: typing on replaces it, Backspace takes it off
+      }
+      draw();
+    });
+    input.addEventListener("keydown", (event) => {
+      if (event.isComposing) return;
+      if (event.key === "ArrowDown" || event.key === "ArrowUp") { event.preventDefault(); step(event.key === "ArrowDown" ? 1 : -1); }
+      if (event.key === "Escape" || event.key === "Enter") close();
+    });
+    input.addEventListener("click", () => { offer(""); draw(); });
+    input.addEventListener("blur", close);
+    box.append(input, list);
+    return box;
   }
 
   function makeCard({ pictures, shirt, name }) {
@@ -195,9 +318,8 @@
     focusNext(card);  // at once: the next name can be typed while this one is saved
     await saveAnswer(card, { name });
     card.entered = null;
-    if (![...document.getElementById("names").options].some((option) => option.value === name)) {
-      document.getElementById("names").append(new Option(name));
-    }
+    if (!namesUsed.includes(name)) namesUsed.push(name);
+    guessAgain();
   }
 
   function isNameUnsaved(card) {
@@ -261,7 +383,6 @@
     }));
     const line = Object.assign(document.createElement("div"), { className: "line" });
     const input = Object.assign(document.createElement("input"), { placeholder: "Name", maxLength: 60, autocomplete: "off", value: card.name || "" });
-    input.setAttribute("list", "names");
     input.addEventListener("keydown", (event) => {
       if (event.key !== "Enter" || event.isComposing) return;
       event.preventDefault();
@@ -275,9 +396,10 @@
       button.addEventListener("click", () => whileUnderWay(setAside(card, aside)));
       return button;
     });
-    line.append(input, split, ...buttons);
-    const about = Object.assign(document.createElement("div"), { className: "note",
-      textContent: `${card.name ? `Looks like ${card.name}: press Enter if so · ` : ""}${clock(secondsOf(card))} on court in ${tracksOf(card).length} clips` });
+    line.append(nameBox(card, input), split, ...buttons);
+    const about = Object.assign(document.createElement("div"), { className: "note" });
+    card.showAbout = () => { about.textContent = `${card.name ? `Looks like ${card.name}: press Enter if so · ` : ""}${!card.name && card.isNobodyFree ? "No guess: everyone named so far is somewhere else at that moment · " : ""}${clock(secondsOf(card))} on court in ${tracksOf(card).length} clips`; };
+    card.showAbout();
     element.append(pictures, line, about);
     return element;
   }
@@ -317,7 +439,7 @@
     if (!answer) { document.getElementById("progress").textContent = "Couldn't load: reload the page to try again."; return false; }
     const { state } = answer;
     namesVersion = answer.version;
-    document.getElementById("names").replaceChildren(...state.names.map((name) => new Option(name)));
+    namesUsed = state.names;
     if (!state.ready) {
       document.getElementById("progress").textContent = "This video needs its players tracked again before people can be grouped.";
       return false;

@@ -140,7 +140,8 @@ guesses are still being prepared.
 
 **Name everyone** shows one card per person, most seen first, each with pictures from their most different clips.
 Type a name and press Enter, and every clip on the card gets it. **Other team** sets a card aside with every other
-card in the same bright shirt. If a card shows two people, click the other person's pictures and press **Split**. A
+card in the same bright shirt. If a card shows two people, click the other person's pictures and press **Split**: whoever was
+taken out gets a guess from the people named so far. Names used before are finished as you type. A
 card that is mostly someone you've already named offers their name; press Enter if it's right. The pictured clips
 count as checked; the rest are accepted guesses. Clips that aren't clearly anyone are left unnamed. Fit the court
 first, so spectators get no card.
@@ -150,8 +151,8 @@ card. It solves the whole video together: nobody can be in two places at once, a
 from their surest clips. Anyone you didn't name stays unnamed. Undo takes the last fill back.
 
 **Check guesses** shows one player's photo beside everyone left to name whose likeliest guess is them, across the
-whole video, least sure first. Press × on the ones that aren't them (Shift+× takes out a run), **Bad box** where the
-box misses the person, **Other team / spectator** for someone you don't need named, or "or …" when it's the next
+whole video, least sure first. Click the ones that are someone else (Shift+click takes out a run), **Bad box** where the
+box misses the person, **Other team** or **Not playing** to set someone aside for good, or "or …" when it's the next
 likeliest player instead; Enter names the rest. ⤢ shows that stretch bigger, at six moments. Those you took out come
 back under their next guess, and that player is never guessed for them again.
 

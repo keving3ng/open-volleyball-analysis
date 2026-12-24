@@ -205,32 +205,33 @@
   .reviewHead .rosterHint { max-width: 62ch; margin: 0; }
   .reviewHead img { height: 120px; border-radius: 4px; background: #000; outline: 3px solid #4caf50; }
   .reviewTiles { display: flex; flex-wrap: wrap; gap: 14px; max-height: 64vh; overflow-y: auto; margin: 14px 0; padding: 3px; }
-  .reviewUnder { display: flex; flex-wrap: wrap; gap: 3px; }
-  .reviewTile .reviewUnder button { flex: 1 1 auto; padding: 4px 3px; white-space: nowrap; }
-  .reviewTile .reviewUnder .reviewOther { flex-basis: 100%; white-space: normal; }
-  .reviewTile { position: relative; cursor: pointer; width: 134px; display: flex; flex-direction: column; gap: 5px; }
-  .reviewTile img { height: 200px; width: 134px; object-fit: cover; border-radius: 6px; background: #000; display: block; }
+  .reviewUnder { display: grid; grid-template-columns: 1fr 1fr; gap: 3px; }
+  .reviewTile .reviewUnder button { padding: 4px 0; white-space: nowrap; font-size: 11px; }
+  .reviewTile .reviewUnder .reviewOther { grid-column: 1 / -1; white-space: normal; }
+  .reviewTile { position: relative; cursor: pointer; width: 148px; display: flex; flex-direction: column; gap: 5px; }
+  .reviewTile img { height: 200px; width: 148px; object-fit: cover; border-radius: 6px; background: #000; display: block; }
   .reviewTile.notThem img { opacity: 0.35; outline: 3px solid #e53935; }
-  .reviewTile.notThem::after { content: "✕"; position: absolute; top: 0; left: 0; width: 134px; height: 200px; display: flex;
+  .reviewTile.notThem::after { content: "✕"; position: absolute; top: 0; left: 0; width: 148px; height: 200px; display: flex;
     align-items: center; justify-content: center; font-size: 44px; color: #e53935; pointer-events: none; }
   .reviewTile.bad img { opacity: 0.35; outline: 3px solid #ffdc3c; }
-  .reviewTile.bad::after { content: "bad box"; position: absolute; top: 0; left: 0; width: 134px; height: 200px; display: flex;
+  .reviewTile.bad::after { content: "bad box"; position: absolute; top: 0; left: 0; width: 148px; height: 200px; display: flex;
     align-items: center; justify-content: center; color: #ffdc3c; font-size: 14px; pointer-events: none; }
-  /* Only × and ⤢ sit on the picture, in its corners; everything else is below it, so nothing hides the person. */
+  /* Only ⤢ sits on the picture, in its corner; everything else is below it, so nothing hides the person. */
   .reviewTile button { color: #e8e8e8; background: #2a2e33; border: 1px solid #555; border-radius: 5px;
     font-size: 12px; padding: 4px 6px; line-height: 1.25; }
-  .reviewTile .reviewNot, .reviewTile .reviewExpand { position: absolute; top: 5px; z-index: 1; width: 26px; height: 26px;
+  .reviewTile .reviewExpand { position: absolute; top: 5px; z-index: 1; width: 26px; height: 26px;
     padding: 0; background: rgba(0,0,0,0.65); border-color: rgba(255,255,255,0.7); color: #fff; }
-  .reviewTile .reviewNot { left: 5px; font-size: 15px; border-radius: 13px; }
   .reviewTile .reviewExpand { right: 5px; font-size: 13px; }
   .reviewTile.notThem .reviewNot { background: #e53935; border-color: #e53935; }
   .reviewTile.bad .reviewBad { background: #ffdc3c; color: #000; border-color: #ffdc3c; }
   .reviewTile .reviewOther { overflow-wrap: anywhere; }
   .reviewTile.other img { opacity: 0.35; outline: 3px solid #42a5f5; }
-  .reviewTile.opponent img { opacity: 0.35; outline: 3px solid #9e9e9e; }
-  .reviewTile.opponent::after { content: "not on your team"; position: absolute; top: 0; left: 0; width: 134px; height: 200px; display: flex;
+  .reviewTile:is(.opponent, .watching) img { opacity: 0.35; outline: 3px solid #9e9e9e; }
+  .reviewTile.watching::after { content: "not playing"; }
+  .reviewTile.opponent::after { content: "not on your team"; }
+  .reviewTile:is(.opponent, .watching)::after { position: absolute; top: 0; left: 0; width: 148px; height: 200px; display: flex;
     align-items: center; justify-content: center; color: #e0e0e0; font-size: 14px; pointer-events: none; }
-  .reviewTile.opponent .reviewOpponent { background: #9e9e9e; color: #000; border-color: #9e9e9e; }
+  .reviewTile.opponent .reviewOpponent, .reviewTile.watching .reviewWatching { background: #9e9e9e; color: #000; border-color: #9e9e9e; }
   .reviewTile.other .reviewOther { background: #42a5f5; color: #000; border-color: #42a5f5; }
   .reviewZoom { position: absolute; inset: 0; z-index: 2; background: rgba(15,17,20,0.94); display: flex;
     flex-direction: column; align-items: center; justify-content: center; gap: 10px; cursor: zoom-out; }
@@ -606,7 +607,7 @@
     <img id="reviewPhoto" alt="">
     <div>
       <h3 id="reviewTitle">Check guesses by player</h3>
-      <p class="rosterHint">Click a picture to take it out; Shift+× takes out a run. “or …” gives it to that player instead.</p>
+      <p class="rosterHint">Click a picture when it’s someone else; Shift+click takes out a run. “or …” gives it to that player instead.</p>
     </div>
   </div>
   <div id="reviewTiles" class="reviewTiles"></div>
@@ -1254,7 +1255,7 @@
   // For newer_version.js, which opens this page again after an update. The address already says where it is.
   window.canUndo = () => undoOrder.length > 0;
   window.hasWorkInHand = () => clipsUnsaved || courtProblem !== "" || Boolean(placing?.answers.length) || isDraggingCourt || adjusting || drawing !== null || pendingDrawn !== null
-    || document.querySelector("#reviewTiles :is(.notThem, .other, .opponent, .bad)") !== null
+    || document.querySelector("#reviewTiles :is(.notThem, .other, .opponent, .watching, .bad)") !== null
     || !document.getElementById("reviewZoom").hidden || choosingPhotoFor.size > 0 || fixingPicturesOf.size > 0
     || (roster.players.length === 0 && rosterHistory.length > 0)  // all names cleared: only this page can bring them back
     || renderButton.disabled || renderStatus.querySelector("a") !== null;  // an export, or its link
@@ -3863,7 +3864,7 @@
     const photo = photoUrl(player);
     document.getElementById("reviewPhoto").hidden = !photo;
     if (photo) document.getElementById("reviewPhoto").src = photo;
-    lastReviewX = null;
+    lastTakenOut = null;
     document.getElementById("reviewZoom").hidden = true;
     document.getElementById("reviewTiles").replaceChildren(...tracks.map(reviewTile));
     document.getElementById("guessCommit").textContent = `Name the rest ${displayName(player)}`;
@@ -3882,7 +3883,7 @@
     return `/api/stretch?track=${track.id}&moments=1&n=${track.samples.length}&at=${time}&video=${document.documentElement.dataset.video || ""}`;
   }
 
-  let lastReviewX = null;  // the tile last taken out with ×, for Shift+× runs
+  let lastTakenOut = null;  // the tile last taken out, for Shift+click runs
 
   const EDGE_PX = 4;  // a box this close to the frame's edge shows only part of the person
 
@@ -3922,25 +3923,25 @@
     const time = reviewMoment(track);
     tile.dataset.time = time;
     tile.append(Object.assign(document.createElement("img"), { alt: "" }));  // showReviewPlayer loads it
-    const notThem = Object.assign(document.createElement("button"),
-      { className: "reviewNot", textContent: "×", title: "Not them (Shift+× takes out every one from the last ×)" });
-    notThem.addEventListener("click", (event) => {
+    const takeOut = (event) => {
       event.stopPropagation();
       const tiles = [...document.querySelectorAll("#reviewTiles .reviewTile")];
-      if (event.shiftKey && lastReviewX !== null) {
-        const from = Math.min(lastReviewX, index), to = Math.max(lastReviewX, index);
-        for (const other of tiles.slice(from, to + 1)) { other.classList.remove("other", "opponent"); other.classList.add("notThem"); }
+      if (event.shiftKey && lastTakenOut !== null) {
+        const from = Math.min(lastTakenOut, index), to = Math.max(lastTakenOut, index);
+        for (const other of tiles.slice(from, to + 1)) markTile(other, "notThem", true);
       } else {
-        tile.classList.remove("other", "opponent");
-        tile.classList.toggle("notThem");
+        markTile(tile, "notThem", !tile.classList.contains("notThem"));
       }
-      lastReviewX = index;
-    });
+      lastTakenOut = index;
+    };
+    const notThem = Object.assign(document.createElement("button"),
+      { className: "reviewNot", textContent: "Someone else", title: "Someone else on the team: they come back under another player (Shift+click takes out every one from the last)" });
+    notThem.addEventListener("click", takeOut);
     const bad = Object.assign(document.createElement("button"),
       { className: "reviewBad", textContent: "Bad box", title: "The box misses the person here: mark it, and leave them for later" });
     bad.addEventListener("click", (event) => {
       event.stopPropagation();
-      tile.classList.toggle("bad");
+      markTile(tile, "bad", !tile.classList.contains("bad"));
     });
     const expand = Object.assign(document.createElement("button"),
       { className: "reviewExpand", textContent: "⤢", title: "See this stretch bigger, at six moments" });
@@ -3949,19 +3950,32 @@
       document.getElementById("reviewZoomImage").src = stripUrl(track);
       document.getElementById("reviewZoom").hidden = false;
     });
-    const opponent = Object.assign(document.createElement("button"),
-      { className: "reviewOpponent", textContent: "Other team", title: "An opponent or someone you don't need named: set them aside for good" });
-    opponent.addEventListener("click", (event) => {
-      event.stopPropagation();
-      tile.classList.remove("other", "notThem", "bad");
-      tile.classList.toggle("opponent");
-    });
-    tile.addEventListener("click", () => { tile.classList.remove("other", "opponent"); tile.classList.toggle("notThem"); });
+    const opponent = asideButton(tile, "opponent", { className: "reviewOpponent", textContent: "Other team", title: "An opponent: set them aside for good" });
+    const watching = asideButton(tile, "watching", { className: "reviewWatching", textContent: "Not playing",
+      title: "A spectator, or someone waiting to play: set them aside for good, so they are never offered as anyone again" });
+    tile.addEventListener("click", takeOut);
     const second = playerById(reviewSecondGuess.get(track.id));
     const under = Object.assign(document.createElement("div"), { className: "reviewUnder" });
-    under.append(bad, opponent, ...(second ? [otherPlayerButton(tile, second)] : []));
-    tile.append(notThem, expand, under);
+    under.append(notThem, opponent, watching, bad, ...(second ? [otherPlayerButton(tile, second)] : []));
+    tile.append(expand, under);
     return tile;
+  }
+
+  const TILE_MARKS = ["other", "notThem", "bad", "opponent", "watching"];
+
+  function markTile(tile, mark, isOn) {
+    // One answer at a time: the last one pressed counts.
+    tile.classList.remove(...TILE_MARKS);
+    tile.classList.toggle(mark, isOn);
+  }
+
+  function asideButton(tile, mark, look) {
+    const button = Object.assign(document.createElement("button"), look);
+    button.addEventListener("click", (event) => {
+      event.stopPropagation();
+      markTile(tile, mark, !tile.classList.contains(mark));
+    });
+    return button;
   }
 
   function otherPlayerButton(tile, player) {
@@ -3971,8 +3985,7 @@
     tile.dataset.other = player.id;
     button.addEventListener("click", (event) => {
       event.stopPropagation();
-      tile.classList.remove("notThem", "opponent");
-      tile.classList.toggle("other");
+      markTile(tile, "other", !tile.classList.contains("other"));
     });
     return button;
   }
@@ -3996,6 +4009,10 @@
       if (tile.classList.contains("notThem")) { roster.not_them.push({ track: track.id, player: player.id }); continue; }
       if (tile.classList.contains("opponent")) {
         if (!roster.other_team.includes(track.id)) roster.other_team.push(track.id);
+        continue;
+      }
+      if (tile.classList.contains("watching")) {
+        if (!roster.not_player.includes(track.id)) roster.not_player.push(track.id);
         continue;
       }
       const other = tile.classList.contains("other") ? playerById(tile.dataset.other) : null;

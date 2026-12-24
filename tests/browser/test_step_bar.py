@@ -437,6 +437,21 @@ def test_guesses_step_waits_until_no_pictures_are_left(page: Page, match: Match)
     expect(onward).to_be_enabled()
 
 
+def test_a_spectator_can_be_set_aside_among_the_guesses(page: Page, match: Match) -> None:
+    _finished(match, "trim", "clips", "names")
+    page.route("**/api/stretch*", lambda route: route.abort())
+    page.goto(match.rallies_page)
+    page.wait_for_function("window.guessPicturesLeft && window.guessPicturesLeft() === 1")
+    for changed_mind in ("Someone else", "Other team", "Bad box"):
+        page.get_by_role("button", name=changed_mind, exact=True).last.click()
+    page.get_by_role("button", name="Not playing", exact=True).last.click()
+    page.locator("#guessCommit").click()
+    page.wait_for_function("window.guessPicturesLeft() === 0")
+    saved = json.loads((match.review / "roster.json").read_text())
+    assert saved["not_player"] == [4]
+    assert (saved["not_them"], saved["other_team"], saved["bad_boxes"]) == ([], [], [])
+
+
 def test_rallies_step_waits_for_every_rally(page: Page, match: Match) -> None:
     page.goto(match.rallies_page)
     page.wait_for_url("**/rallies?*step=rallies*")

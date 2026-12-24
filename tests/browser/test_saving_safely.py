@@ -113,7 +113,7 @@ def test_clip_changes_made_quickly_are_saved_in_order(page: Page, match: Match) 
     # Bug: a slow first save landed after a later one and put the older clips back.
     _delay_first(page, "PUT", "/api/spans", 1200)
     page.goto(f"{match.address}/edit?video={VIDEO_ID}&step=clips&t=20")
-    expect(page.locator("#rejectClip")).to_be_visible()
+    _wait_for_clips(page)
     page.keyboard.press("e")
     page.keyboard.press("e")
     page.wait_for_timeout(2500)
@@ -125,7 +125,7 @@ def test_a_clip_change_that_cannot_be_saved_says_so(page: Page, match: Match) ->
     # Bug: with the server not answering, nothing was said and the change was lost on reload.
     page.route("**/api/spans", lambda route: route.abort() if route.request.method == "PUT" else route.continue_())
     page.goto(f"{match.address}/edit?video={VIDEO_ID}&step=clips&t=20")
-    expect(page.locator("#rejectClip")).to_be_visible()
+    _wait_for_clips(page)
     page.keyboard.press("e")
     expect(page.locator("#snackbar")).to_contain_text("not saved")
 
@@ -136,7 +136,7 @@ def test_undo_takes_back_looks_right(page: Page, match: Match) -> None:
     spans["spans"].append({"start": 65.0, "end": 69.0})
     (match.review / "spans.json").write_text(json.dumps(spans))
     page.goto(f"{match.address}/edit?video={VIDEO_ID}&step=clips&t=66")
-    page.wait_for_function("lastSaved !== null && autoSpans.length > 0 && selected >= 0")
+    _wait_for_clips(page)
     with page.expect_response(lambda response: response.request.method == "PUT"):
         page.keyboard.press("l")
     assert json.loads((match.review / "spans.json").read_text())["reviewed"]
@@ -183,6 +183,10 @@ def test_rallies_labelled_in_another_tab_are_not_undone(page: Page, match: Match
     assert not refused.value.ok
     expect(page.locator("#touchTitle")).to_contain_text("changed in another tab")
     assert (match.review / "touches.json").read_text() == labelled
+
+
+def _wait_for_clips(page: Page) -> None:
+    page.wait_for_function("lastSaved !== null && autoSpans.length > 0 && selected >= 0")
 
 
 def _wait_for_court(page: Page) -> None:

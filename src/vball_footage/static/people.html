@@ -104,6 +104,7 @@
     412: "the names were changed in another tab. Reload this page, then do this again." };  // see guide.js and editor.py
   let whyNotSaved = NO_ANSWER;
   let namesVersion = "";  // the names this page last read or saved: the server refuses a change made from older ones
+  let isAnswerLost = false;  // a change may have been saved without this page hearing of it, so namesVersion may be old
   let lastSave = Promise.resolve();
 
   function putPeople(path, body) {
@@ -112,9 +113,14 @@
   }
 
   async function sendPeople(path, body) {
+    if (isAnswerLost) {
+      const latest = await readPeople();
+      if (latest) { namesVersion = latest.version; isAnswerLost = false; }
+    }
     const response = await fetch(path, { method: "PUT", headers: { "Content-Type": "application/json", "X-Version": namesVersion }, body: JSON.stringify(body),
       keepalive: true })  // goes through even when the page is left at once
       .catch(() => null);
+    if (!response) isAnswerLost = true;
     whyNotSaved = (response && WHY_NOT_SAVED[response.status]) || NO_ANSWER;
     if (response && response.ok) namesVersion = response.headers.get("X-Version");
     return response && response.ok ? response.json().catch(() => null) : null;  // null too when the answer was cut off

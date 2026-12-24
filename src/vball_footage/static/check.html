@@ -120,7 +120,7 @@
 
   // For newer_version.js, which opens this page again after an update.
   window.playsByItself = true;
-  window.hasWorkInHand = () => isSaving;
+  window.hasWorkInHand = () => isSaving || document.getElementById("problem").textContent !== "";
   window.placeNow = () => ({ doubt: doubts[current] ? doubts[current].key : null });
 
   function nextOpen(from) {

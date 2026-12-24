@@ -1217,7 +1217,9 @@
   // For newer_version.js, which opens this page again after an update. The address already says where it is.
   window.hasWorkInHand = () => clipsUnsaved || courtProblem !== "" || adjusting || drawing !== null || pendingDrawn !== null
     || document.querySelector("#reviewTiles :is(.notThem, .other, .opponent, .bad)") !== null
-    || !document.getElementById("reviewZoom").hidden || choosingPhotoFor.size > 0 || fixingPicturesOf.size > 0;
+    || !document.getElementById("reviewZoom").hidden || choosingPhotoFor.size > 0 || fixingPicturesOf.size > 0
+    || (roster.players.length === 0 && rosterHistory.length > 0)  // all names cleared: only this page can bring them back
+    || renderButton.disabled || renderStatus.querySelector("a") !== null;  // an export, or its link
 
   function dropClipsOutsideTrim() {
     // Clips wholly outside the trim go to "not a clip"; ones crossing its ends are cut at them.
@@ -4641,6 +4643,14 @@
     }
   }
 
+  async function showRunningRender() {
+    // One started before this page was opened again.
+    const response = await fetch("/api/render").catch(() => null);
+    if (!response?.ok || (await response.json()).state !== "running") return;
+    renderButton.disabled = true;
+    pollRender();
+  }
+
   renderButton.addEventListener("click", () => {
     renderEstimate();
     exportDialog.showModal();
@@ -4668,6 +4678,7 @@
 
   async function load() {
     showLibraryLink();
+    showRunningRender();
     const data = await readSaved("/api/spans");
     duration = data.duration;
     autoSpans = data.spans;

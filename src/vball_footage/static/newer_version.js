@@ -11,7 +11,7 @@
   const pageVersion = document.documentElement.dataset.version;
   const pageVideo = document.documentElement.dataset.video;
   let lastUsed = Date.now();
-  const TEXT_BOX = "input:not([type]), input[type=text], input[type=search], input[type=url], textarea";
+  const TEXT_BOX = "input:not([type]), input[type=text], input[type=search], input[type=url], input[type=number], textarea";
   let typedIn = null;  // a box not left since: leaving one saves what it says, or drops it
   let isChecking = false;
 
@@ -32,7 +32,10 @@
   const reload = Object.assign(document.createElement("button"), { textContent: "Reload" });
   reload.style.cssText = "margin-left: 10px; padding: 4px 10px; border-radius: 6px; border: 1px solid #5a5f67; background: #1e222a;"
     + " color: #e8e8e8; font: inherit; cursor: pointer;";
-  reload.addEventListener("click", async () => { await savesAnswered(); openAgain(); });
+  reload.addEventListener("click", async () => {
+    await savesAnswered();
+    if (!hasWorkInHand() || confirm("Something on this page isn't finished or saved. Reload anyway?")) openAgain();
+  });
   note.append("The app was updated.", reload);
 
   function savesAnswered() {
@@ -42,6 +45,10 @@
   function wouldAskBeforeLeaving() {
     // The page's own check for unsaved work, the one that asks before the tab is closed.
     return !window.dispatchEvent(new Event("beforeunload", { cancelable: true }));
+  }
+
+  function hasWorkInHand() {
+    return Boolean(window.hasWorkInHand && window.hasWorkInHand());
   }
 
   function isWatching() {
@@ -54,7 +61,7 @@
       || (typedIn !== null && typedIn === document.activeElement)
       || document.querySelector("dialog:modal, :popover-open:not(#snackbar)") !== null
       || isWatching()
-      || Boolean(window.hasWorkInHand && window.hasWorkInHand())
+      || hasWorkInHand()
       || wouldAskBeforeLeaving();
   }
 

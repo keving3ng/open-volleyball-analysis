@@ -289,6 +289,39 @@ def test_a_name_entered_just_before_a_fill_is_saved_again_when_its_save_fails(pa
     assert [(kind, body.get("name")) for kind, body in sent] == [("answer", "Newbie"), ("answer", "Newbie"), ("fill", None)]
 
 
+def test_a_lost_answer_does_not_stop_the_next_names(page: Page, match: Match) -> None:
+    # Bug: the name was saved without the page hearing of it, so every name after it was refused as made from older ones.
+    match.forget("guide.json", "roster.json")
+    server = {"version": 1}
+    refused: list[str] = []
+
+    def answer(route: Route) -> None:
+        version = str(server["version"])
+        if route.request.method == "GET":
+            route.fulfill(json=_one_unnamed_card(), headers={"X-Version": version})
+            return
+        if route.request.headers["x-version"] != version:
+            refused.append(route.request.post_data_json["name"])
+            route.fulfill(status=412)
+            return
+        server["version"] += 1
+        if server["version"] == 2:  # noqa: PLR2004 - the first one: saved, but its answer is lost
+            route.abort()
+            return
+        route.fulfill(json={"saved": True}, headers={"X-Version": str(server["version"])})
+
+    page.route("**/api/people", answer)
+    page.goto(match.rallies_page)
+    page.wait_for_function("window.nobodyLeftToName && cards.length === 1")
+    box = page.get_by_placeholder("Name")
+    box.fill("Una")
+    box.press("Enter")
+    page.get_by_text("Not saved:").wait_for()
+    box.press("Enter")
+    page.wait_for_function("cards[0].answer !== null")
+    assert refused == []
+
+
 def _two_cards(page: Page, match: Match, shirt: str | None = None) -> tuple[list[dict], list[Route]]:
     """Open Name everyone with two cards. Answers are listed; those that set someone aside wait in the second list."""
     sent: list[dict] = []

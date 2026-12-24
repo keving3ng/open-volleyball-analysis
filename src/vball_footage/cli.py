@@ -35,6 +35,7 @@ from vball_footage.dead_time import (
     video_duration,
 )
 from vball_footage.earlier_names import names_from_earlier, read_people
+from vball_footage.edited_video import edited_clips
 from vball_footage.editor import EditorFiles, EditorSession, serve
 from vball_footage.intake import resolve_source
 from vball_footage.library import FolderLibrary
@@ -155,7 +156,9 @@ def _cut_step(video: Path, window: tuple[float, float], work_dir: Path, cutter: 
     review_dir = _review_dir(work_dir)
     if cutter == "ball":
         factors = enabled_factors(read_factor_overrides(review_dir))
-        spans = cut_rallies(read_ball_track(review_dir / BALL_TRACK_FILE_NAME), window, settings, factors)
+        spans = edited_clips(review_dir / PROXY_FILE_NAME, window)
+        if spans is None:
+            spans = cut_rallies(read_ball_track(review_dir / BALL_TRACK_FILE_NAME), window, settings, factors)
     else:
         spans = _motion_spans(video, window)
     write_spans_csv(spans, review_dir / "spans.csv")

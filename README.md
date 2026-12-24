@@ -222,6 +222,9 @@ the playhead with `,` and `.`, a twentieth of a second at a time, and press `M` 
 there, or `T` to add a new one. The timeline gives every second the same room, so a long rally
 scrolls; pinch it, or press `-` and `=`, to zoom.
 
+When a rally runs on too long, or starts too early or late, **Trim rally** (`E`) opens it with an end to drag on either side. Its named
+touches and result stay, and can't be cut off by mistake; guessed touches outside it are left out.
+
 Once every touch is named (or you press `D` for Done), the rally plays on a loop. Press `N` or `F` for the side of the net,
 as the camera sees it, that won, then a number for how: kill, ace, block, serve error, attack error, other error or not
 sure. `R` is a point stopped and replayed. After the first label it guesses the winner from where the next serve was

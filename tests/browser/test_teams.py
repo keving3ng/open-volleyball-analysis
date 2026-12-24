@@ -1,0 +1,70 @@
+"""The Teams window: opened from any step, it sorts everyone named into two teams."""
+
+import json
+from urllib.request import urlopen
+
+import pytest
+from conftest import VIDEO_ID, Match
+from playwright.sync_api import Page, expect
+
+STILL = {"t": 5.0, "people": [{"track": 1, "box": [200, 400, 280, 800], "side": "near", "name": "Ana"},
+                              {"track": 2, "box": [600, 400, 680, 800], "side": "far", "name": "Zed"},
+                              {"track": 9, "box": [900, 400, 980, 800], "side": "far", "name": None}]}
+SORTED = {"team": ["Ana"], "opponents": ["Zed"], "positions": {}, "knows_both": False, "players": ["Ana", "Cy", "Zed"],
+          "stills": [STILL], "is_saved": False}
+
+
+def _open(page: Page, match: Match, path: str = "/rallies?step=rallies", **changes: object) -> None:
+    page.route("**/api/teams", lambda route: route.fulfill(json=SORTED | changes))
+    page.route("**/api/people/still?*", lambda route: route.abort())
+    page.goto(f"{match.address}{path}&video={VIDEO_ID}")
+    page.get_by_role("button", name="Teams", exact=True).click()
+    expect(page.get_by_role("dialog", name="Teams")).to_be_visible()
+
+
+@pytest.mark.parametrize("path", ["/edit?step=clips", "/people?step=names", "/edit?mode=players&step=guesses", "/rallies?step=rallies", "/stats?step=stats"])
+def test_it_opens_from_any_step(page: Page, match: Match, path: str) -> None:
+    _open(page, match, path)
+    expect(page.locator(".teams .side.ours")).to_contain_text("Your team, near side in this picture (1)")
+    page.unroute_all(behavior="wait")
+
+
+def test_dragging_and_the_arrows_move_people_and_saving_keeps_it(page: Page, match: Match) -> None:
+    _open(page, match)
+    ours, theirs = page.locator(".teams .side.ours"), page.locator(".teams .side.theirs")
+    page.locator(".teams .player", has_text="Cy").drag_to(theirs)
+    expect(theirs).to_contain_text("Cy")
+    page.get_by_role("button", name="Move to the other team: Ana").click()
+    page.get_by_role("button", name="Move to your team: Zed").click()
+    expect(ours).to_contain_text("Zed")
+    expect(page.locator(".teams .side.none")).to_be_hidden()
+    expect(page.locator(".teams .who.theirs")).to_contain_text("Ana")
+    page.get_by_label("Position of Zed").select_option("setter")
+    page.get_by_label("I can name everyone").check()
+    with page.expect_navigation():
+        page.get_by_role("button", name="Save the teams").click()
+    assert json.loads((match.review / "team.json").read_text()) == {
+        "team": ["Zed"], "opponents": ["Ana", "Cy"], "positions": {"Zed": "setter"}, "knows_both": True}
+    page.unroute_all(behavior="wait")
+
+
+def test_keys_do_nothing_to_the_rally_behind_it(page: Page, match: Match) -> None:
+    before = match.saved_touches()
+    _open(page, match)
+    page.keyboard.press("Delete")
+    page.keyboard.press("1")
+    page.keyboard.press("Escape")
+    expect(page.get_by_role("dialog", name="Teams")).to_be_hidden()
+    assert match.saved_touches() == before
+    page.unroute_all(behavior="wait")
+
+
+def test_the_server_sorts_those_named_when_no_teams_were_saved(match: Match) -> None:
+    match.forget("team.json")
+    with urlopen(f"{match.address}/edit?video={VIDEO_ID}") as opened:
+        opened.read()
+    with urlopen(f"{match.address}/api/teams") as response:
+        told = json.load(response)
+    assert told["is_saved"] is False
+    assert sorted(told["players"]) == told["players"]
+    assert set(told["team"]) | set(told["opponents"]) <= set(told["players"])

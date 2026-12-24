@@ -92,7 +92,11 @@ from vball_footage.rally_outcomes import (
     set_ending,
     write_outcomes,
 )
-from vball_footage.rally_sides import our_sides_seen, teams_they_stand_with
+from vball_footage.rally_sides import (
+    our_sides_seen,
+    side_of_ours,
+    teams_they_stand_with,
+)
 from vball_footage.reid import (
     EMBEDDINGS_FILE_NAME,
     OUTLINED,
@@ -385,7 +389,7 @@ def make_handler(session: EditorSession, port: int) -> type[BaseHTTPRequestHandl
                 self.end_headers()
             elif route.path in ("/rallies", "/check", "/stats", "/people"):
                 self._send_step_page(route)
-            elif route.path in ("/guide.js", "/newer_version.js", "/dock.js", "/court_camera.js", "/lineup.js"):
+            elif route.path in ("/guide.js", "/newer_version.js", "/dock.js", "/teams.js", "/court_camera.js", "/lineup.js"):
                 self._send_bytes((STATIC_DIR / route.path.removeprefix("/")).read_bytes(), "text/javascript; charset=utf-8")
             elif route.path == "/api/version":
                 self._send_bytes(json.dumps({"version": app_version(), "video": session.current_video_id()}).encode(), "application/json")
@@ -426,6 +430,8 @@ def make_handler(session: EditorSession, port: int) -> type[BaseHTTPRequestHandl
                 self._send_bytes(json.dumps({"names": names}).encode(), "application/json")
             elif self.path.startswith("/api/person_picture"):
                 self._send_person_picture(files, parse_qs(urlsplit(self.path).query))
+            elif self.path == "/api/teams":
+                self._send_bytes(json.dumps(_teams_page(files)).encode(), "application/json")
             elif self.path == "/api/people/stills":
                 self._send_bytes(json.dumps({"stills": _lineup(files)}).encode(), "application/json")
             elif self.path.startswith("/api/people/still?"):
@@ -1203,9 +1209,20 @@ def _fill_in_names(files: EditorFiles) -> int:
 def _place_the_rest(files: EditorFiles) -> TeamSheet | None:
     """With both teams known, put everyone named on neither on the team they stand with. None when nothing can be told."""
     review = files.spans_json.parent
-    sheet, maps = read_sheet(review), read_court_maps(review / COURT_FILE_NAME)
-    if sheet is None or not (sheet.knows_both and sheet.team and sheet.opponents and maps) or not (review / TRACKS_FILE_NAME).exists():
+    sheet = read_sheet(review)
+    if sheet is None or not sheet.knows_both:
         return None
+    placed = _with_the_rest(files, sheet)
+    if placed != sheet:
+        write_sheet(review, placed)
+    return placed
+
+
+def _with_the_rest(files: EditorFiles, sheet: TeamSheet) -> TeamSheet:
+    review = files.spans_json.parent
+    maps = read_court_maps(review / COURT_FILE_NAME)
+    if not (sheet.team and sheet.opponents and maps) or not (review / TRACKS_FILE_NAME).exists():
+        return sheet
     roster = read_roster(review / ROSTER_FILE_NAME)
     names = {player.id: player.name for player in roster.players}
     sides = {name.lower(): name in sheet.team for name in sheet.everyone}
@@ -1214,10 +1231,28 @@ def _place_the_rest(files: EditorFiles) -> TeamSheet | None:
         return sheet
     tracks = json.loads((review / TRACKS_FILE_NAME).read_text())["tracks"]
     stands_with = teams_they_stand_with(_saved_spans(files), sightings_of(tracks, roster), team, opponents, maps)
-    placed = replace(sheet, team=[*sheet.team, *(names[player] for player, is_ours in stands_with.items() if is_ours)],
-                     opponents=[*sheet.opponents, *(names[player] for player, is_ours in stands_with.items() if not is_ours)])
-    write_sheet(review, placed)
-    return placed
+    return replace(sheet, team=[*sheet.team, *(names[player] for player, is_ours in stands_with.items() if is_ours)],
+                   opponents=[*sheet.opponents, *(names[player] for player, is_ours in stands_with.items() if not is_ours)])
+
+
+def _teams_page(files: EditorFiles) -> dict[str, object]:
+    """Everyone named, and their teams: as saved, or while no opponent was named, by the side they stand on."""
+    review = files.spans_json.parent
+    stills, saved = _lineup(files), read_sheet(review)
+    sheet = saved or TeamSheet([])
+    if not sheet.opponents:
+        standing = [(str(person["name"]), str(person["side"])) for person in _best_named(stills) if person["name"]]
+        ours = side_of_ours(standing, frozenset(sheet.team))
+        guessed = replace(sheet, team=list(dict.fromkeys(name for name, side in standing if side == ours)),
+                          opponents=list(dict.fromkeys(name for name, side in standing if side != ours)))
+        sheet = _with_the_rest(files, guessed)
+    names = sorted(player.name for player in read_roster(review / ROSTER_FILE_NAME).players)
+    return asdict(sheet) | {"players": names, "stills": stills, "is_saved": saved is not None}
+
+
+def _best_named(stills: list[dict[str, object]]) -> list[dict[str, object]]:
+    """The people in the still where most of them have a name."""
+    return max((still["people"] for still in stills), key=lambda people: sum(bool(person["name"]) for person in people), default=[])
 
 
 def _change_roster(files: EditorFiles, change: Callable[[Roster], Roster]) -> None:

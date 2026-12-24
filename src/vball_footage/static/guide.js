@@ -48,6 +48,7 @@
     .guide button:disabled { opacity: 0.45; cursor: not-allowed; border-color: transparent; }
     .guide .steps button.done { color: #81c995; }
     .guide .steps button.current { background: #33373d; color: #fff; font-weight: 600; }
+    .guide .steps button.teamsButton { border-color: #5a5f67; color: #e8e8e8; }
     .guide .now { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; margin-top: 6px; }
     .guide .now[hidden] { display: none; }
     .guide .what { flex: 1 1 420px; line-height: 1.4; }
@@ -314,6 +315,7 @@
     // The same way out and the same name on every page, so it is always clear which video this is.
     if (state.library) steps.prepend(Object.assign(document.createElement("a"), { className: "videos", href: "/", textContent: "← Videos" }));
     if (state.name) steps.append(Object.assign(document.createElement("span"), { className: "videoName", textContent: state.name.replace(DATE_FIRST, ""), title: state.name }));
+    if (state.steps.find((step) => step.name === "find").done) steps.append(button("Teams", openTeams, "teamsButton"));
     document.title = [shown.title, state.name].filter(Boolean).join(" · ");
     const now = document.createElement("div");
     now.className = "now";
@@ -325,6 +327,12 @@
     bar.replaceChildren(steps, now, otherTabNote);
     drawWaiting();
     fitPage();
+  }
+
+  async function openTeams() {
+    if (await window.openTeams()) return;
+    problem = "Couldn't open the teams: the editor server didn't answer.";
+    draw();
   }
 
   function element(tag, className, textContent = "") {

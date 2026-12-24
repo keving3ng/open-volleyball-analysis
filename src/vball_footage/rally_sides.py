@@ -57,3 +57,9 @@ def _lean(start: float, seen: Sequence[tuple[float, Box]], our_side: str | None,
         return 0
     votes = sum(1 if _side(court, box) == our_side else -1 for time, box in seen if start <= time <= start + START_SECONDS)
     return (votes > 0) - (votes < 0)
+
+
+def side_of_ours(standing: list[tuple[str, str]], team: frozenset[str]) -> str:
+    """The side most of the team stands on, of people given with their side; near while nobody says otherwise."""
+    lean = sum(1 if side == "near" else -1 for name, side in standing if name in team)
+    return "far" if lean < 0 else "near"

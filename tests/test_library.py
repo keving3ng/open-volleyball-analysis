@@ -23,6 +23,8 @@ def test_find_videos_lists_processed_folders_only(tmp_path: Path) -> None:
 
 
 class _FakeLibrary:
+    root = Path("no-such-library")
+
     def __init__(self, files: list[EditorFiles]) -> None:
         self._files = files
         self.remembered: str | None = None

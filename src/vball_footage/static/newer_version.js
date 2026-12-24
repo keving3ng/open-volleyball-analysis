@@ -29,7 +29,7 @@
   const note = document.createElement("div");
   note.setAttribute("role", "status");
   note.hidden = true;
-  note.style.cssText = "position: fixed; right: 12px; bottom: 12px; z-index: 50; padding: 6px 8px 6px 12px; border-radius: 6px;"
+  note.style.cssText = "position: fixed; right: 12px; bottom: calc(12px + var(--dockHeight, 0px)); z-index: 50; padding: 6px 8px 6px 12px; border-radius: 6px;"
     + " background: #2a2f38; border: 1px solid #5a5f67; color: #e8e8e8; font: 13px system-ui, sans-serif;";
   const reload = Object.assign(document.createElement("button"), { textContent: "Reload" });
   reload.style.cssText = "margin-left: 10px; padding: 4px 10px; border-radius: 6px; border: 1px solid #5a5f67; background: #1e222a;"

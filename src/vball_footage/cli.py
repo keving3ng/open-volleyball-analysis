@@ -37,6 +37,7 @@ from vball_footage.dead_time import (
 from vball_footage.earlier_names import names_from_earlier, read_people
 from vball_footage.edited_video import edited_clips
 from vball_footage.editor import EditorFiles, EditorSession, serve
+from vball_footage.find_players_job import FINISHED
 from vball_footage.intake import resolve_source
 from vball_footage.library import FolderLibrary
 from vball_footage.pipeline import (
@@ -272,6 +273,7 @@ def main(argv: list[str] | None = None) -> int:
         _run_tracking(video, args.work_dir)
         _embed_players(video, args.work_dir)
         _find_poses(video, args.work_dir)
+        print(FINISHED, flush=True)
         return 0
     if args.names_from:
         return _name_from_earlier(_review_dir(args.work_dir), _review_dir(args.names_from))

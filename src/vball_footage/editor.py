@@ -6,7 +6,7 @@ import re
 import threading
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from functools import lru_cache, partial
 from html import escape
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -61,7 +61,7 @@ from vball_footage.export import (
     render_export,
 )
 from vball_footage.fill_names import names_to_fill
-from vball_footage.find_players_job import FindPlayersJob
+from vball_footage.find_players_job import FindPlayersJob, SearchInLine
 from vball_footage.guide import clips_to_check, finish_step, guide_state, unsure_clips
 from vball_footage.known_gym import FittedVideo, known_court
 from vball_footage.known_looks import (
@@ -92,7 +92,7 @@ from vball_footage.rally_outcomes import (
     set_ending,
     write_outcomes,
 )
-from vball_footage.rally_sides import our_sides_seen
+from vball_footage.rally_sides import our_sides_seen, teams_they_stand_with
 from vball_footage.reid import (
     EMBEDDINGS_FILE_NAME,
     OUTLINED,
@@ -146,6 +146,7 @@ from vball_footage.touches import (
 from vball_footage.tracking import DETECTIONS_FILE_NAME
 from vball_footage.two_teams import (
     TEAM_FILE_NAME,
+    TeamSheet,
     by_side,
     keep_sides_of_renamed,
     only_our_team,
@@ -197,6 +198,9 @@ class VideoLibrary(Protocol):
 
     def set_archived(self, video_id: str, archived: bool) -> bool: ...
 
+    @property
+    def root(self) -> Path: ...
+
     def remembered_video(self) -> str | None: ...
 
     def remember_video(self, video_id: str) -> None: ...
@@ -210,7 +214,7 @@ class EditorSession:
         self._library = library
         self._files = files
         self._render_job = RenderJob()
-        self.find_players_job = FindPlayersJob()
+        self.find_players_job = FindPlayersJob(library.root if library is not None else None)
         self.camera_job = CameraJob()
         self._current_id: str | None = None  # not its place in the list, which changes when videos are added or renamed
         # Reopen the video that was open when the server last stopped, so an editor page left open keeps
@@ -261,6 +265,29 @@ class EditorSession:
         return {"video": self.current_video_id(), "name": self._current_name(), "library": self.has_library, "steps": guide_state(review, files.ball_track),
                 "find_players": asdict(self.find_players_job.status(review.parent)),
                 "guesses_ready": has_track_embeddings(review / EMBEDDINGS_FILE_NAME, review / "tracks.json")}
+
+    def processing(self) -> list[dict[str, object]]:
+        """Everything the computer is working on, for the bar docked on every page: videos being cut, then player searches."""
+        cuts = [{"kind": "cut", "video": None, "name": job["source"], "state": job["state"], "message": job["last_line"], "ended_at": None}
+                for job in (self._library.jobs() if self._library else [])]
+        searches = self.find_players_job.line()
+        return cuts + self._named_searches(searches) if searches else cuts
+
+    def _named_searches(self, searches: list[SearchInLine]) -> list[dict[str, object]]:
+        videos = {folder: (video_id, name) for video_id, name, folder in self._work_dirs()}
+        return [{"kind": "players", "video": videos[search.work_dir][0], "name": videos[search.work_dir][1], **asdict(search.status),
+                 "ended_at": search.ended_at} for search in searches if search.work_dir in videos]
+
+    def _work_dirs(self) -> list[tuple[str | None, str, Path]]:
+        """Each video's id, name and folder."""
+        if self._library is None:
+            return [(None, "This video", self._files.spans_json.parent.parent)] if self._files else []
+        return [(str(video["id"]), str(video["name"]), self._library.files_for(index).spans_json.parent.parent)
+                for index, video in enumerate(self._library.listing())]
+
+    def leave_search_line(self, video_id: str) -> bool:
+        folder = next((folder for known_id, _, folder in self._work_dirs() if known_id == video_id), None)
+        return folder is not None and self.find_players_job.leave_line(folder)
 
     def _current_name(self) -> str:
         videos = self._library.listing() if self._library else []
@@ -358,7 +385,7 @@ def make_handler(session: EditorSession, port: int) -> type[BaseHTTPRequestHandl
                 self.end_headers()
             elif route.path in ("/rallies", "/check", "/stats", "/people"):
                 self._send_step_page(route)
-            elif route.path in ("/guide.js", "/newer_version.js", "/court_camera.js", "/lineup.js"):
+            elif route.path in ("/guide.js", "/newer_version.js", "/dock.js", "/court_camera.js", "/lineup.js"):
                 self._send_bytes((STATIC_DIR / route.path.removeprefix("/")).read_bytes(), "text/javascript; charset=utf-8")
             elif route.path == "/api/version":
                 self._send_bytes(json.dumps({"version": app_version(), "video": session.current_video_id()}).encode(), "application/json")
@@ -376,6 +403,8 @@ def make_handler(session: EditorSession, port: int) -> type[BaseHTTPRequestHandl
                 self._send_bytes(json.dumps(session.collections()).encode(), "application/json")
             elif self.path == "/api/library":
                 self._send_bytes(json.dumps(session.library_state()).encode(), "application/json")
+            elif self.path == "/api/processing":
+                self._send_bytes(json.dumps({"jobs": session.processing()}).encode(), "application/json")
             elif self.path == "/api/render":
                 self._send_bytes(json.dumps(asdict(session.render_job.status())).encode(), "application/json")
             elif self.path == "/api/export/download":
@@ -516,6 +545,9 @@ def make_handler(session: EditorSession, port: int) -> type[BaseHTTPRequestHandl
             if self.path == "/api/archive":
                 self._archive_video()
                 return
+            if self.path == "/api/find_players/leave":  # from any page, about any video
+                self._leave_search_line()
+                return
             files = session.files
             if self._is_for_another_video():
                 self.send_error(409, "Another video is open")
@@ -553,6 +585,14 @@ def make_handler(session: EditorSession, port: int) -> type[BaseHTTPRequestHandl
                 self.send_error(409, "Already finding players")
                 return
             self._send_bytes(b'{"started": true}', "application/json")
+
+        def _leave_search_line(self) -> None:
+            body = self._read_json() if self._is_json() else None
+            video = body.get("video") if isinstance(body, dict) else None
+            if not isinstance(video, str) or not session.leave_search_line(video):
+                self.send_error(400, "Not waiting in line")
+                return
+            self._send_bytes(b'{"left": true}', "application/json")
 
         def _find_camera(self, files: EditorFiles) -> None:
             if not self._is_json():
@@ -699,7 +739,8 @@ def make_handler(session: EditorSession, port: int) -> type[BaseHTTPRequestHandl
                 self.send_error(400, "Bad team")
                 return
             write_sheet(files.spans_json.parent, sheet)
-            self._send_bytes(b'{"saved": true}', "application/json")
+            placed = _place_the_rest(files) or sheet
+            self._send_bytes(json.dumps({"saved": True, "team": placed.team, "opponents": placed.opponents}).encode(), "application/json")
 
         def _change_names(self, files: EditorFiles, change: Callable[[], dict[str, object] | None]) -> None:
             with _ROSTER_LOCK:
@@ -1155,7 +1196,28 @@ def _fill_in_names(files: EditorFiles) -> int:
         return 0
     before = len(read_roster(review / ROSTER_FILE_NAME).filled)
     _change_roster(files, lambda roster: fill_in(roster, names_to_fill(found.clips, found.names, found.aside)))
+    _place_the_rest(files)
     return len(read_roster(review / ROSTER_FILE_NAME).filled) - before
+
+
+def _place_the_rest(files: EditorFiles) -> TeamSheet | None:
+    """With both teams known, put everyone named on neither on the team they stand with. None when nothing can be told."""
+    review = files.spans_json.parent
+    sheet, maps = read_sheet(review), read_court_maps(review / COURT_FILE_NAME)
+    if sheet is None or not (sheet.knows_both and sheet.team and sheet.opponents and maps) or not (review / TRACKS_FILE_NAME).exists():
+        return None
+    roster = read_roster(review / ROSTER_FILE_NAME)
+    names = {player.id: player.name for player in roster.players}
+    sides = {name.lower(): name in sheet.team for name in sheet.everyone}
+    team, opponents = (frozenset(player for player, name in names.items() if sides.get(name.lower()) is is_ours) for is_ours in (True, False))
+    if len(team) + len(opponents) == len(names):
+        return sheet
+    tracks = json.loads((review / TRACKS_FILE_NAME).read_text())["tracks"]
+    stands_with = teams_they_stand_with(_saved_spans(files), sightings_of(tracks, roster), team, opponents, maps)
+    placed = replace(sheet, team=[*sheet.team, *(names[player] for player, is_ours in stands_with.items() if is_ours)],
+                     opponents=[*sheet.opponents, *(names[player] for player, is_ours in stands_with.items() if not is_ours)])
+    write_sheet(review, placed)
+    return placed
 
 
 def _change_roster(files: EditorFiles, change: Callable[[Roster], Roster]) -> None:

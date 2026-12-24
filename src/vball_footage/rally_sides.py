@@ -1,4 +1,5 @@
-"""Which side of the net each rally's own team is on, from where the people named on either team stand as it starts."""
+"""Which side of the net each rally's own team is on, from where the people named on either team stand as it starts,
+and from that, which team someone not on either yet stands with."""
 
 from collections.abc import Mapping, Sequence
 
@@ -31,3 +32,28 @@ def _our_side(start: float, sightings: Sightings, opponents: frozenset[str], cou
                 side = _side(court, box)
                 votes[OTHER_SIDE[side] if player in opponents else side] += 1
     return None if votes["near"] == votes["far"] else max(votes, key=lambda side: votes[side])
+
+
+def teams_they_stand_with(spans: list[tuple[float, float]], sightings: Sightings, team: frozenset[str], opponents: frozenset[str],
+                          maps: list[CourtMap] | None) -> dict[str, bool]:
+    """For each player on neither team, whether they are on ours: the side they start most rallies on. Goes by our side in
+    each rally, so it holds when the teams change ends. Leaves out anyone seen as often on both."""
+    placed = {player: seen for player, seen in sightings.items() if player in team or player in opponents}
+    our_sides = our_sides_seen(spans, placed, opponents, maps)
+    stands_with = {}
+    for player, seen in sightings.items():
+        if player in placed:
+            continue
+        lean = sum(_lean(start, seen, our_side, maps) for (start, _), our_side in zip(spans, our_sides, strict=True))
+        if lean:
+            stands_with[player] = lean > 0
+    return stands_with
+
+
+def _lean(start: float, seen: Sequence[tuple[float, Box]], our_side: str | None, maps: list[CourtMap] | None) -> int:
+    """1 when they start this rally on our side, -1 on the other, 0 when it can't be told."""
+    court = map_at(maps, start) if maps and our_side else None
+    if court is None:
+        return 0
+    votes = sum(1 if _side(court, box) == our_side else -1 for time, box in seen if start <= time <= start + START_SECONDS)
+    return (votes > 0) - (votes < 0)

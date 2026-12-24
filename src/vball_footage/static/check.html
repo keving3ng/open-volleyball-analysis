@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <title>Final check</title>
 <style>
-  body { margin: 0; background: #15171a; color: #e8e8e8; font: 14px system-ui, sans-serif; height: 100vh; display: flex;
+  body { margin: 0; background: #15171a; color: #e8e8e8; font: 14px system-ui, sans-serif; height: calc(100vh - var(--dockRoom, 0px)); display: flex;
     flex-direction: column; overflow: hidden; }
   .note { color: #aaa; margin: 0; }
   /* The same places as Label rallies: what to do left, the video in the middle, the list right. */
@@ -353,6 +353,7 @@
   drawRing();
 </script>
 <script src="/guide.js"></script>
+<script src="/dock.js"></script>
 <script src="/newer_version.js"></script>
 </body>
 </html>

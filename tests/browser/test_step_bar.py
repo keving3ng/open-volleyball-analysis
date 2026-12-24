@@ -146,7 +146,7 @@ def _finding(state: str, message: str) -> Callable[[Route], None]:
 @pytest.mark.parametrize(("state", "message", "value", "shown"), [
     ("running", "Looking for people: 34%, about 12 min left", "34", "about 12 min left"),
     ("running", "Following each person from frame to frame", None, "Then you can name everyone"),
-    ("busy", "", None, "Another video’s players are being found first"),
+    ("waiting", "", None, "Another video’s players are being found first"),
 ])
 def test_find_step_shows_how_far_it_is(page: Page, match: Match, state: str, message: str, value: str | None, shown: str) -> None:
     match.forget("person_detections.npz")

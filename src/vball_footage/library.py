@@ -153,6 +153,10 @@ class FolderLibrary:
         self._jobs: list[ProcessingJob] = []
         self._durations: dict[Path, float] = {}
 
+    @property
+    def root(self) -> Path:
+        return self._root
+
     def remembered_video(self) -> str | None:
         """The id of the video last opened, kept in the library folder across restarts."""
         path = self._root / OPEN_VIDEO_FILE_NAME

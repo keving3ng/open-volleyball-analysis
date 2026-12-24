@@ -309,8 +309,20 @@
   function saveSheet() {
     // One at a time, so the last one sent is the one that stays.
     lastSheet = lastSheet.then(() => fetch("/api/people/team", { method: "PUT", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ team: [...team], opponents: [...opponents], positions, knows_both: knowsBoth }) }).then((response) => response.ok, () => false));
+      body: JSON.stringify({ team: [...team], opponents: [...opponents], positions, knows_both: knowsBoth }) }).then(takePlaced, () => false));
     return whileUnderWay(lastSheet);
+  }
+
+  async function takePlaced(response) {
+    // With both teams known, everyone else named is put on the team they stand with.
+    if (!response.ok) return false;
+    const placed = await response.json();
+    const isNew = (name) => !team.has(name) && !opponents.has(name);
+    const ours = (placed.team || []).filter(isNew), theirs = (placed.opponents || []).filter(isNew);
+    ours.forEach((name) => team.add(name));
+    theirs.forEach((name) => opponents.add(name));
+    if (ours.length + theirs.length) drawTeam();
+    return true;
   }
 
   async function saveTeam() {
@@ -664,6 +676,7 @@
   load().then(() => { if (window.refreshGuide) window.refreshGuide(); });  // the bar can load after the people
 </script>
 <script src="/guide.js"></script>
+<script src="/dock.js"></script>
 <script src="/newer_version.js"></script>
 </body>
 </html>

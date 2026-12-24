@@ -212,12 +212,12 @@
   }
 
   function isFindingPlayers() {
-    return ["running", "busy"].includes(state.find_players.state);
+    return ["running", "waiting"].includes(state.find_players.state);
   }
 
   async function findPlayers() {
     const response = await send("/api/find_players", {});
-    problem = response && response.ok ? "" : "Couldn't start. Another video may still be running.";
+    problem = response && response.ok ? "" : "Couldn't start. It may be running already.";
     await refresh();
   }
 
@@ -342,8 +342,8 @@
     const working = element("div", "working");
     working.setAttribute("role", "status");
     const bar = progressBar(isOurs ? state.find_players.message : "");
-    const detail = isOurs ? state.find_players.message || "Starting" : "Another video’s players are being found first. Come back when that is done";
-    working.append(element("span", "spinner"), element("strong", "", isOurs ? "Finding players…" : "Waiting for another video"), bar,
+    const detail = isOurs ? state.find_players.message || "Starting" : "Another video’s players are being found first. This one starts by itself after that";
+    working.append(element("span", "spinner"), element("strong", "", isOurs ? "Finding players…" : "Waiting in line"), bar,
       element("span", "detail", `${detail}. ${isOurs ? "Then you can name everyone, while the rest is prepared. You can leave this page: it carries on, as long as the app stays open" : "You can leave this page"}.`));
     return working;
   }

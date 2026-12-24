@@ -2,9 +2,10 @@
 
 import json
 import re
+from pathlib import Path
 
 import pytest
-from conftest import VIDEO_ID, Match
+from conftest import VIDEO_ID, Match, open_other_video
 from playwright.sync_api import Page, Route, expect
 
 
@@ -44,6 +45,26 @@ def test_typing_who_it_is_names_them_that(guesses: Page, match: Match) -> None:
     expect(guesses.locator("#guessCommit")).to_be_focused()
     _confirm(guesses)
     assert _clips_of(match, "Somebody New") == [track]
+
+
+def _save_players(review: Path, names: list[str]) -> None:
+    roster = json.loads((review / "roster.json").read_text())
+    named = {player["name"] for player in roster["players"]}
+    roster["players"] += [{"id": f"more{index}", "name": name} for index, name in enumerate(names) if name not in named]
+    (review / "roster.json").write_text(json.dumps(roster))
+
+
+def test_naming_the_last_of_both_teams_stops_offering_people_from_other_runs(guesses: Page, match: Match) -> None:
+    _save_players(open_other_video(match), ["Zed From Elsewhere"])
+    _save_players(match.review, [f"Player {number}" for number in range(8)])  # eleven with the three there already
+    _open(guesses, match)
+    elsewhere = guesses.locator("#playerNames option", has_text="Zed From Elsewhere")
+    expect(elsewhere).to_have_count(1)
+    guesses.locator(".reviewWho").first.fill("Somebody New")
+    guesses.keyboard.press("Enter")
+    _confirm(guesses)
+    expect(elsewhere).to_have_count(0)
+    expect(guesses.locator("#playerNames option")).to_have_count(12)
 
 
 def test_another_mark_takes_the_typed_name_back(guesses: Page, match: Match) -> None:

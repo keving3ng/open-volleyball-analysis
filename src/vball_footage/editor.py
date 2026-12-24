@@ -122,6 +122,7 @@ from vball_footage.roster import (
     write_named_boxes,
     write_roster,
 )
+from vball_footage.run_names import names_to_offer, run_of
 from vball_footage.shirts import (
     SHIRT_COLOURS_FILE_NAME,
     ShirtMatch,
@@ -238,10 +239,14 @@ class EditorSession:
 
     def roster_paths(self) -> list[Path]:
         """Every video's roster file: the whole library's, or just this video's."""
-        if self._library is None:
-            return [self._files.spans_json.parent / ROSTER_FILE_NAME] if self._files else []
-        count = len(self._library.listing())
-        return [self._library.files_for(index).spans_json.parent / ROSTER_FILE_NAME for index in range(count)]
+        return [review / ROSTER_FILE_NAME for _, _, review in self._reviews()]
+
+    def names_offered(self, files: EditorFiles) -> dict[str, object]:
+        """Whose names to offer in this video's name boxes."""
+        titles = {review: name for _, name, review in self._reviews()}
+        review = files.spans_json.parent
+        run = [other for other, title in titles.items() if other != review and run_of(title) == run_of(titles.get(review, ""))]
+        return asdict(names_to_offer(review, run, known_names([folder / ROSTER_FILE_NAME for folder in titles])))
 
     @property
     def has_library(self) -> bool:
@@ -284,9 +289,13 @@ class EditorSession:
 
     def _work_dirs(self) -> list[tuple[str | None, str, Path]]:
         """Each video's id, name and folder."""
+        return [(video_id, name, review.parent) for video_id, name, review in self._reviews()]
+
+    def _reviews(self) -> list[tuple[str | None, str, Path]]:
+        """Each video's id, name and review folder: the whole library's, or just this video's."""
         if self._library is None:
-            return [(None, "This video", self._files.spans_json.parent.parent)] if self._files else []
-        return [(str(video["id"]), str(video["name"]), self._library.files_for(index).spans_json.parent.parent)
+            return [(None, "This video", self._files.spans_json.parent)] if self._files else []
+        return [(str(video["id"]), str(video["name"]), self._library.files_for(index).spans_json.parent)
                 for index, video in enumerate(self._library.listing())]
 
     def leave_search_line(self, video_id: str) -> bool:
@@ -426,8 +435,7 @@ def make_handler(session: EditorSession, port: int) -> type[BaseHTTPRequestHandl
             elif self.path == "/api/tracks":
                 self._send_file_json(files.spans_json.parent / TRACKS_FILE_NAME)
             elif self.path == "/api/known_names":
-                names = known_names(session.roster_paths())
-                self._send_bytes(json.dumps({"names": names}).encode(), "application/json")
+                self._send_bytes(json.dumps(session.names_offered(files) | {"video": session.id_of(files)}).encode(), "application/json")
             elif self.path.startswith("/api/person_picture"):
                 self._send_person_picture(files, parse_qs(urlsplit(self.path).query))
             elif self.path == "/api/teams":
@@ -438,7 +446,7 @@ def make_handler(session: EditorSession, port: int) -> type[BaseHTTPRequestHandl
                 self._send_still(files, parse_qs(urlsplit(self.path).query).get("t", [""])[0])
             elif self.path == "/api/people":
                 self._send_saved([files.spans_json.parent / ROSTER_FILE_NAME], lambda: _people_state(files, session.roster_paths())
-                                 | {"names": known_names(session.roster_paths()), "video": session.id_of(files)})
+                                 | session.names_offered(files) | {"video": session.id_of(files)})
             elif self.path == "/api/roster":
                 path = files.spans_json.parent / ROSTER_FILE_NAME
                 self._send_saved([path], lambda: _roster_page(files))

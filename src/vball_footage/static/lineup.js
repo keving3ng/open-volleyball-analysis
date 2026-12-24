@@ -184,7 +184,8 @@
     document.getElementById("lineupNote").textContent = isSaved ? "" : "The teams weren’t saved: try again.";
   }
 
-  async function nameThem(person, name) {
+  async function nameThem(person, typed) {
+    const name = typed && spelled(typed);
     const { people } = stills[shown];
     const next = people.slice(people.indexOf(person) + 1).find(needsName);
     if (name) {

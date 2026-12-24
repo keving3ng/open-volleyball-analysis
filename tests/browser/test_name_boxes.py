@@ -29,7 +29,9 @@ def naming(page: Page, match: Match) -> Page:
         page.saved.append(route.request.post_data_json)
         route.fulfill(json={"saved": True})
 
+    page.offered = {"names": NAMES, "elsewhere": [], "video": VIDEO_ID}
     page.route("**/api/people", answer)
+    page.route("**/api/known_names", lambda route: route.fulfill(json=page.offered))
     page.route("**/api/person_picture*", lambda route: route.abort())
     page.goto(f"{match.address}/people?video={VIDEO_ID}&step=names")
     page.wait_for_function("window.nobodyLeftToName && cards.length === 2")
@@ -70,6 +72,19 @@ def test_a_name_can_be_picked_from_the_list(naming: Page) -> None:
     naming.get_by_role("option", name="Bo Chen").click()
     expect(naming.locator(".card.done")).to_have_count(1)
     assert _names_saved(naming) == ["Bo Chen"]
+
+
+def test_once_everyone_is_named_only_they_are_offered_but_anyone_can_be_typed(naming: Page) -> None:
+    naming.offered = {"names": ["Ana Lima"], "elsewhere": ["Anders Holm", "Bo Chen"], "video": VIDEO_ID}
+    with naming.expect_response("**/api/known_names"):
+        _box(naming, 0).press("Enter")
+    _box(naming, 1).click()
+    expect(naming.get_by_role("option")).to_have_text(["Ana Lima"])
+    _box(naming, 1).press_sequentially("bo chen")
+    expect(naming.get_by_role("option")).to_have_count(0)
+    _box(naming, 1).press("Enter")
+    expect(naming.locator(".card.done")).to_have_count(2)
+    assert _names_saved(naming) == ["Ana Lima", "Bo Chen"]  # as spelled in their other games
 
 
 def _choices(*scores: tuple[str, float]) -> list[dict]:

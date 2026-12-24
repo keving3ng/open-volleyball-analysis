@@ -128,7 +128,8 @@
   let namedBefore = 0;  // people named before the page opened: their cards aren't shown again
   let cards = [];  // { pictures, shirt, element, answer }: a picture carries the clips it stands for
 
-  let namesUsed = [];  // in any video, the ones in most videos first
+  let namesUsed = [];  // to offer: in any video, the ones in most videos first, or only this run's once everyone there is named
+  let namesElsewhere = [];  // the rest, never offered
 
   function tracksOf(card) {
     return card.pictures.flatMap((picture) => picture.clips);
@@ -189,11 +190,34 @@
     for (const card of cards) if (card.isTakenOut && !card.answer) guessWho(card);
   }
 
+  // ---- Whose names to offer: only this run's people once all of them are named (see run_names.py).
+  let namesAsked = 0;
+
+  async function refreshNames() {
+    const asked = ++namesAsked;
+    const response = await fetch("/api/known_names").catch(() => null);
+    const found = response && response.ok ? await response.json().catch(() => null) : null;
+    const pageVideo = document.documentElement.dataset.video;
+    if (!found || asked !== namesAsked || (pageVideo && found.video !== pageVideo)) return;
+    takeNames(found);
+    drawTeam();
+  }
+
+  function takeNames({ names, elsewhere = [] }) {
+    namesUsed = names;
+    namesElsewhere = elsewhere;
+  }
+
+  function spelled(name) {
+    // Someone known, typed in another case, is still them.
+    return [...namesUsed, ...namesElsewhere].find((known) => known.toLowerCase() === name.toLowerCase()) || name;
+  }
+
   // ---- Finishing a name as it is typed: what the box says is always what Enter saves.
   function namesLike(typed) {
     const wanted = typed.toLowerCase();
     const here = cards.map((card) => (card.answer ? card.answer.name : card.name)).filter(Boolean);
-    const all = [...new Set([...here, ...team, ...namesUsed])];  // people in this video first
+    const all = [...new Set([...here, ...team, ...opponents, ...namesUsed])];  // people in this video first
     const starts = all.filter((name) => name.toLowerCase().startsWith(wanted));
     return [...starts, ...all.filter((name) => !starts.includes(name) && name.toLowerCase().includes(` ${wanted}`))];
   }
@@ -303,7 +327,7 @@
     const input = document.getElementById("newcomer");
     const typed = input.value.trim();
     if (!typed) return;
-    const known = [...opponents, ...namesUsed].find((name) => name.toLowerCase() === typed.toLowerCase()) || typed;
+    const known = [...opponents].find((name) => name.toLowerCase() === typed.toLowerCase()) || spelled(typed);
     if (!opponents.has(known)) team.add(known);
     input.value = "";
     drawTeam();
@@ -327,6 +351,7 @@
     ours.forEach((name) => team.add(name));
     theirs.forEach((name) => opponents.add(name));
     if (ours.length + theirs.length) drawTeam();
+    refreshNames();
     return true;
   }
 
@@ -494,6 +519,7 @@
     drawAnswer(card);
     showProgress();
     window.refreshGuide();
+    refreshNames();
     return true;
   }
 
@@ -519,8 +545,10 @@
     finish.scrollIntoView({ block: "end" });
   }
 
-  async function nameCard(card, name) {
-    if (!name) { focusNext(card); return; }
+  async function nameCard(card, typed) {
+    if (!typed) { focusNext(card); return; }
+    const name = spelled(typed);
+    card.element.querySelector("input").value = name;
     card.entered = name;
     focusNext(card);  // at once: the next name can be typed while this one is saved
     await saveAnswer(card, { name });
@@ -539,7 +567,7 @@
     // False when one fails again: the page has said so.
     while (underWay.size) await Promise.allSettled([...underWay]);
     for (const card of cards) {
-      const answer = card.unsaved || (isNameUnsaved(card) ? { name: card.element.querySelector("input").value.trim() } : null);
+      const answer = card.unsaved || (isNameUnsaved(card) ? { name: spelled(card.element.querySelector("input").value.trim()) } : null);
       if (answer && !await saveAnswer(card, answer)) return false;
     }
     return true;
@@ -547,9 +575,9 @@
 
   function saveTypedName(card, input, goingTo) {
     // Leaving the card with a new name typed saves it, as Enter does. Its own buttons say something else instead.
-    const name = input.value.trim();
     if (!isNameUnsaved(card) || card.element.contains(goingTo) || !document.hasFocus()) return;
-    saveAnswer(card, { name });
+    input.value = spelled(input.value.trim());
+    saveAnswer(card, { name: input.value });
   }
 
   async function setAside(card, aside) {
@@ -646,7 +674,7 @@
     if (!answer) { document.getElementById("progress").textContent = "Couldn't load: reload the page to try again."; return false; }
     const { state } = answer;
     namesVersion = answer.version;
-    namesUsed = state.names;
+    takeNames(state);
     team = new Set(state.team || []);
     opponents = new Set(state.opponents || []);
     positions = state.positions || {};

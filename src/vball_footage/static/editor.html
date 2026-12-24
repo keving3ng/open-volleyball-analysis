@@ -3367,7 +3367,8 @@
   const MAX_INTERPOLATE_GAP = 0.6;
   const HOLD_LAST_SECONDS = 0.3;
   const SOMEONE_ELSE_KEY = 8;  // the guess cards are 1-7
-  let knownNames = [];
+  let knownNames = [];  // to offer: anyone's, or only this run's people once all of them are named (see run_names.py)
+  let namesElsewhere = [];  // the rest, never offered
   const LETTERS = 26;
   const CHAR_A = 65;
   let playerTracks = null;
@@ -4339,12 +4340,16 @@
     drawPlayers();
   }
 
+  function drawNameChoices() {
+    document.getElementById("playerNames").replaceChildren(...realNames().map((name) => new Option(name)));
+  }
+
   function drawRoster() {
     document.getElementById("groupUnknown").textContent = `Edit player list (${roster.players.length})`;
     document.getElementById("nextUnnamed").textContent = roster.players.length ? "Continue naming" : "Start naming";
     if (shownTracks.length) warmPlayerPhotos();
     // For the name boxes in the player list.
-    document.getElementById("playerNames").replaceChildren(...realNames().map((name) => new Option(name)));
+    drawNameChoices();
     for (const id of ["mergeFrom", "mergeInto"]) {
       const select = document.getElementById(id);
       // Letters first (the unnamed are the ones to merge), then real names, each alphabetical.
@@ -4441,6 +4446,7 @@
       .then((response) => {
         namesLeft -= 1;
         showNamesSaved(response);
+        if (response?.ok) refreshKnownNames().then(drawNameChoices);
         if (response?.ok && !isConfirming) loadSuggestions();  // when confirming, the next player's guesses come first
         return Boolean(response?.ok);
       });
@@ -4503,11 +4509,12 @@
   function playerNamed(name) {
     const existing = roster.players.find((player) => sameName(player, name));
     if (existing) return existing;
+    const known = [...knownNames, ...namesElsewhere].find((each) => each.toLowerCase() === name.toLowerCase());
     const taken = new Set([...roster.players, ...playersEver].map((player) => player.id));
     for (const id of idsInLabels) taken.add(id);
     let number = roster.players.length + 1;
     while (taken.has(`p${number}`)) number += 1;
-    const player = { id: `p${number}`, name, groups: [], tracks: [] };
+    const player = { id: `p${number}`, name: known || name, groups: [], tracks: [] };
     roster.players.push(player);
     playersEver.push(player);
     return player;
@@ -4911,6 +4918,15 @@
 
   const MAX_NAME_MATCHES = 8;
   let nameMatchIndex = -1;
+
+  async function refreshKnownNames() {
+    const response = await fetch("/api/known_names").catch(() => null);
+    const found = response?.ok ? await response.json().catch(() => null) : null;
+    const pageVideo = document.documentElement.dataset.video;
+    if (!found || (pageVideo && found.video !== pageVideo)) return;
+    knownNames = found.names;
+    namesElsewhere = found.elsewhere;
+  }
 
   function realNames() {
     // Names typed in this video, then names from other videos; never the A, B, C... letters.
@@ -5353,8 +5369,7 @@
       roster.other_team = roster.other_team || [];
       roster.filled = roster.filled || [];
       savedRoster = JSON.stringify(roster);
-      const known = await fetch("/api/known_names");
-      knownNames = known.ok ? (await known.json()).names : [];
+      await refreshKnownNames();
       if (playerTracks) rebuildTracks();
     }
     loadSuggestions();

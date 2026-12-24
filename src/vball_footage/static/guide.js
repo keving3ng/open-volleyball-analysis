@@ -23,7 +23,7 @@
     find: "The computer looks through the video and follows each player, which takes about as long as the video, sometimes twice that. Press Find players to start.",
     names: "Name each person once: type a name and press Enter. Press Other team for opponents, and leave repeats and anyone you don’t care about. If a card shows two people, click the pictures of the second one, then Split. Then press Fill in the rest to name everyone’s other cards and clips.",
     guesses: "Click the pictures that aren’t them, then press Enter to name the rest. Not sure? Click it: it stays unnamed or comes back under another player. Opponents and spectators are set aside for good.",
-    rallies: "For each rally, say who touched the ball at each marked moment, then who won the point and how.",
+    rallies: "For each rally, say who touched the ball at each marked moment, then how the rally ended.",
     check: "These can’t be right by the rules, or rarely are. Watch each one, then fix it, or say it’s right as it is.",
     stats: "Watch the match: pick a player, a kind of touch or how points ended, and what matches plays one after another.",
   };

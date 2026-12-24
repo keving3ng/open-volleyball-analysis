@@ -16,6 +16,7 @@ from vball_footage.touches import OTHER_TEAM
 
 SIDE_VOTES = 5  # nearest rallies asked which side the team is on: one with a serve missed would mislead alone
 SERVE_AND_RECEIVE = 2
+TELLING_ENDINGS = ("ace", "serve_error", "kill", "block", "attack_error", "other_error")  # those that say who won
 BLOCK_SECONDS = 0.15  # between the hit and the hands it came back off
 
 Touchers = list[str | None]  # who made each touch of a rally, in order: a player, OTHER_TEAM, or None for can't tell
@@ -64,4 +65,30 @@ def guess_endings(rallies: list[Touchers], winners: dict[int, str], last_gaps: l
     for index, touchers in enumerate(rallies):
         our_side = our_side_at(index, sides)
         guesses.append({winner: guess_ending(touchers, our_side, winner, last_gaps[index]) if our_side else None for winner in SIDES})
+    return guesses
+
+
+def winner_from(how: str, touchers: Touchers, our_side: str) -> str | None:
+    """Which side won, once it is known how the rally ended: right in 128 of 139 labelled rallies, and in all 41 aces and
+    serve errors. None when nobody could tell who made the touch it rests on."""
+    is_from_serve = how in ("ace", "serve_error")
+    decisive = (touchers[0] if is_from_serve else touchers[-1]) if touchers else None
+    if decisive is None:
+        return None
+    side = _other(our_side) if decisive == OTHER_TEAM else our_side
+    if how == "kill":
+        # Last touched right after the other side: a dig that got away. Otherwise the hitter's own.
+        is_a_dig = len(touchers) > 1 and (touchers[-2] == OTHER_TEAM) != (decisive == OTHER_TEAM)
+        return _other(side) if is_a_dig else side
+    return side if how in ("ace", "block") else _other(side)
+
+
+def guess_winners_by_how(rallies: list[Touchers], winners: dict[int, str]) -> list[dict[str, str]]:
+    """For each rally, the side that won if it ended each way, for the ways that tell."""
+    sides = our_sides(rallies, winners)
+    guesses = []
+    for index, touchers in enumerate(rallies):
+        our_side = our_side_at(index, sides)
+        found = {how: winner_from(how, touchers, our_side) for how in TELLING_ENDINGS} if our_side else {}
+        guesses.append({how: winner for how, winner in found.items() if winner is not None})
     return guesses

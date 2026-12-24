@@ -59,7 +59,7 @@
   .choices .label { overflow: hidden; text-overflow: ellipsis; }
   .choices.apart { margin-top: 12px; padding-top: 12px; border-top: 1px solid #3a3d42; }
   /* Room to slide any section to the top, and titles of one height, so each one's buttons land under the mouse. */
-  .side::after { content: ""; flex: none; height: calc(100% - 230px); }
+  .side::after { content: ""; flex: none; height: calc(100% - 120px); }
   /* Between rallies the panel and timeline fade back, with a line running along the top, until the next one is ready. */
   .side, .barView { transition: opacity 0.18s ease; }
   main.movingOn :is(.side, .barView) { opacity: 0.3; pointer-events: none; }
@@ -84,7 +84,7 @@
   button.nearby { border-color: #8a7a2a; }
   button.picked { background: #4caf50; border-color: #4caf50; color: #000; }
   .note { color: #aaa; margin: 0; }
-  #howStep { margin-top: 6px; }
+  #winnerStep { margin-top: 6px; }
   /* The bar is as long as its zoom needs and scrolls inside its view; the padding keeps the end markers whole. */
   .barView { flex: none; overflow-x: auto; overflow-y: hidden; padding: 0 14px; background: #22252a; border-radius: 6px;
     scrollbar-width: thin; scrollbar-color: #5a5f67 transparent; }
@@ -157,16 +157,18 @@
       </div>
     </div>
     <div id="resultStep" class="waiting">
-      <h2>Who won the point?</h2>
-      <div class="choices">
-        <button id="near">Near side <kbd>N</kbd></button>
-        <button id="far">Far side <kbd>F</kbd></button>
+      <h2>How did it end?</h2>
+      <div class="choices" id="howChoices"></div>
+      <div class="choices" style="margin-top: 6px">
         <button id="replayed" class="wide" title="Stopped and replayed, e.g. a ball rolled on court">No point, replayed <kbd>R</kbd></button>
       </div>
       <p class="note" id="guessNote"></p>
-      <div id="howStep" class="waiting">
-        <h2>How?</h2>
-        <div class="choices" id="howChoices"></div>
+      <div id="winnerStep">
+        <h2 id="winnerTitle">Who won the point?</h2>
+        <div class="choices">
+          <button id="near">Near side <kbd>N</kbd></button>
+          <button id="far">Far side <kbd>F</kbd></button>
+        </div>
       </div>
     </div>
     <details>
@@ -177,9 +179,10 @@
         touches found from the ball's path, the purple square is the serve, and green ones are named. The player
         we think it was has a yellow border: the one nearest the ball, or the other team when it's their turn; for a serve, the one missing from the
         picture whose turn it likely is. The guess is on the ball too, with how often
-        guesses like it were right: in a yellow box we're rarely wrong, in a dark one have a look. <kbd>Enter</kbd> takes the suggestion marked ↵, here and for who won and how;
-        <kbd>D</kbd> is Done, when the touches left don't need a name. Once every touch is named, the rally plays on a loop: pick who won and
-        how, and the next rally starts.
+        guesses like it were right: in a yellow box we're rarely wrong, in a dark one have a look. <kbd>Enter</kbd> takes the suggestion marked ↵, here and for how it ended and who won;
+        <kbd>D</kbd> is Done, when the touches left don't need a name. Once every touch is named, the rally plays on a loop: pick how it ended.
+        When the touches and the next serve agree on who won, that is all, and the next rally starts; otherwise it asks who won.
+        To say who won yourself, press <kbd>N</kbd> or <kbd>F</kbd> first.
         <kbd>Space</kbd> pauses and plays on from the playhead, <kbd>W</kbd> plays the whole rally,
         <kbd>B</kbd> hides or shows the ball's pink tail: a dot for each place we saw it.
         Drag a touch along the timeline to move it, or go to the moment with <kbd>,</kbd> and <kbd>.</kbd> and press
@@ -267,8 +270,11 @@
   let howList = [];
   let noPoint = "";  // the winner and how of a point stopped and replayed, from the server
   let replayed = "";
-  let choosingResult = false;  // the touches are settled: N, F, R and the numbers now say who won and how
+  let choosingResult = false;  // the touches are settled: the numbers, R, N and F now say how it ended and who won
   let pickedWinner = null;
+  let isWinnerByHand = false;  // picked just now, not only read from what was saved
+  let pickedHow = null;  // picked, while it still needs a winner
+  let isWinnerAsked = false;  // a result was undone here: ask who won, as what we worked out may be why
   let finishing = false;  // a rally is being saved: a second key press must not finish the next one too
   const OTHER_TEAM = "other_team";  // stored as the toucher when someone on the other team touched it
 
@@ -281,7 +287,8 @@
     // Both lists are the saved clips in order.
     rallies = state.rallies.map((rally, index) => ({ ...rally, winner: results.rallies[index].winner,
                                                      how: results.rallies[index].how, guess: results.rallies[index].guess,
-                                                     howGuess: results.rallies[index].how_guess }));
+                                                     howGuess: results.rallies[index].how_guess,
+                                                     winnerByHow: results.rallies[index].winner_by_how }));
     howList = results.how;
     noPoint = results.no_point;
     replayed = results.replayed;
@@ -322,7 +329,7 @@
   // ---- For newer_version.js, which opens this page again after an update.
   window.playsByItself = true;  // touches and rallies loop until answered
   window.hasWorkInHand = () => dragging || finishing || trimDialog.open || resultProblem !== "" || (cameFromCheck() && rallies.length > 0)  // whether that was fixed would be forgotten
-    || (choosingResult && (pickedWinner || "") !== (rallies[current].winner || ""));
+    || (choosingResult && pickedHow !== null) || (choosingResult && (pickedWinner || "") !== (rallies[current].winner || ""));
   window.placeNow = () => (rallies.length ? { rally: current + 1, touch: null, at: items[focus] ? items[focus].t : 0, result: choosingResult ? 1 : null,
     asked: new URLSearchParams(window.location.search).get("rally") } : {});
 
@@ -506,36 +513,71 @@
     document.getElementById("resultStep").classList.toggle("waiting", !choosingResult);
     document.getElementById("toucher").classList.toggle("waiting", choosingResult);
     document.getElementById("touchesDone").style.visibility = choosingResult ? "hidden" : "";  // its place is kept
-    document.getElementById("howStep").classList.toggle("waiting", !pickedWinner || pickedWinner === noPoint);
-    for (const [id, winner] of [["near", "near"], ["far", "far"], ["replayed", noPoint]]) {
-      const button = document.getElementById(id);
-      button.classList.toggle("picked", pickedWinner === winner);
-      button.classList.toggle("guess", !pickedWinner && rally.guess === winner);
+    const winnerGuess = guessedWinner();
+    for (const side of ["near", "far"]) {
+      const button = document.getElementById(side);
+      button.classList.toggle("picked", pickedWinner === side);
+      button.classList.toggle("guess", !pickedWinner && winnerGuess === side);
     }
+    document.getElementById("replayed").classList.toggle("picked", pickedWinner === noPoint);
+    document.getElementById("winnerTitle").textContent = pickedHow ? `${HOW_LABELS[pickedHow]}: who won the point?` : "Who won the point?";
+    const howShown = pickedHow || (pickedWinner === rally.winner ? rally.how : null);
     for (const button of document.querySelectorAll("#howChoices button")) {
-      button.classList.toggle("picked", pickedWinner === rally.winner && button.dataset.how === rally.how);
+      button.classList.toggle("picked", button.dataset.how === howShown);
       button.classList.toggle("guess", !isSettled() && button.dataset.how === guessedHow());
     }
     let note = "";
     if (choosingResult && isSettled()) note = "Enter keeps this and goes on.";
+    else if (winnerGuess) note = `Our guess: ${winnerGuess} side won. Enter takes it.`;
+    else if (pickedHow) note = "Who won? N for the near side, F for the far side.";
     else if (guessedHow()) note = `Our guess: ${HOW_LABELS[guessedHow()].toLowerCase()}, from the touches. Enter takes it.`;
-    else if (!pickedWinner && rally.guess) note = `Our guess: ${rally.guess} side, from who serves next. Enter takes it.`;
-    else if (!pickedWinner && choosingResult) note = "Who won? N for the near side, F for the far side.";
+    else if (choosingResult) note = "How did it end? Press its number.";
     document.getElementById("guessNote").textContent = resultProblem || note;
     if (!choosingResult) slideTo("touchStep");
   }
 
   function guessedHow() {
-    // How it likely ended, once the winner is picked; the server works it out from the touches named so far.
-    const guesses = rallies[current].howGuess;
-    return (choosingResult && guesses && guesses[pickedWinner]) || null;
+    // How it likely ended, for the winner picked or else the one the next serve points to. The server works it out from
+    // the touches named so far.
+    const { howGuess, guess } = rallies[current];
+    return (choosingResult && !pickedHow && howGuess && howGuess[pickedWinner || guess]) || null;
+  }
+
+  function guessedWinner() {
+    // Asked only once how it ended is picked, or when we can't guess that: one thing at a time for Enter to take.
+    if (!choosingResult || pickedWinner || guessedHow()) return null;
+    const { guess, winnerByHow } = rallies[current];
+    return guess || (winnerByHow && winnerByHow[pickedHow]) || null;
+  }
+
+  const ENDED_BY_SERVE = ["ace", "serve_error"];
+
+  function sureWinner(how) {
+    // Who won, when there is no need to ask. The server's side tells for an ace or a serve error (41 of 41 labelled
+    // ones); for the rest, only when the touches and who serves next agree (right in 111 of 112).
+    const { guess, winnerByHow, winner } = rallies[current];
+    if (isWinnerByHand) return pickedWinner;
+    if (isWinnerAsked) return null;
+    const byTouches = (winnerByHow && winnerByHow[how]) || null;
+    if (byTouches && ENDED_BY_SERVE.includes(how)) return byTouches;
+    if (winner && winner !== noPoint) return winner;  // saved before, and only how is being changed
+    return byTouches === guess ? byTouches : null;
   }
 
   function isSettled() {
     // The result shown is the one already saved.
     const rally = rallies[current];
-    return Boolean(rally.winner) && pickedWinner === rally.winner;
+    return Boolean(rally.winner) && pickedWinner === rally.winner && !pickedHow;
   }
+
+  function forgetPicked() {
+    pickedWinner = rallies[current].winner;
+    pickedHow = null;
+    isWinnerByHand = false;
+    isWinnerAsked = false;
+  }
+
+  let guessesUnderWay = Promise.resolve();
 
   function chooseResult() {
     // From the last touch on, the rally plays to its end and then whole, over and over, until it has a result.
@@ -545,6 +587,8 @@
     choosingResult = true;
     resultProblem = "";
     rally.howGuess = null;  // made before the last touches were named
+    rally.winnerByHow = null;
+    pickedHow = null;
     showBallMark(false);
     showTitle(unnamed
       ? `${unnamed} unnamed ${unnamed === 1 ? "touch" : "touches"} will be left out. Click one on the timeline to name it.`
@@ -552,15 +596,31 @@
     drawResult();
     slideTo("resultStep");
     loopRallyFrom(item && !rally.checked ? item.t : rally.start);
-    refreshGuesses().then(() => { if (choosingResult && rallies[current] === rally) drawResult(); });
+    guessesUnderWay = refreshGuesses().then(() => { if (choosingResult && rallies[current] === rally) drawResult(); });
   }
 
   function pickWinner(side) {
-    if (!choosingResult) return;
+    if (!choosingResult || finishing) return;
     pickedWinner = side;
+    isWinnerByHand = true;
+    resultProblem = "";
+    if (pickedHow) { finishRally(side, pickedHow); return; }
+    drawResult();
+  }
+
+  async function pickHow(how) {
+    // The end of it when we know who won, or it was said first; otherwise who won is asked next.
+    if (!choosingResult || finishing || how === replayed) return;  // nobody won a replayed point: see markReplayed
+    const rally = rallies[current];
+    if (!rally.winnerByHow) await guessesUnderWay;  // a quick press: they are made from the touch named just before
+    if (!choosingResult || finishing || rallies[current] !== rally) return;
+    const winner = sureWinner(how);
+    if (winner && winner !== noPoint) { finishRally(winner, how); return; }
+    pickedHow = how;
+    pickedWinner = null;
     resultProblem = "";
     drawResult();
-    slideTo("howStep");
+    slideTo("winnerStep");
   }
 
   const SLIDE_MS = 400;
@@ -613,17 +673,17 @@
 
   const SLOW_SAVE_MS = 600;
 
-  async function pickHow(how) {
-    if (!choosingResult || !pickedWinner || finishing) return;
-    if ((pickedWinner === noPoint) !== (how === replayed)) return;  // nobody won a replayed point, so there is no how
+  async function finishRally(winner, how) {
     finishing = true;
     const rally = rallies[current];
     const before = { winner: rally.winner, how: rally.how, checked: rally.checked, left: rally.left };
     const step = labelsNow();
-    Object.assign(rally, { winner: pickedWinner, how });
+    pickedWinner = winner;
+    pickedHow = null;
+    Object.assign(rally, { winner, how });
     // Anything still unnamed was not a touch: only the named ones are kept. Set before saving, as another rally can be picked meanwhile.
     keepItems(true);
-    markHow(how);  // at once, before it's saved
+    drawResult();  // at once, before it's saved
     const slowly = setTimeout(() => { document.getElementById("guessNote").textContent = "Saving…"; }, SLOW_SAVE_MS);
     try {
       const saved = await saveResults() && await saveTouches();
@@ -631,7 +691,8 @@
       if (saved && cameFromCheck()) { drawStrip(); return; }  // stays, to say whether that fixed it
       if (saved) { await moveOnToNextRally(rally); return; }
       Object.assign(rally, before);
-      markHow(null);
+      isWinnerByHand = true;  // so that how is all it takes to try again
+      drawResult();
       drawStrip();
     } finally {
       clearTimeout(slowly);
@@ -640,10 +701,6 @@
       finishing = false;
       if (undoWhenFinished) { undoWhenFinished = false; stepBack(undoSteps, redoSteps); }
     }
-  }
-
-  function markHow(how) {
-    for (const button of document.querySelectorAll("#howChoices button")) button.classList.toggle("picked", button.dataset.how === how);
   }
 
   // The labels this page last read or saved. The server refuses a save made from older ones than it has.
@@ -687,7 +744,7 @@
     await lastSave;  // they are made from what is saved
     const response = await fetch("/api/outcomes").catch(() => null);
     if (!response || !response.ok) return;
-    for (const fresh of (await response.json()).rallies) Object.assign(rallyAt(fresh) || {}, { guess: fresh.guess, howGuess: fresh.how_guess });
+    for (const fresh of (await response.json()).rallies) Object.assign(rallyAt(fresh) || {}, { guess: fresh.guess, howGuess: fresh.how_guess, winnerByHow: fresh.winner_by_how });
   }
 
   async function refreshTouchers() {
@@ -704,9 +761,10 @@
   function enter() {
     // Enter takes what is suggested, at every step.
     if (!choosingResult) { takeSuggestedToucher(); return; }
-    if (isSettled()) { pickHow(rallies[current].how); return; }
+    if (finishing) return;
+    if (isSettled()) { finishRally(rallies[current].winner, rallies[current].how); return; }
     if (guessedHow()) { pickHow(guessedHow()); return; }
-    if (!pickedWinner && rallies[current].guess) pickWinner(rallies[current].guess);
+    if (guessedWinner()) pickWinner(guessedWinner());
   }
 
   function takeSuggestedToucher() {
@@ -719,11 +777,9 @@
   }
 
   function markReplayed() {
-    if (!choosingResult) return;
-    pickedWinner = noPoint;
+    if (!choosingResult || finishing) return;
     resultProblem = "";
-    drawResult();
-    pickHow(replayed);
+    finishRally(noPoint, replayed);
   }
 
   function showRally(index) {
@@ -738,7 +794,7 @@
       }
     }
     items.sort((first, second) => first.t - second.t);
-    pickedWinner = rally.winner;
+    forgetPicked();
     const firstOpen = items.findIndex((item) => item.player === undefined);
     focusOn(firstOpen >= 0 ? firstOpen : 0);
     if (rally.checked && firstOpen < 0) chooseResult();
@@ -1516,7 +1572,7 @@
   function labelsNow() {
     const rally = rallies[current];
     const { touches, left, checked, winner, how } = rally;
-    return { rally, labels: { touches, left, checked, winner, how }, focus, choosingResult, pickedWinner };
+    return { rally, labels: { touches, left, checked, winner, how }, focus, choosingResult, picked: { pickedWinner, isWinnerByHand } };
   }
 
   function rememberStep(step = labelsNow()) {
@@ -1537,7 +1593,8 @@
     focusOn(step.focus);
     if (step.choosingResult) {
       chooseResult();
-      pickedWinner = step.pickedWinner;
+      ({ pickedWinner, isWinnerByHand } = step.picked);
+      isWinnerAsked = isResultChanged;
       drawResult();
     }
     await Promise.all(saves);

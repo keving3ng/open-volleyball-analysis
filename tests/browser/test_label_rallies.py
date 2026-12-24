@@ -354,7 +354,7 @@ def test_holding_a_key_down_changes_one_touch(rally: Page) -> None:
     assert _times(rally) == before[1:]
 
 
-def test_a_number_key_does_nothing_to_a_replayed_rally(rally: Page) -> None:
+def test_a_number_key_on_a_replayed_rally_asks_who_won_and_saves_nothing_yet(rally: Page) -> None:
     # Bug: it tried to save an ending for a point nobody won, and said the editor wasn't running.
     rally.keyboard.press("d")
     rally.keyboard.press("r")
@@ -365,7 +365,8 @@ def test_a_number_key_does_nothing_to_a_replayed_rally(rally: Page) -> None:
     rally.keyboard.press("1")
     rally.wait_for_timeout(300)
     assert puts == []
-    expect(rally.locator("#guessNote")).to_have_text("Enter keeps this and goes on.")
+    expect(rally.locator("#guessNote")).to_contain_text("Who won?")
+    assert rally.evaluate("[rallies[0].winner, rallies[0].how]") == ["none", "replayed"]
 
 
 def test_d_is_done_with_the_touches(rally: Page) -> None:
@@ -704,8 +705,8 @@ def test_the_next_buttons_slide_up_and_can_be_scrolled_back(rally: Page) -> None
     rally.click("#touchesDone")
     rally.wait_for_function(f"Math.abs({top.format('resultStep')} - {first}) < 3")
     rally.wait_for_timeout(450)
-    rally.click("#near")
-    rally.wait_for_function(f"Math.abs({top.format('howStep')} - {first}) < 3")
+    rally.locator('#howChoices button').first.click()
+    rally.wait_for_function(f"Math.abs({top.format('winnerStep')} - {first}) < 3")
     rally.hover(".side")
     rally.mouse.wheel(0, -2000)
     rally.wait_for_function(f"Math.abs({top.format('touchStep')} - {first}) < 3")
@@ -753,3 +754,50 @@ def test_the_rally_list_stays_in_order_with_the_current_one_at_the_top(rally: Pa
     assert abs(rows.nth(1).evaluate(above)) <= 2
     rally.evaluate("() => { document.getElementById('rallyList').scrollTop = 0; drawStrip(); }")
     assert rally.evaluate("document.getElementById('rallyList').scrollTop") == 0  # scrolled by hand: it stays
+
+
+def _open_the_last_rally_with_a_serve_only(rally: Page) -> None:
+    """The second rally's winner serves the third, so by then the named team's side is known."""
+    _show(rally, 1)
+    rally.click("#touchesDone")
+    rally.keyboard.press("n")
+    rally.keyboard.press("1")
+    expect(rally.locator("#progress")).to_contain_text("Rally 3 of 3 · 1 done")
+    for _ in HITS[SHORT][1:]:
+        rally.evaluate("focusOn(1)")
+        _press_and_save(rally, "x")
+    rally.evaluate("focusOn(0)")
+    _press_and_save(rally, "1")
+    rally.wait_for_function("choosingResult")
+
+
+def test_a_serve_error_is_one_press(rally: Page) -> None:
+    _open_the_last_rally_with_a_serve_only(rally)
+    rally.keyboard.press("4")
+    rally.wait_for_function("rallies[2].how === 'serve_error' && rallies[2].winner === 'far' && !finishing")
+
+
+@pytest.mark.parametrize(("next_serve", "is_asked"), [("near", False), ("far", True), (None, True)])
+def test_who_won_is_asked_unless_the_touches_and_the_next_serve_agree(rally: Page, next_serve: str | None, is_asked: bool) -> None:
+    rally.click("#touchesDone")
+    rally.evaluate("async (guess) => { await guessesUnderWay; Object.assign(rallies[0], { guess, winnerByHow: { kill: 'near' } }); }", next_serve)
+    rally.keyboard.press("1")
+    if is_asked:
+        expect(rally.locator("#winnerTitle")).to_have_text("Kill: who won the point?")
+        expect(rally.locator("#howChoices button.picked")).to_contain_text("Kill")
+        expect(rally.locator("#winnerStep button.guess")).to_contain_text(f"{(next_serve or 'near').title()} side")
+        assert not rally.evaluate("rallies[0].winner")
+        rally.keyboard.press("Enter")
+    rally.wait_for_function("winner => rallies[0].how === 'kill' && rallies[0].winner === winner && current === 1", arg=next_serve or "near")
+
+
+def test_a_winner_worked_out_wrongly_is_asked_for_after_undo(rally: Page) -> None:
+    _open_the_last_rally_with_a_serve_only(rally)
+    rally.keyboard.press("4")
+    rally.wait_for_function("rallies[2].winner === 'far' && !finishing")
+    rally.keyboard.press("ControlOrMeta+z")
+    rally.wait_for_function("choosingResult && current === 2 && !rallies[2].winner && savesLeft === 0")
+    rally.keyboard.press("4")
+    expect(rally.locator("#howChoices button.picked")).to_contain_text("Serve error")
+    rally.keyboard.press("n")
+    rally.wait_for_function("rallies[2].how === 'serve_error' && rallies[2].winner === 'near'")

@@ -49,7 +49,7 @@ from vball_footage.court_frame import FRAME_FILE_NAME, court_frame
 from vball_footage.court_heat import court_heat
 from vball_footage.court_lines import FloorLine, find_floor_lines
 from vball_footage.dead_time import Span
-from vball_footage.ending_guess import guess_endings
+from vball_footage.ending_guess import guess_endings, guess_winners_by_how
 from vball_footage.export import (
     ExportOptions,
     export_file_name,
@@ -1254,7 +1254,7 @@ def _touches_page(files: EditorFiles) -> dict[str, object]:
 
 
 def _outcomes_page(files: EditorFiles) -> dict[str, object]:
-    """Every clip's result and guessed winner, with how it likely ended for either winner."""
+    """Every clip's result and guessed winner, with how it likely ended for either winner, and who won if it ended each way."""
     state = outcomes_state(files.spans_json, files.ball_track, _court_path(files))
     review = files.spans_json.parent
     labels = by_side(read_touches(review / TOUCHES_FILE_NAME), opponents_in(review, read_roster(review / ROSTER_FILE_NAME)))
@@ -1263,8 +1263,9 @@ def _outcomes_page(files: EditorFiles) -> dict[str, object]:
     touched = [[touch for touch in touches if rally["start"] <= touch.t <= rally["end"]] for rally in rallies]
     last_gaps = [each[-1].t - each[-2].t if len(each) > 1 else None for each in touched]
     winners = {index: rally["winner"] for index, rally in enumerate(rallies) if rally["winner"] in SIDES}
-    guesses = guess_endings([[touch.player for touch in each] for each in touched], winners, last_gaps)
-    return state | {"rallies": [rally | {"how_guess": guess} for rally, guess in zip(rallies, guesses, strict=True)]}
+    touchers = [[touch.player for touch in each] for each in touched]
+    guesses = zip(rallies, guess_endings(touchers, winners, last_gaps), guess_winners_by_how(touchers, winners), strict=True)
+    return state | {"rallies": [rally | {"how_guess": how, "winner_by_how": winner_by_how} for rally, how, winner_by_how in guesses]}
 
 
 def _touchers_at(files: EditorFiles, time: float) -> dict[str, object]:

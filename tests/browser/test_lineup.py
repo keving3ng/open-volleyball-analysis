@@ -96,6 +96,20 @@ def test_a_corrected_name_keeps_the_position(page: Page, match: Match) -> None:
     assert _sheet(match)["positions"] == {"Right": "middle"}
 
 
+def test_correcting_a_name_someone_else_has_leaves_them_their_team_and_position(page: Page, match: Match) -> None:
+    _open(page, match, FIRST)
+    _name(page, "Ana Lima")
+    with page.expect_response("**/api/people/team"):
+        page.get_by_label("Position of Ana Lima").select_option("setter")
+    page.get_by_label("Name of person 3").click()
+    _name(page, "Ana Lima")
+    page.get_by_role("button", name="Ana Lima", exact=True).nth(1).click()
+    _name(page, "Cy")
+    sheet = _sheet(match)
+    assert sorted(sheet["team"]) == ["Ana Lima", "Cy"]
+    assert sheet["positions"] == {"Ana Lima": "setter"}
+
+
 def test_a_position_puts_someone_named_before_on_the_team_they_stand_with_so_it_is_kept(page: Page, match: Match) -> None:
     named = {"t": 5.0, "people": [_person(1, 200, "near", "Ana Lima"), _person(2, 600, "far", "Zed")]}
     _open(page, match, named)

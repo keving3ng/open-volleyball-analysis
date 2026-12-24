@@ -42,6 +42,14 @@
     (isOurs ? team : opponents).add(name);
   }
 
+  function isSomeoneElse(person, name) {
+    // Whether another person has this name too. The same person in another picture is on the same card.
+    const card = cardOf(person);
+    const isAnother = (other) => other.track !== person.track && cardWith(other) !== card;
+    return cards.some((other) => other !== card && other.answer?.name === name)
+      || stills.some(({ people }) => people.some((other) => isAnother(other) && nameOf(other) === name));
+  }
+
   function takeBack(wrong, right) {
     // It was the wrong name: their position goes with them to the right one.
     team.delete(wrong);
@@ -180,7 +188,7 @@
     const { people } = stills[shown];
     const next = people.slice(people.indexOf(person) + 1).find(needsName);
     if (name) {
-      if (person.answered && person.answered !== name) takeBack(person.answered, name);
+      if (person.answered && person.answered !== name && !isSomeoneElse(person, person.answered)) takeBack(person.answered, name);
       person.answered = name;
       putOnSide(name, isMine(person));
     }

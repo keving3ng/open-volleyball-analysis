@@ -2259,6 +2259,7 @@
     courtStill.width = video.videoWidth;
     courtStill.height = video.videoHeight;
     courtStill.getContext("2d").drawImage(video, 0, 0, video.videoWidth, video.videoHeight);
+    magnifySelected();
   }
 
   function placeLayer(layer) {
@@ -2291,6 +2292,7 @@
     drawNet(lines, courtMap);
     if (!isDraggingCourt) drawHandles();
     else drawMarks();
+    magnifySelected();
   }
 
   function drawCourtLines(parent, court, canDrag) {
@@ -2428,15 +2430,21 @@
   // ---- The dot clicked last: W, A, S and D move it, a pixel of the video at a time. The arrows stay the player's.
   const NUDGES = { a: [-1, 0], d: [1, 0], w: [0, -1], s: [0, 1] };
   const LONG_NUDGE = 10;  // pixels, with Shift
-  const LOUPE_STAYS_MS = 1500;  // after the last nudge
   let selectedPlace = null;
   let isNudging = false;  // from the first key pressed until it is let go: one step to undo, and one save
-  let nudgeLoupeTimer = null;
 
   function selectPlace(place) {
     selectedPlace = place;
-    clearTimeout(nudgeLoupeTimer);
-    hideLoupe();
+    magnifySelected();
+  }
+
+  function magnifySelected() {
+    // The magnifier stays on the selected dot, to see each small step.
+    if (placing || isDraggingCourt) return;  // it follows the pointer
+    const point = selectedPoint();
+    if (!point) { hideLoupe(); return; }
+    const { x, y } = new DOMPoint(...point).matrixTransform(courtLayer.getScreenCTM());
+    showLoupe(point, x, y, true);
   }
 
   function selectedPoint() {
@@ -2466,10 +2474,6 @@
     courtChanged();
     drawCourt();
     showCourtNote();
-    const { x, y } = new DOMPoint(...point).matrixTransform(courtLayer.getScreenCTM());
-    showLoupe(point, x, y, true);
-    clearTimeout(nudgeLoupeTimer);
-    nudgeLoupeTimer = setTimeout(hideLoupe, LOUPE_STAYS_MS);
   }
 
   function stopNudging() {
@@ -3289,7 +3293,7 @@
     writeAddress();
     player.classList.toggle("courtMode", courtShown);
     fitCourtBar();
-    if (!courtShown) clearCourtStage();
+    if (!courtShown) { selectPlace(null); clearCourtStage(); }
     document.getElementById("courtToggle").classList.toggle("on", courtShown);
     if (playersShown) placeLayer(playersLayer);
     if (!courtShown) return;

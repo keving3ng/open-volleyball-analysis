@@ -40,6 +40,7 @@ def test_the_magnifier_is_all_in_sight_and_off_the_point(court: Page, across: fl
     shown = court.locator("#courtLoupe").bounding_box()
     assert not (shown["x"] < x < shown["x"] + shown["width"] and shown["y"] < y < shown["y"] + shown["height"])
     court.mouse.up()
+    court.keyboard.press("Escape")
     expect(court.locator("#courtLoupe")).to_be_hidden()
 
 
@@ -80,6 +81,7 @@ def test_lines_through_the_point_cross_the_whole_picture_while_it_is_held(court:
     for side in ("x", "y", "width", "height"):
         assert lines[side] == pytest.approx(picture[side], abs=5)  # the lines have a thickness
     court.mouse.up()
+    court.keyboard.press("Escape")
     expect(court.locator("#courtCross")).to_be_hidden()
 
 
@@ -94,3 +96,25 @@ def test_a_line_joins_the_two_ends_of_the_net_while_the_second_is_placed(court: 
     net = court.locator("#courtCross .net").bounding_box()
     assert (net["x"], net["y"]) == pytest.approx(left, abs=2)
     assert (net["x"] + net["width"], net["y"] + net["height"]) == pytest.approx(right, abs=2)
+
+
+def test_the_magnifier_opens_on_a_clicked_dot_and_stays_while_it_is_nudged(court: Page) -> None:
+    loupe = court.locator("#courtLoupe")
+    court.locator(NET_TOP).click()
+    expect(loupe).to_be_visible()
+    at_first = loupe.evaluate("(canvas) => canvas.toDataURL()")
+    for _ in range(8):
+        court.keyboard.press("d")
+    court.mouse.move(5, 5)
+    court.wait_for_function("courtSaved")
+    court.wait_for_timeout(1700)  # it used to close after a second and a half
+    expect(loupe).to_be_visible()
+    assert loupe.evaluate("(canvas) => canvas.toDataURL()") != at_first
+    court.mouse.click(*[side + 300 for side in (court.locator("#courtStill").bounding_box()[key] for key in ("x", "y"))])
+    expect(loupe).to_be_hidden()
+
+
+def test_closing_the_court_closes_the_magnifier(court: Page) -> None:
+    court.locator(NET_TOP).click()
+    court.evaluate("toggleCourt()")
+    expect(court.locator("#courtLoupe")).to_be_hidden()

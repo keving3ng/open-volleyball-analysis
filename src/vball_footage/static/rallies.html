@@ -251,6 +251,7 @@
   let touchAt = null;  // the touch's moment, played slowest each time round
   let touchNamed = false;  // a named touch loops at normal speed: there's nothing left to make out
   let team = [];  // the named players' ids, in button order
+  let nicknames = {};  // reminders of who a letter stands for, such as "purple shorts"
   let shortNames = {};  // what each player's touch marker says
   const SHARED_INITIALS_LETTERS = 3;
   const HOW_LABELS = { kill: "Kill", ace: "Ace", block: "Block", serve_error: "Serve error",
@@ -278,11 +279,18 @@
     noPoint = results.no_point;
     replayed = results.replayed;
     players = state.players;
+    nicknames = await readNicknames();
     touchChecks = state.checks;
     // Always the same order, so each player keeps their number key from touch to touch.
     team = Object.keys(players).sort((first, second) => players[first].localeCompare(players[second]));
     players[OTHER_TEAM] = "Other team";
     shortNames = shortNamesOf(players);
+  }
+
+  async function readNicknames() {
+    const response = await fetch("/api/roster").catch(() => null);
+    if (!response || !response.ok) return {};  // only a reminder: naming works without
+    return Object.fromEntries((await response.json()).players.map(({ id, nickname }) => [id, nickname]));
   }
 
   async function load() {
@@ -825,7 +833,9 @@
   }
 
   function nameOf(playerId) {
-    return playerId === OTHER_TEAM ? "Other team" : players[playerId] || "";
+    if (playerId === OTHER_TEAM) return "Other team";
+    const name = players[playerId] || "";
+    return nicknames[playerId] ? `${name} (${nicknames[playerId]})` : name;
   }
 
   function drawBallName() {
@@ -848,13 +858,13 @@
     const guesses = guessesFor(item);
     const buttons = team.map((playerId, index) => {
       const button = document.createElement("button");
-      button.append(Object.assign(document.createElement("span"), { className: "label", textContent: players[playerId] }));
+      button.append(Object.assign(document.createElement("span"), { className: "label", textContent: nameOf(playerId) }));
       if (index < KEYED_PLAYERS) button.append(Object.assign(document.createElement("kbd"), { textContent: index + 1 }));
       button.classList.toggle("guess", guesses[0] === playerId);
       button.classList.toggle("nearby", guesses.slice(1).includes(playerId));
       button.classList.toggle("picked", item.player === playerId);
       const why = guesses[0] === playerId ? ": our first guess" : guesses.includes(playerId) ? ": another likely one" : "";
-      button.title = players[playerId] + why;
+      button.title = nameOf(playerId) + why;
       button.addEventListener("click", () => name(playerId));
       return button;
     });

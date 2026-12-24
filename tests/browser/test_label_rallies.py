@@ -717,3 +717,17 @@ def test_the_page_fits_the_window(rally: Page, height: int) -> None:
     assert rally.evaluate("document.documentElement.scrollHeight") <= height
     for part in ("#video", "#barView", "#zoomFit"):
         expect(rally.locator(part)).to_be_in_viewport(ratio=1)
+
+
+def test_a_nickname_shows_on_the_button_and_the_ball(rally: Page, match: Match) -> None:
+    path = match.review / "roster.json"
+    roster = json.loads(path.read_text())
+    roster["players"][0]["nickname"] = "purple shorts"
+    path.write_text(json.dumps(roster))
+    _reload(rally)
+    named = f"{roster['players'][0]['name']} (purple shorts)"
+    expect(rally.locator("#choices button").first.locator(".label")).to_have_text(named)
+    rally.evaluate("focusOn(0)")
+    _press_and_save(rally, "1")
+    rally.evaluate("focusOn(0)")
+    expect(rally.locator("#ballName")).to_have_text(named)

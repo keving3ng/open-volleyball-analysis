@@ -136,11 +136,12 @@ def test_undo_takes_back_looks_right(page: Page, match: Match) -> None:
     spans["spans"].append({"start": 65.0, "end": 69.0})
     (match.review / "spans.json").write_text(json.dumps(spans))
     page.goto(f"{match.address}/edit?video={VIDEO_ID}&step=clips&t=66")
-    page.keyboard.press("l")
-    page.wait_for_timeout(500)
+    page.wait_for_function("lastSaved !== null && autoSpans.length > 0 && selected >= 0")
+    with page.expect_response(lambda response: response.request.method == "PUT"):
+        page.keyboard.press("l")
     assert json.loads((match.review / "spans.json").read_text())["reviewed"]
-    page.keyboard.press("z")
-    page.wait_for_timeout(500)
+    with page.expect_response(lambda response: response.request.method == "PUT"):
+        page.keyboard.press("z")
     assert json.loads((match.review / "spans.json").read_text())["reviewed"] == []
 
 

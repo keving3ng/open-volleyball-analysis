@@ -4,7 +4,12 @@ import cv2
 import numpy as np
 import pytest
 
-from vball_footage.court_frame import candidate_times, clearest_time, search_parts
+from vball_footage.court_frame import (
+    candidate_times,
+    clearest_time,
+    filmed_like_rallies,
+    search_parts,
+)
 
 
 @pytest.mark.parametrize(
@@ -44,3 +49,25 @@ def test_clearest_time_picks_the_frame_with_fewest_people(tmp_path: Path) -> Non
 
 def test_clearest_time_without_a_detector_takes_the_first_candidate(tmp_path: Path) -> None:
     assert clearest_time(tmp_path / "none.mp4", [7.0, 9.0], None) == {"time": 7.0, "people": None}
+
+
+RALLIES = [(0.0, 1.0), (2.0, 3.0), (4.0, 5.0)]
+
+
+@pytest.mark.parametrize(
+    ("brightness", "times", "kept"),
+    [
+        pytest.param([5, 5, 5, 0, 5, 5], [1.5, 3.5, 5.5], [1.5, 5.5], id="a replay between rallies is left out"),
+        pytest.param([5, 0, 5, 0, 5, 0], [1.5, 3.5, 5.5], [0.0, 2.0, 4.0], id="rally starts when nothing else shows the court"),
+    ],
+)
+def test_only_moments_filmed_like_the_rallies_are_offered(
+    tmp_path: Path, brightness: list[int], times: list[float], kept: list[float],
+) -> None:
+    video = tmp_path / "v.mp4"
+    _video_with_people(video, brightness)
+    assert filmed_like_rallies(video, times, RALLIES) == kept
+
+
+def test_every_moment_is_offered_before_there_are_rallies(tmp_path: Path) -> None:
+    assert filmed_like_rallies(tmp_path / "none.mp4", [1.5, 3.5], []) == [1.5, 3.5]

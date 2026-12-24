@@ -2,8 +2,11 @@
 fits the court. Looks first in the parts trimmed off before and after the match (warm-up, packing up),
 then in the dead time between rallies, then anywhere. Only a handful of frames are checked, so it is fast.
 
-The answer is kept in review/court_frame.json as {"time", "people", "trim": [start, end]} and found again
-when the trim changes.
+Moments filmed another way than the rallies are left out: a zoomed-in replay, the camera being set up or carried off,
+someone standing in front of it. They often show the fewest people, but not the court.
+
+The answer is kept in review/court_frame.json as {"time", "people", "trim": [start, end], "same_view": true} and found
+again when the trim changes.
 """
 
 import json
@@ -19,6 +22,12 @@ FRAME_FILE_NAME = "court_frame.json"
 CANDIDATES = 12
 MIN_PART_SECONDS = 2.0
 COUNT_WIDTH = 640  # people are big enough to find at this width, and it is quick
+VIEW_SIZE = (320, 180)
+VIEW_BLUR = 2.0
+# How far half of a picture's brightness (0 to 255) is from a rally's. On 13 videos, moments filmed like the rallies were
+# at most 7 away, and replays, close-ups and a camera being moved at least 14.
+SAME_VIEW = 10.0
+RALLIES_ALIKE = 3  # like this many rallies, so that one odd rally doesn't decide; few enough for a camera moved halfway
 
 PeopleCounter = Callable[[np.ndarray], int]
 Part = tuple[float, float]
@@ -73,6 +82,39 @@ def clearest_time(video: Path, times: list[float], count_people: PeopleCounter |
     return {"time": best_time, "people": best_count}
 
 
+def _view_at(video: Path, time: float) -> np.ndarray | None:
+    frame = frame_at(video, time)
+    if frame is None:
+        return None
+    small = cv2.cvtColor(cv2.resize(frame, VIEW_SIZE, interpolation=cv2.INTER_AREA), cv2.COLOR_BGR2GRAY)
+    return cv2.GaussianBlur(small, (0, 0), VIEW_BLUR).astype(np.float32)
+
+
+def _some_rally_starts(spans: list[Part]) -> list[float]:
+    """Up to CANDIDATES rally starts, spread evenly over the match."""
+    starts = sorted(start for start, _ in spans)
+    count = min(CANDIDATES, len(starts))
+    return [starts[int((step + 0.5) * len(starts) / count)] for step in range(count)]
+
+
+def filmed_like_rallies(video: Path, times: list[float], spans: list[Part]) -> list[float]:
+    """The times when the camera looks at the court as it does in the rallies; rally starts when there are none."""
+    starts = _some_rally_starts(spans)
+    rallies = [view for start in starts if (view := _view_at(video, start)) is not None]
+    if not rallies:
+        return times
+    alike = min(RALLIES_ALIKE, len(rallies))
+
+    def is_like_rallies(time: float) -> bool:
+        view = _view_at(video, time)
+        if view is None:
+            return False
+        differences = sorted(float(np.median(np.abs(view - rally))) for rally in rallies)
+        return differences[alike - 1] <= SAME_VIEW
+
+    return [time for time in times if is_like_rallies(time)] or [start for start in starts if is_like_rallies(start)] or times
+
+
 def detector_counter() -> PeopleCounter | None:
     """Counts people with the tracking detector, or None when the tracking extra is not installed."""
     from vball_footage.tracking import detect_people, load_detector, select_device  # noqa: PLC0415
@@ -105,9 +147,9 @@ def court_frame(video: Path, trim: Part | None, spans: list[Part], cache: Path) 
     trim = trim or (0.0, duration)
     if cache.exists():
         saved = json.loads(cache.read_text())
-        if saved.get("trim") == [trim[0], trim[1]]:
+        if saved.get("trim") == [trim[0], trim[1]] and saved.get("same_view"):
             return saved
-    times = candidate_times(search_parts(duration, trim, spans))
-    found = clearest_time(video, times, detector_counter()) | {"trim": [trim[0], trim[1]]}
+    times = filmed_like_rallies(video, candidate_times(search_parts(duration, trim, spans)), spans)
+    found = clearest_time(video, times, detector_counter()) | {"trim": [trim[0], trim[1]], "same_view": True}
     cache.write_text(json.dumps(found) + "\n")
     return found

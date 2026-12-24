@@ -177,6 +177,7 @@
         <kbd>B</kbd> hides or shows the ball's pink tail: a dot for each place we saw it.
         Drag a touch along the timeline to move it, or go to the moment with <kbd>,</kbd> and <kbd>.</kbd> and press
         <kbd>M</kbd> to move the outlined touch there, or <kbd>T</kbd> to add a new one. A guess moved far with <kbd>M</kbd> leaves a ring where it was: <kbd>X</kbd> removes it.
+        <kbd>⌘Z</kbd> or <kbd>Ctrl Z</kbd> undoes your last change, to a touch or a result, even in a rally you've finished; add <kbd>Shift</kbd> to redo it.
         Scroll the timeline to look along a long rally; pinch it, or press <kbd>-</kbd> and <kbd>=</kbd>, to zoom.
         <kbd>←</kbd> <kbd>→</kbd> move between touches, <kbd>[</kbd> <kbd>]</kbd> between rallies.
       </p>
@@ -601,6 +602,7 @@
     finishing = true;
     const rally = rallies[current];
     const before = { winner: rally.winner, how: rally.how, checked: rally.checked, left: rally.left };
+    const step = labelsNow();
     Object.assign(rally, { winner: pickedWinner, how });
     // Anything still unnamed was not a touch: only the named ones are kept. Set before saving, as another rally can be picked meanwhile.
     keepItems(true);
@@ -608,6 +610,7 @@
     const slowly = setTimeout(() => { document.getElementById("guessNote").textContent = "Saving…"; }, SLOW_SAVE_MS);
     try {
       const saved = await saveResults() && await saveTouches();
+      if (saved) rememberStep(step);
       if (saved && cameFromCheck()) { drawStrip(); return; }  // stays, to say whether that fixed it
       if (saved) { await moveOnToNextRally(rally); return; }
       Object.assign(rally, before);
@@ -618,6 +621,7 @@
       const note = document.getElementById("guessNote");
       if (note.textContent === "Saving…") note.textContent = "";
       finishing = false;
+      if (undoWhenFinished) { undoWhenFinished = false; stepBack(undoSteps, redoSteps); }
     }
   }
 
@@ -1243,7 +1247,8 @@
       if (!dragging) return;
       dragging = false;
       justDragged = true;
-      if (!kept) item.t = from;
+      if (kept) rememberStep();
+      else item.t = from;
       putDown(item, index);
     };
     marker.onpointerup = () => letGo(true);
@@ -1313,6 +1318,7 @@
   function name(playerId) {
     const item = items[focus];
     if (!item) return;
+    rememberStep();
     item.player = playerId;
     save();
     moveOn();  // without waiting for the save: the next key is for the next touch
@@ -1320,6 +1326,7 @@
 
   function removeTouch() {
     if (!items[focus]) return;
+    rememberStep();
     items.splice(focus, 1);
     save();
     const next = items.findIndex((item) => item.player === undefined);
@@ -1444,6 +1451,7 @@
     const time = playheadTime();
     const item = items[focus];
     if (!item || time === null) return;
+    rememberStep();
     const from = item.t;
     item.t = time;
     keepGuessAt(from, item);
@@ -1454,6 +1462,7 @@
   async function addTouch() {
     const time = playheadTime();
     if (time === null) return;
+    rememberStep();
     const added = { t: time, player: undefined, choices: [] };
     items.push(added);
     items.sort((first, second) => first.t - second.t);
@@ -1464,6 +1473,44 @@
     drawBar();
     await save();
     await guessToucher(added);
+  }
+
+  // ---- Undo and redo: each step holds one rally's labels, and what was being asked, as they were before a change.
+  const undoSteps = [];
+  const redoSteps = [];
+  let undoWhenFinished = false;  // pressed while a finished rally was still being saved
+
+  function labelsNow() {
+    const rally = rallies[current];
+    const { touches, left, checked, winner, how } = rally;
+    return { rally, labels: { touches, left, checked, winner, how }, focus, choosingResult, pickedWinner };
+  }
+
+  function rememberStep(step = labelsNow()) {
+    undoSteps.push(step);
+    redoSteps.length = 0;
+  }
+
+  async function stepBack(steps, opposite) {
+    const step = steps.pop();
+    if (!step) { showTitle(steps === undoSteps ? "Nothing to undo." : "Nothing to redo."); return; }
+    const { rally, labels } = step;
+    current = rallies.indexOf(rally);
+    opposite.push(labelsNow());
+    const isResultChanged = rally.winner !== labels.winner || rally.how !== labels.how;
+    Object.assign(rally, labels);
+    const saves = [saveTouches(), isResultChanged ? saveResults() : true];
+    showRally(current);
+    focusOn(step.focus);
+    if (step.choosingResult) {
+      chooseResult();
+      pickedWinner = step.pickedWinner;
+      drawResult();
+    }
+    await Promise.all(saves);
+    if (isResultChanged) refreshGuesses();
+    const item = items[focus];
+    if (item && !(item.choices && item.choices.length)) guessToucher(item);
   }
 
   async function save() {
@@ -1512,8 +1559,16 @@
   const CHANGING_KEYS = /^([0-9oxtmdnfr]|enter|backspace|delete)$/;  // held down, these must not go on to change the next touch
 
   document.addEventListener("keydown", (event) => {
-    if (event.metaKey || event.ctrlKey || event.altKey || dragging || finishing || trimDialog.open) return;
+    if (dragging || trimDialog.open) return;
     const key = event.key.toLowerCase();
+    if ((event.metaKey || event.ctrlKey) && key === "z") {
+      event.preventDefault();
+      if (!rallies.length || event.repeat) return;
+      if (finishing) { undoWhenFinished = !event.shiftKey; return; }
+      if (event.shiftKey) stepBack(redoSteps, undoSteps); else stepBack(undoSteps, redoSteps);
+      return;
+    }
+    if (event.metaKey || event.ctrlKey || event.altKey || finishing) return;
     const item = items[focus];
     if (!rallies.length || (event.repeat && CHANGING_KEYS.test(key))) return;
     if (event.target.closest("button, summary") && [" ", "enter"].includes(key)) event.target.blur();
@@ -1711,6 +1766,7 @@
     if (problem) { drawTrim(problem); return; }
     // The result and touches are kept by where their rally starts and ends, so they are saved again with it.
     Object.assign(rally, { start, end });
+    undoSteps.length = redoSteps.length = 0;  // their touches may be outside the trimmed rally
     if (rally.left) rally.left = rally.left.filter((touch) => touch.t >= start && touch.t <= end);
     trimDialog.close();
     const kept = [(rally.checked || rally.left) ? await saveTouches() : true, rally.winner && rally.how ? await saveResults() : true];

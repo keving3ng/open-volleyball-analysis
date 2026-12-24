@@ -229,7 +229,8 @@ Once every touch is named (or you press `D` for Done), the rally plays on a loop
 as the camera sees it, that won, then a number for how: kill, ace, block, serve error, attack error, other error or not
 sure. `R` is a point stopped and replayed. After the first label it guesses the winner from where the next serve was
 tossed, since the team that wins a point serves the next one, and Enter takes the guess. The next rally then starts;
-touches still unnamed are dropped. Rallies left to do are listed first, and the done ones fold away.
+touches still unnamed are dropped. Cmd+Z (or Ctrl+Z) takes back the last change to a touch or a result, even in a rally
+already finished, and with Shift puts it back. Rallies left to do are listed first, and the done ones fold away.
 
 Winners are saved to `review/rally_outcomes.json`, matched to clips by their start. Touches go to `review/touches.json`,
 with the rallies gone through to the end, so the proposals can be scored (found, missed, wrong) and tuned on them.

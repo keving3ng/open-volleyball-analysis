@@ -111,7 +111,7 @@
     </div>
     <div class="scroller" id="scroller">
       <ol class="moments" id="moments"></ol>
-      <div id="stats"><div id="team"></div><div id="players"></div><div id="places"></div></div>
+      <div id="stats"><div id="team"></div><div id="players"></div><div id="rotations"></div><div id="places"></div></div>
     </div>
   </section>
 </main>
@@ -160,7 +160,7 @@
   const SUMS = { errors: ERRORS, points: ["kills", "aces", "blocks"], hitting_errors: ["attack_errors", "blocked"] };
   const WON_COLOUR = "#3f9468";
   const LOST_COLOUR = "#7b8087";
-  const FILTERS = ["player", "kind", "result", "how", "served"];
+  const FILTERS = ["player", "kind", "result", "how", "served", "rotation"];
   const video = document.getElementById("video");
   let match = null;
   let names = {};
@@ -223,7 +223,7 @@
   }
 
   function rallyFits(rally, wanted) {
-    return ["result", "how", "served"].every((name) => !wanted[name] || rally[name] === wanted[name]);
+    return ["result", "how", "served", "rotation"].every((name) => !wanted[name] || rally[name] === wanted[name]);
   }
 
   function momentsOf(wanted) {
@@ -449,6 +449,7 @@
       filterRow("result", "Point", Object.entries(RESULT_NAMES)),
       filterRow("served", "Serve", Object.entries(SERVED_NAMES)),
       filterRow("how", "Ended by", endings),
+      ...(filters.rotation ? [filterRow("rotation", "Rotation", [[filters.rotation, `${names[filters.rotation]} in the serving spot`]])] : []),
     ] : [element("p", { className: "note", textContent: "Filters and stats appear once rallies are labelled. Until then you can watch every rally." })];
     const holder = document.getElementById("filters");
     holder.replaceChildren(...rows);
@@ -591,6 +592,27 @@
       element("p", { className: "note", textContent: "Kills, blocks and errors go to the last player on the team to touch the ball. What each other touch was is worked out from the order of the touches." }));
   }
 
+  function rotationCell(rotation, served) {
+    const played = match.rallies.filter((rally) => rally.score && rallyFits(rally, { rotation, served }));
+    const won = played.filter((rally) => rally.result === "won").length;
+    const button = element("button", { textContent: played.length ? `${won} of ${played.length}` : "–", disabled: !played.length });
+    button.dataset.share = `${rotation} ${served || "all"}`;
+    button.addEventListener("click", () => showOnly({ rotation, served }));
+    return element("td", {}, [button]);
+  }
+
+  function drawRotations() {
+    const section = document.getElementById("rotations");
+    const inOrder = [...new Set(match.rallies.filter((rally) => rally.rotation && rally.served === "ours").map((rally) => rally.rotation))];
+    if (!inOrder.length) { section.replaceChildren(); return; }
+    const head = element("tr", {}, ["Server", "Won serving", "Won receiving", "Won in all"].map((title) => element("th", { textContent: title })));
+    const rows = inOrder.map((rotation) => element("tr", {}, [element("th", { textContent: names[rotation] }),
+      ...["ours", "theirs", null].map((served) => rotationCell(rotation, served))]));
+    section.replaceChildren(element("h2", { textContent: "Rotations" }),
+      element("table", {}, [element("thead", {}, [head]), element("tbody", {}, rows)]),
+      element("p", { className: "note", textContent: "Points won while each player was in the serving spot, in serving order. A rotation lasts until the next player serves, so it includes the points the other team served after." }));
+  }
+
   function heatColour(share) {
     // One hue, from the floor's own colour to bright, so more time only ever looks brighter.
     const from = [43, 47, 53];
@@ -680,7 +702,7 @@
 
   function filtersInAddress(address) {
     const allowed = { player: [OUR_TEAM, THEIR_TEAM, OTHER_TEAM, ...match.players.map(({ id }) => id)], kind: Object.keys(TOUCH_KINDS),
-                      result: Object.keys(RESULT_NAMES), how: Object.keys(HOW_NAMES), served: Object.keys(SERVED_NAMES) };
+                      result: Object.keys(RESULT_NAMES), how: Object.keys(HOW_NAMES), served: Object.keys(SERVED_NAMES), rotation: match.rallies.map((rally) => rally.rotation).filter(Boolean) };
     return Object.fromEntries(FILTERS.map((name) => [name, match.team && allowed[name].includes(address.get(name)) ? address.get(name) : null]));
   }
 
@@ -695,6 +717,7 @@
     names = { ...Object.fromEntries(match.players.map(({ id, name }) => [id, name])), [OTHER_TEAM]: "Other team" };
     drawTeam(match.team);
     drawPlayers();
+    drawRotations();
     document.getElementById("stats").hidden = address.get("tab") !== "stats";
     applyFilters(filtersInAddress(address));
     const rally = match.rallies.find(({ number }) => number === Number(address.get("rally")));

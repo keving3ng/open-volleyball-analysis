@@ -12,6 +12,7 @@ from vball_footage.match_stats import (
     Rally,
     played_rallies,
     player_numbers,
+    rotations,
     team_numbers,
     their_attacks,
     touch_credits,
@@ -52,6 +53,7 @@ def match_view(spans: list[tuple[float, float]], labels: TouchLabels, outcomes: 
     if blockers is not None:
         finished = [_with_jumps(rally, blockers) for rally in finished]
     played = {rally.number: rally for rally in finished}
+    rotation = rotations(finished)
     rallies = []
     score = [0, 0]
     for number, (start, end) in enumerate(spans, start=1):
@@ -62,7 +64,7 @@ def match_view(spans: list[tuple[float, float]], labels: TouchLabels, outcomes: 
             "number": number, "start": start, "end": end, "result": _result(rally, label_for((start, end), outcomes)),
             "how": rally.how if rally else None, "served": SERVED_BY[rally.is_our_serve] if rally else None,
             "score": list(score) if rally else None, "touches": _touches(rally) if rally else [],
-            "block_jumps": _jumps(rally) if rally else [],
+            "block_jumps": _jumps(rally) if rally else [], "rotation": rotation.get(number),
         })
     return {"rallies": rallies, "knows_block_jumps": blockers is not None, "numbers": player_numbers(finished), "team": team_numbers(finished),
             "players": [{"id": player.id, "name": player.name, "is_opponent": player.id in opponents} for player in roster.players]}

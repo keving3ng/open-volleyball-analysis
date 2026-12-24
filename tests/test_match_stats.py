@@ -1,6 +1,12 @@
 import pytest
 
-from vball_footage.match_stats import played_rallies, player_numbers, team_numbers
+from vball_footage.match_stats import (
+    Rally,
+    played_rallies,
+    player_numbers,
+    rotations,
+    team_numbers,
+)
 from vball_footage.rally_outcomes import RallyOutcome
 from vball_footage.touches import OTHER_TEAM, Touch, TouchLabels
 
@@ -68,3 +74,15 @@ def test_there_are_no_team_numbers_before_anything_is_labelled() -> None:
 def test_each_touch_counts_as_what_it_was(played: Played, player: str, expected: dict[str, int]) -> None:
     numbers, _ = _numbers([MATCH[0], played])  # the first, where sam only serves, tells the sides apart
     assert {name: numbers[player][name] for name in expected} == expected
+
+
+@pytest.mark.parametrize(("servers", "expected"), [
+    (["sam", "sam", THEM, THEM, "kim", THEM], ["sam", "sam", "sam", "sam", "kim", "kim"]),
+    ([THEM, "sam", THEM, "kim", THEM, "sam"], ["kim", "sam", "sam", "kim", "kim", "sam"]),  # kim stood there before sam, who served again
+    ([THEM, "sam", THEM, "kim"], [None, "sam", "sam", "kim"]),  # the order hasn't come round yet
+    ([THEM, None], [None, None]),
+])
+def test_a_rotation_lasts_until_the_next_of_us_serves(servers: list[str | None], expected: list[str | None]) -> None:
+    rallies = [Rally(number, float(number), (float(number),), [server], True, "kill") for number, server in enumerate(servers, start=1)]
+    found = rotations(rallies)
+    assert [found.get(rally.number) for rally in rallies] == expected

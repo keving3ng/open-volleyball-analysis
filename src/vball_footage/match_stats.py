@@ -172,6 +172,25 @@ def player_numbers(rallies: Sequence[Rally]) -> dict[str, dict[str, int]]:
     return {player: asdict(PlayerNumbers(**counted)) for player, counted in counts.items()}
 
 
+def rotations(rallies: Sequence[Rally]) -> dict[int, str]:
+    """For each rally, by its number, whose turn to serve it was on our team, which says where all of them stood: whoever
+    served last while the other team serves. Before our first serve it is the last to serve before the first comes round
+    again, and left out while that isn't known."""
+    turns: list[str] = []
+    before_first, found = [], {}
+    for rally in rallies:
+        server = rally.touchers[0] if rally.is_our_serve else None
+        if server is not None and (not turns or turns[-1] != server):
+            turns.append(server)
+        if turns:
+            found[rally.number] = turns[-1]
+        else:
+            before_first.append(rally.number)
+    if turns and turns[0] in turns[1:]:
+        found.update(dict.fromkeys(before_first, turns[turns.index(turns[0], 1) - 1]))
+    return found
+
+
 def _won_of(rallies: Sequence[Rally]) -> dict[str, int]:
     return {"won": sum(rally.won for rally in rallies), "of": len(rallies)}
 

@@ -140,3 +140,13 @@ def test_the_hitting_share_is_kills_less_errors_out_of_attacks(view: Page) -> No
     view.click("#statsTab")
     shares = view.evaluate("[[3, 1, 4], [0, 1, 4], [0, 0, 0]].map(([kills, hitting_errors, attacks]) => hittingCell({ kills, hitting_errors, attacks }).textContent)")
     assert shares == [".500", "-.250", "–"]
+
+
+def test_a_rotation_opens_the_rallies_it_counts(view: Page) -> None:
+    view.click("#statsTab")
+    expect(view.locator("#rotations [data-share]")).to_have_text(["2 of 3", "–", "2 of 3"])
+    view.locator("#rotations [data-share]").first.click()
+    expect(view.locator("#moments li")).to_have_count(3)
+    expect(view.locator("[data-filter=rotation]")).to_contain_text("in the serving spot")
+    view.click("#clear")
+    expect(view.locator("[data-filter=rotation]")).to_have_count(0)

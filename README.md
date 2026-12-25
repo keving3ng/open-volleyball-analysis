@@ -31,7 +31,22 @@ Early, but usable for reviewing recreational indoor matches filmed from one fixe
   than the tested ones may need `--max-y`; a rally the tracker barely sees can be missed; two rallies a
   few seconds apart can come out as one clip.
 
+## One command to rally clips
+
+On a Mac with [Homebrew](https://brew.sh), or on Ubuntu or Debian:
+
+```bash
+./clips.sh path/to/match.mp4
+```
+
+It installs what is missing (uv, ffmpeg, yt-dlp, the app and the ball model weights), cuts the video, and says where
+the rallies-only video is. The first run downloads a lot and takes a while. It never cuts a video again over your
+fixes. Windows isn't covered yet.
+
 ## Install
+
+The steps the script takes, for doing them by hand. You need [uv](https://docs.astral.sh/uv/) and ffmpeg, and yt-dlp
+to add videos from a link.
 
 ```bash
 uv sync --extra dev --extra tracking

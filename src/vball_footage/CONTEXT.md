@@ -124,6 +124,7 @@ Each line is the start of the module's own docstring. `tests/test_agent_docs.py`
 - `evaluate.py`: Score cutter spans against hand-labelled rallies.
 - `rally_report.py`: Compare predicted clips with hand-edited clips, rally by rally.
 - `court_report.py`: Score a court guess against the court a person fitted in the editor.
+- `naming_replay.py`: Replays naming a recording rally by rally, to measure how often the guesses are right with only the names given
 - `players_report.py`: How much naming work a player tracker leaves, measured against names a person gave box by box.
 - `touch_report.py`: Score the touch guesses against a video's own hand labels: python -m vball_footage.touch_report work/review [--rallies 29-42].
 - `compare_versions.py`: Compare two versions of the touch and player guesses fairly, on hand-labelled rallies.

@@ -7,6 +7,8 @@ Two kinds of labels are supported:
 - spot_checks: short windows a person judged by eye, each with the play inside it. Scored as seconds of
   play kept and seconds of dead time kept.
 
+A video may also name "naming": a copy of its review folder, to replay naming rally by rally (naming_replay.py).
+
 Manifest (paths relative to the manifest file):
 
     {"videos": [
@@ -34,6 +36,7 @@ from vball_footage.leave_one_out import (
     parse_grid,
     verdict,
 )
+from vball_footage.naming_replay import naming_lines
 from vball_footage.pipeline import Factor, all_factors, cut_rallies, enabled_factors
 from vball_footage.players_report import score_players
 from vball_footage.rally_report import RallyReport, compare, read_ground_truth
@@ -118,6 +121,8 @@ def score_video(entry: dict, base: Path, settings: RallySettings, factors: list[
         lines.append(court_line(entry["court"], base))
     if "players" in entry:
         lines.append(players_line(entry["players"], base))
+    if "naming" in entry:
+        lines += naming_lines(base / entry["naming"])
     if "spot_checks" in entry:
         checks = read_spot_checks(base / entry["spot_checks"], entry.get("video_id", entry["name"]))
         lines.append(score_spot_checks(predicted, checks).summary())

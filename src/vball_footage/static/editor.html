@@ -3523,7 +3523,8 @@
       { detail: "You can also begin now: the picture then stays on this moment.", actions: [stay] });
     const response = await fetch("/api/court/frame").catch(() => null);
     const found = response?.ok ? await response.json().catch(() => null) : null;
-    if (viewSearch !== search || isDraggingCourt) { endViewSearch(); return; }
+    if (viewSearch !== search) return;  // ended, or begun again since
+    if (isDraggingCourt) { endViewSearch(); return; }
     if (!found) {
       showFailed(stageWait, "Couldn’t find a clear moment. Use this one, or move to another with ← and →.", [["Try again", showClearFrame], stay]);
       return;

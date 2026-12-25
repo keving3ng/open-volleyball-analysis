@@ -12,9 +12,9 @@ from vball_footage.camera_solver import SOLVER_SETTING
 NUMBERS = [1.5, 0.0, 0.0, 1.57, 0.0, 0.0, 4.5, -6.0, 2.0]
 
 
-def _set_up_stand_in(folder: Path, monkeypatch: pytest.MonkeyPatch, trust: str) -> None:
+def _set_up_stand_in(folder: Path, monkeypatch: pytest.MonkeyPatch, trust: str, seconds: float = 0) -> None:
     script = folder / "stand_in.py"
-    script.write_text(f"import json, sys\njson.dump({json.dumps({'p': NUMBERS, 'trust': trust})}, open(sys.argv[3], 'w'))\n")
+    script.write_text(f"import json, sys, time\ntime.sleep({seconds})\njson.dump({json.dumps({'p': NUMBERS, 'trust': trust})}, open(sys.argv[3], 'w'))\n")
     monkeypatch.setenv(SOLVER_SETTING, shlex.join([sys.executable, str(script)]))
 
 
@@ -55,7 +55,7 @@ def test_the_court_step_is_as_before_without_a_solver(page: Page, match: Match, 
 
 def test_moving_a_dot_by_key_never_resizes_the_picture(page: Page, match: Match, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     # Regression: the note about the painted lines came and went after each key, and the whole page jumped with it.
-    _set_up_stand_in(tmp_path, monkeypatch, "check")
+    _set_up_stand_in(tmp_path, monkeypatch, "check", seconds=2)
     page.goto(f"{match.rallies_page}&step=court&t=20")
     expect(page.locator("#courtNote")).to_contain_text("Court saved")
     page.wait_for_function("cameraFound !== null")
@@ -73,6 +73,7 @@ def test_moving_a_dot_by_key_never_resizes_the_picture(page: Page, match: Match,
     }""")
     page.wait_for_timeout(600)
     page.keyboard.press("w")
+    expect(page.locator("#cameraText .selfWork")).to_be_visible(timeout=15000)
     expect(page.locator("#cameraText")).to_contain_text("too weak to trust", timeout=15000)
     page.keyboard.press("s")
     page.wait_for_function("courtSaved")

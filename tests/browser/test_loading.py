@@ -109,3 +109,36 @@ def test_the_teams_window_opens_at_once_and_can_be_closed_while_it_loads(page: P
     held[1].continue_()
     page.wait_for_timeout(300)
     expect(window).to_be_hidden()
+
+
+def test_an_answer_to_an_earlier_search_does_not_end_the_next(page: Page, match: Match) -> None:
+    held: list[Route] = []
+    _open_court_while_looking(page, match, held)
+    page.evaluate("async () => { await toggleCourt(); toggleCourt(); }")
+    expect(page.locator("#stageWait")).to_contain_text("Finding a moment")
+    page.wait_for_timeout(300)
+    held[0].fulfill(json={"time": 40.0, "people": 0})
+    page.wait_for_timeout(300)
+    expect(page.locator("#stageWait")).to_contain_text("Finding a moment")
+    held[1].fulfill(json=FOUND)
+    page.wait_for_function("video.currentTime === 30")
+
+
+@pytest.mark.parametrize("has_failed", [False, True])
+def test_names_not_loaded_yet_are_never_saved_over(page: Page, match: Match, has_failed: bool) -> None:
+    held: list[Route] = []
+    before = (match.review / "roster.json").read_bytes()
+    page.route("**/api/roster", held.append)
+    with page.expect_request("**/api/roster"):
+        page.goto(f"{match.rallies_page}&step=guesses")
+    expect(page.locator("#reviewTitle")).to_contain_text("Loading everyone’s names")
+    page.wait_for_timeout(200)
+    if has_failed:
+        held[0].abort()
+        expect(page.locator("#reviewTitle")).to_contain_text("could not be loaded")
+    for key in ("Enter", "Delete", "Backspace", "z", "1", "x"):
+        page.keyboard.press(key)
+    page.evaluate("() => { for (const button of document.querySelectorAll('#stepTools button, #guessDialog .guessButtons button')) if (button.offsetParent) button.click(); }")
+    page.wait_for_timeout(500)
+    assert [route.request.method for route in held] == ["GET"]
+    assert (match.review / "roster.json").read_bytes() == before

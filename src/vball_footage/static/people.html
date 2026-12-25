@@ -673,7 +673,7 @@
     if (!loaded) {
       progress.textContent = "";
       showWorking(waiting, "Finding everyone…", { detail: "Sorting the clips into people. The first time takes a few seconds." });
-    }
+    } else showWorking(progress, "Finding everyone again…");
     const answer = await readPeople();
     waiting.replaceChildren();
     setBusy(false);

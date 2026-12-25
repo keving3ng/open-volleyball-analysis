@@ -63,6 +63,13 @@ from vball_footage.export import (
 from vball_footage.fill_names import names_to_fill
 from vball_footage.find_players_job import FindPlayersJob, SearchInLine
 from vball_footage.guide import clips_to_check, finish_step, guide_state, unsure_clips
+from vball_footage.kept_labels import (
+    follow_outcomes,
+    follow_touch_labels,
+    moved_clips,
+    unmatched_outcomes,
+    with_unshown_touches,
+)
 from vball_footage.known_gym import FittedVideo, known_court
 from vball_footage.known_looks import (
     guess_on_team,
@@ -554,7 +561,7 @@ def make_handler(session: EditorSession, port: int) -> type[BaseHTTPRequestHandl
             if payload is None:
                 self.send_error(400)
                 return
-            self._save_labels([files.spans_json, files.trim_json], partial(_write_clips, files, payload))
+            self._save_labels([files.spans_json, files.trim_json], partial(_write_moved_clips, files, payload))
 
         def do_POST(self) -> None:  # noqa: N802 - http.server naming
             """POST /api/render renders the clips as last saved; POST /api/open switches library video."""
@@ -777,7 +784,7 @@ def make_handler(session: EditorSession, port: int) -> type[BaseHTTPRequestHandl
                 self.send_error(400, "Bad touches")
                 return
             path = files.spans_json.parent / TOUCHES_FILE_NAME
-            self._save_labels([path], partial(write_touches, touches, path))
+            self._save_labels([path], partial(_write_shown_touches, files, touches))
 
         def _send_saved(self, paths: list[Path], read: Callable[[], dict[str, object]]) -> None:
             """What these files hold, with its version, for the page to say what it changed when it saves."""
@@ -814,7 +821,7 @@ def make_handler(session: EditorSession, port: int) -> type[BaseHTTPRequestHandl
                 self.send_error(400, "Bad rally outcomes")
                 return
             path = files.spans_json.parent / OUTCOMES_FILE_NAME
-            self._save_labels([path], partial(write_outcomes, outcomes, path))
+            self._save_labels([path], partial(_write_shown_outcomes, files, outcomes))
 
         def _put_rallies(self, files: EditorFiles) -> None:
             """{"clips", "touches", "outcomes", "read"}: every clip and label at once, all saved or none, as labels belong to
@@ -1532,6 +1539,34 @@ def _write_clips(files: EditorFiles, payload: dict[str, object]) -> None:
                      rejected=_spans_from(payload, "rejected"), reviewed=_spans_from(payload, "reviewed"))
 
 
+def _write_shown_outcomes(files: EditorFiles, outcomes: list[RallyOutcome]) -> None:
+    path = files.spans_json.parent / OUTCOMES_FILE_NAME
+    write_outcomes([*outcomes, *unmatched_outcomes(read_outcomes(path), _saved_spans(files))], path)
+
+
+def _write_shown_touches(files: EditorFiles, touches: TouchLabels) -> None:
+    path = files.spans_json.parent / TOUCHES_FILE_NAME
+    clips = _saved_spans(files)
+    write_touches(with_unshown_touches(touches, read_touches(path), clips, clips), path)
+
+
+def _write_moved_clips(files: EditorFiles, payload: dict[str, object]) -> None:
+    """Saves the clips, and takes the labels of any that moved along with them."""
+    review = files.spans_json.parent
+    touches_path, outcomes_path = review / TOUCHES_FILE_NAME, review / OUTCOMES_FILE_NAME
+    before = _saved_spans(files)
+    with all_or_none(files.spans_json, files.trim_json, touches_path, outcomes_path):
+        _write_clips(files, payload)
+        moved = moved_clips(before, _saved_spans(files))
+        outcomes, touches = read_outcomes(outcomes_path), read_touches(touches_path)
+        followed = follow_outcomes(outcomes, before, moved)
+        if followed != outcomes:
+            write_outcomes(followed, outcomes_path)
+        marks = follow_touch_labels(touches, moved)
+        if marks != touches:
+            write_touches(marks, touches_path)
+
+
 @dataclass(frozen=True)
 class _RalliesEdit:
     clips: dict[str, object]
@@ -1558,10 +1593,13 @@ def _write_rallies(files: EditorFiles, edit: _RalliesEdit) -> dict[str, str] | N
     with _LABELS_LOCK:
         if any(edit.read.get(kind) != version_of(*each) for kind, each in paths.items()):
             return None
+        before = _saved_spans(files)
+        hidden = unmatched_outcomes(read_outcomes(outcomes_path), before)
+        stored = read_touches(touches_path)
         with all_or_none(*(path for each in paths.values() for path in each)):
             _write_clips(files, edit.clips)
-            write_touches(edit.touches, touches_path)
-            write_outcomes(edit.outcomes, outcomes_path)
+            write_touches(with_unshown_touches(edit.touches, stored, before, _saved_spans(files)), touches_path)
+            write_outcomes([*edit.outcomes, *hidden], outcomes_path)
         return {kind: version_of(*each) for kind, each in paths.items()}
 
 

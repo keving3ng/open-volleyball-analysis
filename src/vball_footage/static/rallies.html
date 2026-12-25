@@ -866,7 +866,8 @@
     forgetPicked();
     const firstOpen = items.findIndex((item) => item.player === undefined);
     focusOn(firstOpen >= 0 ? firstOpen : 0);
-    if (rally.checked && firstOpen < 0) chooseResult();
+    // A rally with its result stays on its touches, so a number key there names a player and never changes the ending.
+    if (rally.checked && firstOpen < 0 && !rally.winner) chooseResult();
     drawStrip();
   }
 
@@ -1905,7 +1906,8 @@
     else if (choosingResult && ["o", "<", ">", "backspace", "delete"].includes(key)) return;  // these change a touch: pick one first
     else if (key === "n") pickWinner("near");
     else if (key === "f") pickWinner("far");
-    else if (choosingResult && key === "r") markReplayed();
+    // While fixing a problem from Final check, R means what it does there and never replaces a result.
+    else if (choosingResult && key === "r") { const open = rallies[current].winner && cameFromCheck() && theOneOpened(); if (open) sayRight(open); else markReplayed(); }
     else if (choosingResult && THEIR_KEYS.includes(key)) return;
     else if (item && playerWithKey) name(playerWithKey);
     else if (key === "o" && item && !knowsBoth) name(OTHER_TEAM);
@@ -1924,7 +1926,7 @@
     else if (key === "b") toggleTail();
     else if (key === "p") { if (!event.repeat) toggleFilling(); }
     else if (key === "c" && cameFromCheck()) { if (!event.repeat) openNextProblem(); }
-    else if (key === "k" && cameFromCheck()) { const open = theOneOpened(); if (open && !event.repeat) sayRight(open); }
+    else if ((key === "k" || key === "r") && cameFromCheck()) { const open = theOneOpened(); if (open && !event.repeat) sayRight(open); }
     else if (key === "x") { if (!event.repeat) openTrim(); }
     else if (key === "v") { if (!event.repeat) window.toggleMute(); }
     else if (key === "l") { if (!event.repeat) toggleLoop(); }

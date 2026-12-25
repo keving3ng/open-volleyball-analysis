@@ -270,6 +270,7 @@ otherwise press `N` or `F` for the side of the net, as the camera sees it, that 
 tossed, since the team that wins a point serves the next one, and Enter takes the guess. The next rally then starts;
 touches still unnamed are dropped. Cmd+Z (or Ctrl+Z) takes back the last change to a touch, a result, or where a rally
 starts, ends or splits, even in a rally already finished, and with Shift puts it back.
+A finished rally opens on its touches, so number keys name players there; press `D` to change its ending.
 
 Winners are saved to `review/rally_outcomes.json`, matched to clips by their start. Touches go to `review/touches.json`,
 with the rallies gone through to the end, so the proposals can be scored (found, missed, wrong) and tuned on them.

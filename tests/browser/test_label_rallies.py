@@ -373,6 +373,7 @@ def test_a_number_key_on_a_replayed_rally_asks_who_won_and_saves_nothing_yet(ral
     rally.keyboard.press("r")
     rally.wait_for_function("current === 1 && !finishing")
     _show(rally, 0)
+    rally.keyboard.press("d")  # a finished rally stays on its touches until asked for its ending
     puts = []
     rally.on("request", lambda request: puts.append(request) if request.method == "PUT" else None)
     rally.keyboard.press("1")

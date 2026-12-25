@@ -1287,9 +1287,33 @@
     return outside.length;
   }
 
+  // Asked only when a rally with a result would leave the clips or be cut short.
+  async function isTrimAgreed() {
+    const touched = autoSpans.filter((span) => span.start < trim.start || span.end > trim.end);
+    if (!touched.length) return true;
+    const response = await fetch("/api/outcomes").catch(() => null);
+    const labelled = response?.ok ? (await response.json()).rallies.filter((rally) => rally.winner) : [];
+    const count = touched.filter((span) => labelled.some((rally) => rally.start === span.start && rally.end === span.end)).length;
+    return !count || confirm(`This trim drops or shortens ${count} ${count === 1 ? "rally that has a result" : "rallies that have results"}. Results are kept, and widening the trim brings dropped clips back. Trim anyway?`);
+  }
+
+  function bringBackTrimmedClips() {
+    // Clips the saved trim had left out altogether come back once the trim takes them in again.
+    const before = lastSaved?.trim;
+    if (!before) return 0;
+    const back = rejectedSpans.filter((span) => (span.end <= before.start || span.start >= before.end) && span.start >= trim.start && span.end <= trim.end);
+    rejectedSpans = rejectedSpans.filter((span) => !back.includes(span));
+    autoSpans = [...autoSpans, ...back].sort((first, second) => first.start - second.start);
+    render();
+    return back.length;
+  }
+
   async function saveTrim() {
+    if (!await isTrimAgreed()) return false;
+    const back = bringBackTrimmedClips();
     const dropped = dropClipsOutsideTrim();
-    return saveAll(dropped ? `Saved trim. ${dropped} clip${dropped === 1 ? "" : "s"} outside it dropped.` : "Saved trim.");
+    const note = [dropped && `${dropped} clip${dropped === 1 ? "" : "s"} outside it dropped.`, back && `${back} brought back.`].filter(Boolean);
+    return saveAll(["Saved trim.", ...note].join(" "));
   }
 
   window.saveTrimForGuide = saveTrim;

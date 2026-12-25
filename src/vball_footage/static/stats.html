@@ -115,6 +115,7 @@
     </div>
   </section>
 </main>
+<script src="/loading.js"></script>
 <script>
   // Pick players, touches and points; what matches is listed and plays one after another. With no player or touch
   // picked that is whole rallies, without the time between them; otherwise the moments around the touches.
@@ -676,12 +677,14 @@
   async function drawPlaces() {
     // Slower than the rest, so nothing waits for it.
     const section = document.getElementById("places");
+    showWorking(section, "Working out where everyone played…");
     const response = await fetch("/api/stats").catch(() => null);
     if (!response || !response.ok) {
-      section.replaceChildren(element("p", { className: "note", textContent: "Couldn’t work out where players were. Reload to try again." }));
+      showFailed(section, "Where everyone played could not be worked out.", [["Try again", drawPlaces]]);
       return;
     }
     const { players, court } = await response.json();
+    section.replaceChildren();
     if (!players.length) return;
     const unseen = court.unseen.length > 0 ? " Striped floor is out of the camera’s view, so time there is missing." : "";
     section.replaceChildren(element("h2", { textContent: "Where they played" }),
@@ -708,11 +711,14 @@
 
   async function load() {
     const address = new URLSearchParams(window.location.search);
+    const playing = document.getElementById("playing");
+    showWorking(playing, "Getting the match ready…");
     const response = await fetch("/api/match").catch(() => null);
     if (!response || !response.ok) {
-      document.getElementById("playing").textContent = "Couldn’t load this match. Reload to try again.";
+      showFailed(playing, "The match could not be loaded.", [["Try again", load]]);
       return;
     }
+    playing.replaceChildren();
     match = await response.json();
     names = { ...Object.fromEntries(match.players.map(({ id, name }) => [id, name])), [OTHER_TEAM]: "Other team" };
     drawTeam(match.team);

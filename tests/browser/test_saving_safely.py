@@ -76,7 +76,7 @@ def test_a_court_that_could_not_be_saved_keeps_saying_so(page: Page, match: Matc
     _delay_first(page, "GET", "/api/court/frame", 2500)
     page.route("**/api/court", lambda route: route.abort() if route.request.method == "PUT" else route.continue_())
     page.goto(f"{match.rallies_page}&step=court")
-    expect(page.locator("#courtNote")).to_contain_text("Finding a moment")
+    expect(page.locator("#stageWait")).to_contain_text("Finding a moment")
     page.wait_for_timeout(500)
     _drag_first_corner(page)
     expect(page.locator("#courtNote")).to_contain_text("Not saved")

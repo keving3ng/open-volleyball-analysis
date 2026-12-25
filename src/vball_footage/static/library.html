@@ -80,9 +80,11 @@
     </div>
   </form>
 </dialog>
+<script src="/loading.js"></script>
 <script>
   const POLL_MS = 3000;
   let pollTimer = null;
+  let isLoaded = false;
 
   function clockText(seconds) {
     const whole = Math.round(seconds);
@@ -219,11 +221,27 @@
     return section;
   }
 
+  function showWait() {
+    const waiting = element("div", "selfWorkPage");
+    document.getElementById("groups").replaceChildren(waiting);
+    return waiting;
+  }
+
+  function cannotLoad() {
+    // Videos already listed stay, and are looked at again shortly: one of them is being cut.
+    clearTimeout(pollTimer);
+    if (isLoaded) { pollTimer = setTimeout(load, POLL_MS); return; }
+    showFailed(showWait(), "The videos could not be loaded: is the app still running?", [["Try again", () => { showWorking(showWait(), "Loading your videos…"); load(); }]]);
+  }
+
   async function load() {
     if (new URLSearchParams(window.location.search).has("cannot_open")) {
       document.getElementById("message").textContent = "Couldn't open that video: it isn't in the library any more, or a render is still running.";
     }
-    const state = await (await fetch("/api/library")).json();
+    const response = await fetch("/api/library").catch(() => null);
+    if (!response?.ok) { cannotLoad(); return; }
+    const state = await response.json();
+    isLoaded = true;
     // Each card keeps its place in the whole list: its picture is asked for by that number.
     const all = state.videos.map((video, index) => ({ video, card: videoCard(video, index, index === state.current) }));
     const active = all.filter(({ video }) => !video.archived), archived = all.filter(({ video }) => video.archived);
@@ -277,15 +295,16 @@
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ source }),
-    });
-    if (!response.ok) {
-      addError.textContent = response.status === 400 ? "That isn't a link or a video file on this computer." : "Couldn't add it.";
+    }).catch(() => null);
+    if (!response?.ok) {
+      addError.textContent = response?.status === 400 ? "That isn't a link or a video file on this computer." : "Couldn't add it.";
       return;
     }
     dialog.close();
     load();
   });
 
+  showWorking(showWait(), "Loading your videos…");
   load();
 </script>
 <script src="/dock.js"></script>

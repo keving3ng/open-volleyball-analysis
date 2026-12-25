@@ -157,6 +157,10 @@
   .card h3 { margin: 0 0 6px; font-size: 15px; font-weight: 600; }
   kbd { display: inline-block; margin-left: 6px; padding: 0 5px; min-width: 10px; border: 1px solid #666; border-bottom-width: 2px; border-radius: 3px; background: #1a1c1f; color: #c8c8c8; font: 12px/16px ui-monospace, monospace; text-align: center; }
   button:disabled { opacity: 0.4; cursor: default; }
+  /* What is being waited for, over the picture. Clicks go through it, so nobody has to wait to begin. */
+  .stageWait { position: absolute; z-index: 6; top: 14px; left: 0; right: 0; text-align: center; pointer-events: none; }
+  .stageWait .selfWork { max-width: 90%; padding: 10px 16px; border: 1px solid #5a5f67; border-radius: 8px; background: #1d2024f2; text-align: left; font-size: 15px; }
+  .stageWait .selfWork button { pointer-events: auto; }
   .courtTime { display: none; position: absolute; left: 10px; bottom: 8px; z-index: 5; padding: 2px 8px; border-radius: 4px; background: rgba(0, 0, 0, 0.7); font-variant-numeric: tabular-nums; pointer-events: none; }
   body[data-step="court"] .courtTime { display: block; }
   .handle { z-index: 2; position: absolute; top: -6px; bottom: -6px; width: 12px; margin-left: -6px; background: #fff; border-radius: 3px; cursor: ew-resize; }
@@ -309,6 +313,7 @@
   body[data-step="guesses"] .layout > main > :not(#guessDialog), body[data-step="guesses"] .layout > aside > :not(.guessSide),
   body[data-step="guesses"] #guessCancel, body[data-step="guesses"] #acceptRally, body[data-step="guesses"] .videoInfo { display: none !important; }
   body:not([data-step="guesses"]) .guessSide { display: none !important; }
+  #guessDialog:focus { outline: none; }
   body[data-step="guesses"] #guessDialog { position: relative; inset: auto; margin: 0; width: auto; max-width: none; max-height: none;
     box-sizing: border-box; flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; padding: 14px 18px; }
   body[data-step="guesses"] #guessDialog .reviewTiles { flex: 1 1 0; min-height: 0; max-height: none; align-content: flex-start; }
@@ -445,6 +450,7 @@
   <div class="overlay"><span id="overlayIcon">&#9654;</span><span id="overlayTime">0:00 / 0:00</span></div>
   <canvas id="courtStill" class="courtStill" hidden></canvas>
   <span id="courtTime" class="courtTime" title="Where you are in the video: ← and → move it"></span>
+  <div id="stageWait" class="stageWait"></div>
   <canvas id="courtLoupe" class="courtLoupe" width="220" height="220" hidden></canvas>
   <div id="courtShield" class="courtShield" hidden></div>
   <svg id="courtCross" class="courtCross" hidden><path class="under"/><path class="lines"/><path class="net"/></svg>
@@ -679,6 +685,7 @@
   </form>
 </dialog>
 <script src="/court_camera.js"></script>
+<script src="/loading.js"></script>
 <script>
   const video = document.getElementById("video");
   const timeline = document.getElementById("timeline");
@@ -2103,6 +2110,7 @@
   const MIN_CROSSING_SINE = 0.17;  // lines closer than about 10 degrees are treated as parallel
   const VIEW_PAD = 20;  // room around the picture for the handles at its edge, in frame pixels
   let courtFrameShown = false;
+  const stageWait = document.getElementById("stageWait");
   const reopenedAtMoment = Number(new URLSearchParams(window.location.search).get("t")) > 0;  // stay there, on its own fit
   const courtBar = document.getElementById("courtBar");
   const SVG_NS = "http://www.w3.org/2000/svg";
@@ -2135,6 +2143,7 @@
   let courtSaving = Promise.resolve();  // saves go one after another, so an older one can never land last
 
   function courtChanged() {
+    endViewSearch();
     courtChanges += 1;
     courtSaved = false;
     courtProblem = "";
@@ -2576,6 +2585,7 @@
   let isNudging = false;  // from the first key pressed until it is let go: one step to undo, and one save
 
   function selectPlace(place) {
+    if (place) endViewSearch();
     selectedPlace = place;
     magnifySelected();
   }
@@ -2745,6 +2755,7 @@
   }
 
   function skipAttackLines() {
+    endViewSearch();
     // Without them the far corners and the spots under the net place a court as well: 6 to 13 pixels off on five courts.
     const unanswered = FLOOR_SPOTS.filter((place) => isOnAttackLine(place) && !placing.answers.some((answer) => answer.place === place));
     placing.answers.push(...unanswered.map((place) => ({ place, point: null })));
@@ -2795,13 +2806,14 @@
       const spot = svgElement("g", { class: `spot ${state}`, "data-spot": place });
       spot.append(svgElement("circle", { cx, cy, r: place === asked ? 6 : 4, class: "shown" }), svgElement("circle", { cx, cy, r: 8, class: "grip" }), svgElement("title", {}));
       spot.querySelector("title").textContent = `Place the ${placeName(place)}`;
-      spot.addEventListener("click", () => { placing.chosen = place; placing.problem = ""; showPlacing(); });
+      spot.addEventListener("click", () => { endViewSearch(); placing.chosen = place; placing.problem = ""; showPlacing(); });
       return spot;
     });
     map.replaceChildren(...COURT_LINES.map(({ ends: [from, to] }) => lineBetween(from, to, "")), ...net, ...spots);
   }
 
   function startPlacing({ movedAt = null } = {}) {
+    endViewSearch();
     placing = { answers: [], chosen: null, camera: null, movedAt, problem: "" };
     courtShield.classList.add("placing");
     courtBar.classList.add("placing");
@@ -2871,6 +2883,7 @@
   }
 
   function answerPlacing(point) {
+    endViewSearch();
     const place = askedPlace();
     placing.problem = "";
     placing.chosen = null;
@@ -2998,7 +3011,9 @@
   const FIT_NEAR_MOVE_SECONDS = 30;  // a fit starting this close after a move covers it
 
   async function loadCameraMoves() {
-    cameraMoves = (await (await fetch("/api/camera_moves")).json()).moves;
+    const response = await fetch("/api/camera_moves").catch(() => null);
+    if (!response?.ok) return;  // only a reminder: the court can be fitted without
+    cameraMoves = (await response.json()).moves;
     showCourtNote();
   }
 
@@ -3165,9 +3180,9 @@
 
   async function loadFloorLines() {
     const time = video.currentTime;
-    const response = await fetch(`/api/court/lines?t=${time.toFixed(2)}`);
+    const response = await fetch(`/api/court/lines?t=${time.toFixed(2)}`).catch(() => null);
     if (video.currentTime !== time) return;  // moved on since: that moment gets its own
-    if (!response.ok) { showSnackbar("Couldn't look for lines in this frame"); return; }
+    if (!response?.ok) { showSnackbar("Couldn't look for lines in this frame"); return; }
     floorLines = (await response.json()).lines;
     findCrossings();
     drawCourt();
@@ -3271,8 +3286,11 @@
   }
 
   async function readCourt() {
+    showWorking(stageWait, "Getting the court ready…", { detail: "If another game was filmed from the same spot, its court is used." });
     const response = await fetch("/api/court").catch(() => null);
+    stageWait.replaceChildren();
     if (!response?.ok) {
+      showFailed(stageWait, "The court could not be loaded.", [["Try again", startCourt]]);
       courtProblem = "The court could not be loaded: the editor server didn't answer. Press Save court to try again.";
       showCourtNote();
       return;
@@ -3325,10 +3343,11 @@
   function showCamera(found) {
     cameraFound = found;
     const message = cameraMessage(found);
+    const text = document.getElementById("cameraText");
     const note = document.getElementById("cameraNote");
     note.hidden = !found.has_solver && !message;
     note.classList.toggle("empty", !message);
-    document.getElementById("cameraText").textContent = message;
+    if (found.state === "running") showWorking(text, message); else text.textContent = message;
     const use = document.getElementById("cameraUse");
     const canChoose = found.state !== "running" && isWorthShowing(found);
     use.classList.toggle("empty", !canChoose);
@@ -3374,7 +3393,11 @@
   }
 
   async function sendCourt() {
-    if (!courtMap) { await loadCourt(); return; }  // it could not be loaded before, so nothing was changed either
+    if (!courtMap) {  // it could not be loaded before, so nothing was changed either
+      await loadCourt();
+      if (courtMap) startCourt();
+      return;
+    }
     if (courtMap.isNew) return;  // our first guess, which nobody has placed
     // Every fit is saved together; the sizes are the court's, so the same in each.
     const sizes = readSizes();
@@ -3443,13 +3466,27 @@
     writeAddress();
     player.classList.toggle("courtMode", courtShown);
     fitCourtBar();
-    if (!courtShown) { selectPlace(null); clearCourtStage(); }
+    if (!courtShown) {
+      selectPlace(null);
+      clearCourtStage();
+      if (viewSearch) courtFrameShown = false;  // looked for again next time
+      endViewSearch();
+      stageWait.replaceChildren();
+    }
     document.getElementById("courtToggle").classList.toggle("on", courtShown);
     if (playersShown) placeLayer(playersLayer);
     if (!courtShown) return;
     placeCourtLayer();
-    if (!courtMap) {
-      await loadCourt();
+    await startCourt();
+  }
+
+  let isCameraAsked = false;
+
+  async function startCourt() {
+    if (!courtMap) await loadCourt();
+    if (!courtMap || !courtShown) return;  // it says why, and can be tried again; or closed meanwhile
+    if (!isCameraAsked) {
+      isCameraAsked = true;
       loadCameraMoves();
       loadCamera();
     }
@@ -3465,14 +3502,33 @@
     await showClearFrame();
   }
 
+  // While the clearest moment is looked for: the moment showing then. Anything done by hand ends it, so that the picture
+  // never changes under somebody who has begun.
+  let viewSearch = null;
+  const SAME_MOMENT_SECONDS = 0.05;
+
+  function endViewSearch() {
+    if (!viewSearch) return;
+    viewSearch = null;
+    stageWait.replaceChildren();
+  }
+
   async function showClearFrame() {
     // Jump to a moment with few people in view, so the lines are easy to see. Found once per video.
     courtFrameShown = true;
-    document.getElementById("courtNote").textContent = "Finding a moment with nobody in the way…";
-    const response = await fetch("/api/court/frame");
-    showCourtNote();
-    if (!response.ok) return;
-    const found = await response.json();
+    const search = { time: video.currentTime };
+    viewSearch = search;
+    const stay = ["Stay here", endViewSearch];
+    showWorking(stageWait, "Finding a moment with nobody in the way…",
+      { detail: "You can also begin now: the picture then stays on this moment.", actions: [stay] });
+    const response = await fetch("/api/court/frame").catch(() => null);
+    const found = response?.ok ? await response.json().catch(() => null) : null;
+    if (viewSearch !== search || isDraggingCourt) { endViewSearch(); return; }
+    if (!found) {
+      showFailed(stageWait, "Couldn’t find a clear moment. Use this one, or move to another with ← and →.", [["Try again", showClearFrame], stay]);
+      return;
+    }
+    endViewSearch();
     video.pause();
     video.currentTime = found.time;
     let who = "";
@@ -3480,6 +3536,10 @@
     else if (found.people !== null) who = ` with ${found.people} people in view`;
     showSnackbar(`Showing ${clock(found.time)}${who}, the clearest view found`);
   }
+
+  video.addEventListener("seeked", () => {
+    if (viewSearch && Math.abs(video.currentTime - viewSearch.time) > SAME_MOMENT_SECONDS) endViewSearch();
+  });
 
   document.getElementById("courtToggle").addEventListener("click", toggleCourt);
   document.getElementById("courtSave").addEventListener("click", saveCourt);
@@ -3927,7 +3987,13 @@
     // The guesses step is this check itself, not a video with a button to it.
     document.querySelector(".layout > main").prepend(document.getElementById("guessDialog"));
     document.getElementById("stepTools").append(rosterBar);
-    await togglePlayers();
+    showWorking(document.getElementById("reviewTitle"), "Loading everyone’s names…");
+    document.getElementById("guessDialog").classList.add("nobodyLeft");  // nothing to answer yet
+    document.getElementById("guessDialog").show();
+    if (!await togglePlayers()) {
+      showFailed(document.getElementById("reviewTitle"), "The names could not be loaded.", [["Try again", () => window.location.reload()]]);
+      return;
+    }
     await acceptRally(preferredPlayerId);
   }
 
@@ -3964,14 +4030,16 @@
     isConfirming = false;
     const dialog = document.getElementById("guessDialog");
     if (onGuessPage() && showNextFromKept(preferredPlayerId)) return;
-    document.getElementById("reviewTitle").textContent = "Loading the guesses for the whole video…";
+    showWorking(document.getElementById("reviewTitle"), "Loading the guesses for the whole video…");
     document.getElementById("reviewTiles").replaceChildren();
     if (!dialog.open) { if (onGuessPage()) dialog.show(); else dialog.showModal(); }
     const [choices] = await Promise.all([wholeVideoGuesses(), loadCourtsForSides()]);
     if (!choices) {
-      if (onGuessPage()) document.getElementById("reviewTitle").textContent = "Guesses not loaded: reload the page to try again.";
-      else dialog.close();
-      showSnackbar("Guesses not loaded: try again in a moment");
+      if (onGuessPage()) showFailed(document.getElementById("reviewTitle"), "The guesses could not be loaded.", [["Try again", () => acceptRally(preferredPlayerId)]]);
+      else {
+        dialog.close();
+        showSnackbar("Guesses not loaded: try again in a moment");
+      }
       return;
     }
     showReviewPlayer(reviewCandidates(choices), preferredPlayerId);
@@ -4770,14 +4838,14 @@
     const commit = document.getElementById("shirtCommit");
     commit.disabled = true;
     commit.textContent = "Set aside";
-    document.getElementById("shirtTitle").textContent = "Finding everyone in this shirt… (up to a minute the first time)";
+    showWorking(document.getElementById("shirtTitle"), "Finding everyone in this shirt… (up to a minute the first time)");
     document.getElementById("shirtMore").textContent = "";
     document.getElementById("shirtTiles").replaceChildren();
-    document.getElementById("shirtDialog").showModal();
+    if (!document.getElementById("shirtDialog").open) document.getElementById("shirtDialog").showModal();
     const response = await fetch(`/api/same_shirt?track=${track.id}`).catch(() => null);
     if (shirtPicked !== track) return;  // closed, or opened for someone else, while it loaded
     if (!response || !response.ok) {
-      document.getElementById("shirtTitle").textContent = "Shirts not loaded: close this and try again";
+      showFailed(document.getElementById("shirtTitle"), "The shirts could not be looked at.", [["Try again", openShirtDialog]]);
       return;
     }
     shirtMatches = (await response.json()).matches.map((match) => trackById(match.track))
@@ -5518,42 +5586,49 @@
   }
 
 
+  async function readPlayers() {
+    // Everyone followed, and their names. False when the server didn't answer.
+    const response = await fetch("/api/tracks").catch(() => null);
+    const saved = response && await readSaved("/api/roster").catch(() => null);
+    if (!saved) return false;
+    playerTracks = response.ok ? (await response.json()).tracks : null;
+    const { ids_in_labels: labelled, opponents, ...names } = saved;
+    roster = names;
+    opponentIds = new Set(opponents);
+    idsInLabels = labelled;
+    playersEver.push(...roster.players);
+    roster.not_named = roster.not_named || [];
+    roster.skipped = roster.skipped || [];
+    roster.accepted = roster.accepted || [];
+    roster.mixed = roster.mixed || [];
+    roster.not_person = roster.not_person || [];
+    roster.not_player = roster.not_player || [];
+    roster.removed = roster.removed || [];
+    roster.bad_boxes = roster.bad_boxes || [];
+    roster.not_them = roster.not_them || [];
+    roster.joined = roster.joined || {};
+    roster.batch_checked = roster.batch_checked || [];
+    roster.drawn = roster.drawn || [];
+    roster.other_team = roster.other_team || [];
+    roster.filled = roster.filled || [];
+    savedRoster = JSON.stringify(roster);
+    await refreshKnownNames();
+    if (playerTracks) rebuildTracks();
+    return true;
+  }
+
   async function togglePlayers() {
     playersShown = !playersShown;
     playersLayer.toggleAttribute("hidden", !playersShown);  // SVG elements have no .hidden property
     rosterBar.hidden = !playersShown;
     writeAddress();
-    if (!playersShown) { clearSelection(); return; }
+    if (!playersShown) { clearSelection(); return true; }
     placeLayer(playersLayer);
-    if (playerTracks === null) {
-      const response = await fetch("/api/tracks");
-      playerTracks = response.ok ? (await response.json()).tracks : null;
-      const { ids_in_labels: labelled, opponents, ...names } = await readSaved("/api/roster");
-      roster = names;
-      opponentIds = new Set(opponents);
-      idsInLabels = labelled;
-      playersEver.push(...roster.players);
-      roster.not_named = roster.not_named || [];
-      roster.skipped = roster.skipped || [];
-      roster.accepted = roster.accepted || [];
-      roster.mixed = roster.mixed || [];
-      roster.not_person = roster.not_person || [];
-      roster.not_player = roster.not_player || [];
-      roster.removed = roster.removed || [];
-      roster.bad_boxes = roster.bad_boxes || [];
-      roster.not_them = roster.not_them || [];
-      roster.joined = roster.joined || {};
-      roster.batch_checked = roster.batch_checked || [];
-      roster.drawn = roster.drawn || [];
-      roster.other_team = roster.other_team || [];
-      roster.filled = roster.filled || [];
-      savedRoster = JSON.stringify(roster);
-      await refreshKnownNames();
-      if (playerTracks) rebuildTracks();
-    }
+    if (playerTracks === null && !await readPlayers()) return false;
     loadSuggestions();
     drawRoster();
     drawPlayers();
+    return true;
   }
 
   document.getElementById("playersToggle").addEventListener("click", togglePlayers);
@@ -5760,9 +5835,14 @@
   }
 
   async function pollRender() {
-    const status = await (await fetch("/api/render")).json();
+    const response = await fetch("/api/render").catch(() => null);
+    if (!response?.ok) {
+      showFailed(renderStatus, "The export can’t be followed: the app didn’t answer.", [["Try again", pollRender]]);
+      return;
+    }
+    const status = await response.json();
     if (status.state === "running") {
-      renderStatus.textContent = `Exporting\u2026 ${Math.round(status.seconds)} s`;
+      showWorking(renderStatus, `Exporting\u2026 ${Math.round(status.seconds)} s`);
       setTimeout(pollRender, RENDER_POLL_MS);
       return;
     }
@@ -5807,7 +5887,12 @@
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(exportOptions()),
-    });
+    }).catch(() => null);
+    if (!response) {
+      renderButton.disabled = false;
+      showSnackbar("Not exported: the app didn’t answer. Try again.");
+      return;
+    }
     if (!response.ok) {
       renderButton.disabled = false;
       showSnackbar(response.status === 409 ? "Nothing to export: no saved clips." : "Those export options aren't valid.");
@@ -5818,7 +5903,10 @@
 
   async function load() {
     showRunningRender();
-    const data = await readSaved("/api/spans");
+    showWorking(stageWait, "Opening the video…");
+    const data = await readSaved("/api/spans").catch(() => null);
+    stageWait.replaceChildren();
+    if (!data) { showFailed(stageWait, "The video could not be opened.", [["Try again", load]]); return; }
     duration = data.duration;
     autoSpans = data.spans;
     rejectedSpans = data.rejected || [];

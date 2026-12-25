@@ -49,7 +49,7 @@
 <span id="progress" hidden></span>
 <main>
   <div class="side">
-    <h2 id="title">Looking through the rallies…</h2>
+    <h2 id="title"></h2>
     <p class="detail" id="detail"></p>
     <div id="endings" class="side"></div>
     <button id="fixBefore" hidden></button>
@@ -76,6 +76,7 @@
   </div>
   <div style="min-height: 0; display: flex"><ol class="list" id="list" style="flex: 1"></ol></div>
 </main>
+<script src="/loading.js"></script>
 <script>
   const FRAME_W = 1920;  // ball places are in this frame, whatever the video's own size
   const FRAME_H = 1080;
@@ -106,8 +107,10 @@
   }
 
   async function load() {
+    const title = document.getElementById("title");
+    if (!rallies.length) showWorking(title, "Looking through the rallies…");
     const response = await fetch("/api/doubts").catch(() => null);
-    if (!response || !response.ok) { document.getElementById("title").textContent = "Couldn't load: is the editor still running?"; return false; }
+    if (!response || !response.ok) { showFailed(title, "The rallies could not be looked through.", [["Try again", start]]); return false; }
     ({ doubts, rallies, names, ending_names: endingNames } = await response.json());
     return true;
   }
@@ -347,11 +350,13 @@
     return doubts.findIndex((doubt) => doubt.key === key);
   }
 
-  load().then((loaded) => {
-    if (!loaded) return;
+  async function start() {
+    if (!await load()) return;
     const place = placeComeBackTo();
     show(place >= 0 ? place : nextOpen(0));
-  });
+  }
+
+  start();
   drawRing();
 </script>
 <script src="/positions.js"></script>

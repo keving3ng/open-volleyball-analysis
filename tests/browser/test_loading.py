@@ -1,0 +1,111 @@
+"""What the app does by itself is shown while someone waits, says when it fails, and never undoes what they did meanwhile."""
+
+import json
+import time
+
+import pytest
+from conftest import STEPS_BEFORE_RALLIES, VIDEO_ID, Match
+from playwright.sync_api import Page, Route, expect
+
+SLOW_SECONDS = 1.0
+FOUND = {"time": 30.0, "people": 0}
+WAITS = [
+    pytest.param("/edit?video={video}&step=trim", "/api/spans", "Opening the video", "The video could not be opened", id="video"),
+    pytest.param("/edit?video={video}&step=court&t=20", "/api/court", "Getting the court ready", "The court could not be loaded", id="court"),
+    pytest.param("/edit?video={video}&step=guesses", "/api/suggestions*", "Loading the guesses", "The guesses could not be loaded", id="guesses"),
+    pytest.param("/people?video={video}&step=names", "/api/people", "Finding everyone", "The people could not be loaded", id="people"),
+    pytest.param("/rallies?video={video}&step=rallies", "/api/touches", "Getting the rallies ready", "The rallies could not be loaded", id="rallies"),
+    pytest.param("/check?video={video}&step=check", "/api/doubts", "Looking through the rallies", "The rallies could not be looked through", id="check"),
+    pytest.param("/stats?video={video}&step=stats", "/api/match", "Getting the match ready", "The match could not be loaded", id="match"),
+    pytest.param("/stats?video={video}&step=stats&tab=stats", "/api/stats", "Working out where everyone played", "could not be worked out", id="places"),
+    pytest.param("/players", "/api/players", "Putting everyone’s games together", "The players could not be loaded", id="players"),
+    pytest.param("/collections", "/api/collections", "Loading the collections", "The collections could not be loaded", id="collections"),
+    pytest.param("/", "/api/library", "Loading your videos", "The videos could not be loaded", id="library"),
+]
+
+
+@pytest.mark.parametrize(("path", "asks", "says", "failure"), WAITS)
+def test_a_wait_is_shown_and_a_failure_can_be_tried_again(page: Page, match: Match, path: str, asks: str, says: str, failure: str) -> None:
+    (match.review / "guide.json").write_text(json.dumps({"finished": [*STEPS_BEFORE_RALLIES, "rallies"]}))  # Final check opens after them
+    is_up = [False]
+
+    def answer(route: Route) -> None:
+        time.sleep(SLOW_SECONDS)
+        if is_up[0]:
+            route.continue_()
+        else:
+            route.abort()
+
+    page.route(f"**{asks}", answer)
+    page.goto(match.address + path.format(video=VIDEO_ID), wait_until="commit")
+    expect(page.locator(".selfWork:not(.hasFailed)", has_text=says)).to_be_visible()
+    failed = page.locator(".selfWork.hasFailed", has_text=failure)
+    expect(failed).to_be_visible()
+    is_up[0] = True
+    failed.get_by_role("button", name="Try again").click()
+    expect(failed).to_have_count(0)
+    expect(page.locator(".selfWork", has_text=says)).to_have_count(0)
+
+
+def _open_court_while_looking(page: Page, match: Match, held: list[Route]) -> None:
+    page.route("**/api/court/frame", held.append)
+    page.goto(f"{match.rallies_page}&step=court")
+    expect(page.locator("#stageWait")).to_contain_text("Finding a moment")
+    page.wait_for_timeout(300)  # the picture settles
+
+
+def test_the_clearest_moment_is_shown_once_found(page: Page, match: Match) -> None:
+    held: list[Route] = []
+    _open_court_while_looking(page, match, held)
+    held[0].fulfill(json=FOUND)
+    page.wait_for_function("video.currentTime === 30")
+    expect(page.locator("#stageWait")).to_be_empty()
+
+
+@pytest.mark.parametrize(
+    "begin",
+    [
+        pytest.param("courtShield.dispatchEvent(new MouseEvent('click', { clientX: 700, clientY: 300 }))", id="first spot placed"),
+        pytest.param("document.getElementById('courtSkip').click()", id="spot skipped"),
+        pytest.param("video.currentTime += 1", id="moved in the video"),
+        pytest.param("document.querySelector('#stageWait button').click()", id="asked to stay"),
+    ],
+)
+def test_the_picture_stays_once_somebody_has_begun(page: Page, match: Match, begin: str) -> None:
+    match.forget("court.json", "guide.json")
+    held: list[Route] = []
+    _open_court_while_looking(page, match, held)
+    page.evaluate(f"() => {{ {begin}; }}")
+    expect(page.locator("#stageWait")).to_be_empty()
+    here = page.evaluate("video.currentTime")
+    with page.expect_response("**/api/court/frame"):
+        held[0].fulfill(json=FOUND)
+    page.wait_for_timeout(300)
+    assert page.evaluate("video.currentTime") == here
+
+
+def test_a_moment_that_is_not_found_says_so(page: Page, match: Match) -> None:
+    held: list[Route] = []
+    _open_court_while_looking(page, match, held)
+    held[0].fulfill(status=500)
+    expect(page.locator("#stageWait")).to_contain_text("Couldn’t find a clear moment")
+    page.get_by_role("button", name="Try again").click()
+    expect(page.locator("#stageWait")).to_contain_text("Finding a moment")
+    held[1].fulfill(json=FOUND)
+    page.wait_for_function("video.currentTime === 30")
+
+
+def test_the_teams_window_opens_at_once_and_can_be_closed_while_it_loads(page: Page, match: Match) -> None:
+    held: list[Route] = []
+    page.route("**/api/teams", held.append)
+    page.goto(f"{match.address}/rallies?video={VIDEO_ID}&step=rallies")
+    page.get_by_role("button", name="Teams").click()
+    window = page.locator("dialog.teams")
+    expect(window).to_contain_text("Sorting everyone into two teams")
+    held[0].abort()
+    expect(window).to_contain_text("The teams could not be opened")
+    window.get_by_role("button", name="Try again").click()
+    window.get_by_role("button", name="Cancel").click()
+    held[1].continue_()
+    page.wait_for_timeout(300)
+    expect(window).to_be_hidden()

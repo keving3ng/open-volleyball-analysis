@@ -101,3 +101,34 @@ def test_turning_an_old_camera_off_keeps_the_newer_one_found_since(tmp_path: Pat
     (review / "camera_found" / "camera.json").write_text(json.dumps({"p": NUMBERS, "trust": "check"}))
     assert use_found_camera(review, wanted=False)
     assert CameraJob().state(review)["trust"] == "check"
+
+
+MOVES_COURT_ONCE = """
+import json, pathlib, sys
+court = pathlib.Path(sys.argv[2]).parent.parent / "court.json"
+tried = court.read_text()
+if "moved" not in tried:
+    court.write_text('{{"maps": [], "moved": true}}')
+json.dump({{"p": {numbers} if "moved" in tried else {numbers_before}, "trust": "good"}}, open(sys.argv[3], "w"))
+"""
+
+
+def test_a_court_changed_during_the_search_is_searched_from_again(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # Bug: the camera found from the court as it was before was put to use over the change.
+    _solver(tmp_path, monkeypatch, MOVES_COURT_ONCE.format(numbers=NUMBERS, numbers_before=[2 * number for number in NUMBERS]))
+    review, job = _review(tmp_path), CameraJob()
+    assert job.start(review, tmp_path / "video.mp4", 0.0)
+    assert _finished(job, review)["used"]
+    assert json.loads((review / "camera.json").read_text())["p"] == NUMBERS
+
+
+def test_a_camera_turned_off_stays_off_when_the_court_is_changed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _solver(tmp_path, monkeypatch, STAND_IN.format(numbers=NUMBERS, trust="good"))
+    review, job = _review(tmp_path), CameraJob()
+    job.start(review, tmp_path / "video.mp4", 0.0)
+    _finished(job, review)
+    use_found_camera(review, wanted=False)
+    (review / "court.json").write_text('{"maps": [], "moved": true}')
+    assert job.start(review, tmp_path / "video.mp4", 0.0)
+    state = _finished(job, review)
+    assert (state["trust"], state["used"]) == ("good", False)

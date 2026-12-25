@@ -25,6 +25,7 @@ from vball_footage.court import COURT_FILE_NAME, FRAME_HEIGHT, FRAME_WIDTH
 SOLVER_SETTING = "OPEN_VOLLEYBALL_CAMERA_SOLVER"
 FOUND_DIR_NAME = "camera_found"
 LOG_NAME = "solver.log"
+FRESH_NAME = "camera_new.json"
 GOOD = "good"
 MOST_SECONDS = 600
 WIDTH, LENGTH, ATTACK = 9.0, 18.0, 3.0  # metres
@@ -83,6 +84,12 @@ def use_found_camera(review: Path, wanted: bool) -> bool:
     return True
 
 
+def _is_turned_off(review: Path) -> bool:
+    """Whether a person turned a good camera off: found ones that good are otherwise in use."""
+    found = _read(review / FOUND_DIR_NAME / CAMERA_FILE_NAME)
+    return found is not None and found[1] == GOOD and not (review / CAMERA_FILE_NAME).exists()
+
+
 class CameraJob:
     """One video at a time."""
 
@@ -107,8 +114,27 @@ class CameraJob:
         return True
 
     def _run(self, command: list[str], review: Path, video: Path, at: float) -> None:
+        """Until one is found from the court as it is now: a court changed meanwhile is started from again."""
+        court, tried = review / COURT_FILE_NAME, review / FOUND_DIR_NAME / COURT_FILE_NAME
+        is_turned_off = _is_turned_off(review)
+        while True:
+            found = self._solve(command, review, video, at)
+            if not court.exists() or court.read_bytes() == tried.read_bytes():
+                break
+            shutil.copyfile(court, tried)
         folder = review / FOUND_DIR_NAME
-        fresh = folder / "camera_new.json"
+        if found is not None:
+            (folder / FRESH_NAME).replace(folder / CAMERA_FILE_NAME)
+            if found[1] == GOOD and not is_turned_off:
+                use_found_camera(review, wanted=True)
+        else:
+            tried.unlink(missing_ok=True)  # so saving the same court tries again
+        with self._lock:
+            self._state = "done" if found is not None else "failed"
+
+    def _solve(self, command: list[str], review: Path, video: Path, at: float) -> tuple[SolvedCamera, str] | None:
+        folder = review / FOUND_DIR_NAME
+        fresh = folder / FRESH_NAME
         fresh.unlink(missing_ok=True)
         arguments = [str(video.resolve()), str((folder / COURT_FILE_NAME).resolve()), str(fresh.resolve()), "--at", str(at)]
         with (folder / LOG_NAME).open("w") as log:
@@ -118,15 +144,7 @@ class CameraJob:
             except (OSError, subprocess.TimeoutExpired) as problem:
                 log.write(f"{problem}\n")
                 is_run = False
-        found = _read(fresh) if is_run else None
-        if found is not None:
-            fresh.replace(folder / CAMERA_FILE_NAME)
-            if found[1] == GOOD:
-                use_found_camera(review, wanted=True)
-        else:
-            (folder / COURT_FILE_NAME).unlink(missing_ok=True)  # so saving the same court tries again
-        with self._lock:
-            self._state = "done" if found is not None else "failed"
+        return _read(fresh) if is_run else None
 
     def state(self, review: Path) -> dict[str, object]:
         """How the search goes for this video, and the camera to show: the one in use, or else the last one found."""

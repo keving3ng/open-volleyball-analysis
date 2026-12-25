@@ -19,7 +19,6 @@
   .state { color: #9aa0a6; font-size: 13px; }
   .state.inLibrary { color: #56c98e; }
   .empty, .error { color: #9aa0a6; padding: 30px 0; }
-  .error { color: #e5484d; }
 </style>
 </head>
 <body>
@@ -28,6 +27,7 @@
   <a href="/">All videos</a>
 </header>
 <main id="main"></main>
+<script src="/loading.js"></script>
 <script>
   // Sets of video links, such as one tournament's games, with the ones already in the library linked to them.
   function videoRow(video) {
@@ -63,9 +63,12 @@
 
   async function load() {
     const main = document.getElementById("main");
+    const waiting = Object.assign(document.createElement("div"), { className: "selfWorkPage" });
+    main.replaceChildren(waiting);
+    showWorking(waiting, "Loading the collections…");
     const response = await fetch("/api/collections").catch(() => null);
     if (!response || !response.ok) {
-      main.replaceChildren(Object.assign(document.createElement("p"), { className: "error", textContent: "Couldn't load the collections: is the app still running?" }));
+      showFailed(waiting, "The collections could not be loaded: is the app still running?", [["Try again", load]]);
       return;
     }
     const { collections } = await response.json();

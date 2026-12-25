@@ -28,6 +28,7 @@
   <a href="/">All videos</a>
 </header>
 <main id="main"></main>
+<script src="/loading.js"></script>
 <script>
   // /players lists everyone named in any video; /player?name=… is one person across their games.
   function element(tag, props = {}, children = []) {
@@ -85,9 +86,12 @@
 
   async function load() {
     const main = document.getElementById("main");
+    const waiting = element("div", { className: "selfWorkPage" });
+    main.replaceChildren(waiting);
+    showWorking(waiting, "Putting everyone’s games together…");
     const response = await fetch("/api/players").catch(() => null);
     if (!response || !response.ok) {
-      main.replaceChildren(element("p", { className: "empty", textContent: "Couldn't load the players: is the app still running?" }));
+      showFailed(waiting, "The players could not be loaded: is the app still running?", [["Try again", load]]);
       return;
     }
     const { players } = await response.json();

@@ -140,7 +140,7 @@
 <main>
   <div class="side">
     <div id="touchStep">
-      <h2 id="touchTitle">Getting the rallies ready…</h2>
+      <h2 id="touchTitle"></h2>
       <p id="touchCheck" role="status" hidden></p>
       <div id="toucher">
       <h3 id="ourTitle" class="teamTitle" hidden>Your team</h3>
@@ -262,6 +262,7 @@
     <button id="trimSave">Save <kbd>↵</kbd></button>
   </div>
 </dialog>
+<script src="/loading.js"></script>
 <script>
   const BEFORE_SECONDS = 1.5;  // a touch plays from this long before it
   const AFTER_SECONDS = 1.0;  // to this long after, over and over
@@ -304,10 +305,12 @@
 
   async function readRallies() {
     const [state, results] = await Promise.all(["/api/touches", "/api/outcomes"].map(async (path) => {
-      const response = await fetch(path);
+      const response = await fetch(path).catch(() => null);
+      if (!response?.ok) return null;
       versions[path] = response.headers.get("X-Version");
       return response.json();
     }));
+    if (!state || !results) return false;
     // Both lists are the saved clips in order.
     rallies = state.rallies.map((rally, index) => ({ ...rally, ourSide: state.our_sides?.[index] ?? null, winner: results.rallies[index].winner,
                                                      how: results.rallies[index].how, guess: results.rallies[index].guess,
@@ -326,6 +329,7 @@
     team = [...byName.filter((id) => !opponents.has(id)), ...byName.filter((id) => opponents.has(id))];
     players[OTHER_TEAM] = "Other team";
     shortNames = shortNamesOf(players);
+    return true;
   }
 
   async function readNicknames() {
@@ -335,7 +339,9 @@
   }
 
   async function load() {
-    await readRallies();
+    const title = document.getElementById("touchTitle");
+    showWorking(title, "Getting the rallies ready…");
+    if (!await readRallies()) { showFailed(title, "The rallies could not be loaded.", [["Try again", load]]); return; }
     drawHowButtons();
     if (!rallies.length) { document.getElementById("touchTitle").textContent = "No rallies: check the clips first"; return; }
     const firstOpen = rallies.findIndex((rally) => !isDone(rally));

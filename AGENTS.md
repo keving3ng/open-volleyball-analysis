@@ -29,6 +29,7 @@ work is done here.
   `find_body_poses.py` / `body_poses.py` (whose hand was nearest the ball),
   `editor.py` (local HTTP server), `library.py` / `add_video.py` (library page), `export.py` (Export dialog).
 - `src/vball_footage/static/editor.html` and `library.html` are single-file pages, no build step.
+  `loading.js` is the one look for anything a person waits for: `showWorking` while it goes on, `showFailed` with a way to try again.
 - `tests/` has one test file per module. Tests use small synthetic inputs, never real footage.
 
 ## Data on disk (`work/`, git-ignored)

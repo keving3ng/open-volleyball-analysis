@@ -79,7 +79,7 @@
 </head>
 <body>
 <header>
-  <span class="note" id="progress">Finding everyone…</span>
+  <span class="note" id="progress"></span>
   <button id="fill" hidden>Fill in the rest</button>
   <button id="asideStrangers" hidden></button>
 </header>
@@ -120,13 +120,16 @@
     <button type="button" id="saveTeam" class="picked">Find them</button>
   </form>
 </details>
+<div class="selfWorkPage" id="waiting"></div>
 <div class="cards" id="cards"></div>
 <div class="finish" id="finish" hidden>
   <button id="done" class="picked">Done</button>
   <span class="note">Names everyone’s other clips, then opens Check guesses.</span>
 </div>
 <script src="/lineup.js"></script>
+<script src="/loading.js"></script>
 <script>
+  const waiting = document.getElementById("waiting");
   let canFill = false;  // two people named before the page opened: one isn't enough to tell people apart
   let namedBefore = 0;  // people named before the page opened: their cards aren't shown again
   let cards = [];  // { pictures, shirt, element, answer }: a picture carries the clips it stands for
@@ -369,8 +372,9 @@
 
   async function saveTeam() {
     addNewcomer(new Event("submit"));  // a name still in the box counts
-    setBusy(true);
+    setBusy(true, "Finding your team…");
     if (!await saveAllAnswers()) { setBusy(false); return; }
+    setBusy(true, "Finding your team…");  // each answer saved said how many are left
     if (!await saveSheet()) {
       setBusy(false);
       document.getElementById("progress").textContent = "Your team wasn't saved: try again.";
@@ -384,7 +388,7 @@
   }
 
   async function asideStrangers() {
-    setBusy(true);
+    setBusy(true, "Setting the others aside…");
     for (const card of strangersLeft()) {
       if (!await saveAnswer(card, { aside: "other_team" })) break;
     }
@@ -466,17 +470,21 @@
     return response && response.ok ? response.json().catch(() => null) : null;  // null too when the answer was cut off
   }
 
-  function setBusy(isBusy) {
+  function setBusy(isBusy, says = "") {
     // Nothing can be answered while names are filled in: the cards are drawn again after.
     for (const id of ["fill", "asideStrangers", "saveTeam", "done"]) document.getElementById(id).disabled = isBusy;
     document.getElementById("cards").inert = isBusy;
     document.getElementById("fill").textContent = isBusy ? "Working…" : "Fill in the rest";
     document.getElementById("done").textContent = isBusy ? "Working…" : "Done";
+    const progress = document.getElementById("progress");
+    if (isBusy) showWorking(progress, says);
+    else if (progress.querySelector(".selfWork")) showProgress();
   }
 
   async function fillIn() {
-    setBusy(true);
+    setBusy(true, "Naming everyone’s other clips…");
     if (!await saveAllAnswers()) { setBusy(false); return false; }
+    setBusy(true, "Naming everyone’s other clips…");  // each answer saved said how many are left
     const result = await putPeople("/api/people/fill", {});
     if (!result) {
       setBusy(false);
@@ -661,9 +669,18 @@
   }
 
   async function load() {
+    const progress = document.getElementById("progress");
+    if (!loaded) {
+      progress.textContent = "";
+      showWorking(waiting, "Finding everyone…", { detail: "Sorting the clips into people. The first time takes a few seconds." });
+    }
     const answer = await readPeople();
+    waiting.replaceChildren();
     setBusy(false);
-    if (!answer) { document.getElementById("progress").textContent = "Couldn't load: reload the page to try again."; return false; }
+    if (!answer) {
+      showFailed(loaded ? progress : waiting, "The people could not be loaded.", [["Try again", loadAll]]);
+      return false;
+    }
     const { state } = answer;
     namesVersion = answer.version;
     takeNames(state);
@@ -692,12 +709,17 @@
     return true;
   }
 
+  async function loadAll() {
+    await load();
+    if (window.refreshGuide) window.refreshGuide();  // the bar can load after the people
+  }
+
   document.getElementById("fill").addEventListener("click", fillIn);
   document.getElementById("done").addEventListener("click", done);
   document.getElementById("asideStrangers").addEventListener("click", asideStrangers);
   document.getElementById("saveTeam").addEventListener("click", saveTeam);
   document.getElementById("teamForm").addEventListener("submit", addNewcomer);
-  load().then(() => { if (window.refreshGuide) window.refreshGuide(); });  // the bar can load after the people
+  loadAll();
 </script>
 <script src="/positions.js"></script>
 <script src="/teams.js"></script>

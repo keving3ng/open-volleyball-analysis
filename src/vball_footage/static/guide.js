@@ -315,7 +315,7 @@
     // The same way out and the same name on every page, so it is always clear which video this is.
     if (state.library) steps.prepend(Object.assign(document.createElement("a"), { className: "videos", href: "/", textContent: "← Videos" }));
     if (state.name) steps.append(Object.assign(document.createElement("span"), { className: "videoName", textContent: state.name.replace(DATE_FIRST, ""), title: state.name }));
-    if (state.steps.find((step) => step.name === "find").done) steps.append(button("Teams", openTeams, "teamsButton"));
+    if (state.steps.find((step) => step.name === "find").done) steps.append(button("Teams", () => window.openTeams(), "teamsButton"));
     document.title = [shown.title, state.name].filter(Boolean).join(" · ");
     const now = document.createElement("div");
     now.className = "now";
@@ -327,12 +327,6 @@
     bar.replaceChildren(steps, now, otherTabNote);
     drawWaiting();
     fitPage();
-  }
-
-  async function openTeams() {
-    if (await window.openTeams()) return;
-    problem = "Couldn't open the teams: the editor server didn't answer.";
-    draw();
   }
 
   function element(tag, className, textContent = "") {

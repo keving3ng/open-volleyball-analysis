@@ -185,16 +185,22 @@
   }
 
   window.openTeams = async () => {
+    for (const video of document.querySelectorAll("video")) video.pause();
+    const waiting = element("div", "selfWorkPage");
+    dialog.replaceChildren(element("h1", "", "Teams"), waiting, button("Cancel", () => dialog.close()));
+    if (!dialog.open) dialog.showModal();
+    showWorking(waiting, "Sorting everyone into two teams…");
     const response = await fetch("/api/teams").catch(() => null);
-    if (!response || !response.ok) return false;
+    if (!waiting.isConnected || !dialog.open) return;  // closed, or opened again, meanwhile
+    if (!response || !response.ok) {
+      showFailed(waiting, "The teams could not be opened.", [["Try again", window.openTeams]]);
+      return;
+    }
     sheet = await response.json();
     sideOf = new Map(sheet.players.map((name) => [name, sheet.team.includes(name) ? "ours" : sheet.opponents.includes(name) ? "theirs" : "none"]));
     positions = { ...sheet.positions };
     shown = 0;
-    for (const video of document.querySelectorAll("video")) video.pause();
     fill();
-    if (!dialog.open) dialog.showModal();
-    return true;
   };
   document.head.append(element("style", "", STYLE));
   document.body.append(dialog);

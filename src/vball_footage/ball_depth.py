@@ -283,6 +283,20 @@ class BallDepth:
         court = map_at(self._maps, time)
         return court is not None and self._views[court].is_solved
 
+    def past_net(self, time: float) -> float | None:
+        """Metres the ball was beyond the net, seen from the near end; less than none when short of it. None when its
+        place can't be told."""
+        court = map_at(self._maps, time)
+        correction = self._corrections.get(court) if court is not None else None
+        if court is None or correction is None:
+            return None
+        view = self._views[court]
+        spot = self._above(time, view)
+        if spot is None:
+            return None
+        centre = view.camera.centre[:2]
+        return float((centre + (spot - centre) * correction.scale)[1]) - COURT_METRES[1] / 2
+
     def far_from(self, boxes: dict[str, Box | None], time: float,
                  lately: dict[str, list[Box]] | None = None) -> dict[str, float] | None:
         """How far each person stood from under the ball: 0 right there, more the further, up to a limit, and less the

@@ -863,10 +863,10 @@
     const rally = rallies[current];
     loadBallPath();
     items = rally.touches.map((touch) => ({ ...touch }));
-    if (rally.left) items.push(...rally.left.map((touch) => ({ t: touch.t, over: touch.over, player: undefined, choices: touch.choices, chance: touch.chance, chance_of_second: touch.chance_of_second, their_choices: touch.their_choices })));
+    if (rally.left) items.push(...rally.left.map((touch) => ({ t: touch.t, over: touch.over, player: undefined, choices: touch.choices, chance: touch.chance, chance_of_second: touch.chance_of_second, their_choices: touch.their_choices, ball_says: touch.ball_says })));
     else if (!rally.checked) {
       for (const proposal of rally.proposed) {
-        if (!items.some((item) => Math.abs(item.t - proposal.t) < SAME_TOUCH_SECONDS)) items.push({ t: proposal.t, over: proposal.over, player: undefined, choices: proposal.choices, chance: proposal.chance, chance_of_second: proposal.chance_of_second, their_choices: proposal.their_choices });
+        if (!items.some((item) => Math.abs(item.t - proposal.t) < SAME_TOUCH_SECONDS)) items.push({ t: proposal.t, over: proposal.over, player: undefined, choices: proposal.choices, chance: proposal.chance, chance_of_second: proposal.chance_of_second, their_choices: proposal.their_choices, ball_says: proposal.ball_says });
       }
     }
     items.sort((first, second) => first.t - second.t);
@@ -998,6 +998,12 @@
     return !(item.over >= OVER) && guessesFor(item).length > 0 && chance !== null && chance >= SURE && !checkFor(item);
   }
 
+  function ballDisagrees(item) {
+    // The ball's flight puts this touch on the other side of the net from the guess. Never said of the serve.
+    const guess = guessesFor(item)[0];
+    return Boolean(item.ball_says) && items.indexOf(item) > 0 && guess !== undefined && isTheirs(guess) !== (item.ball_says === "theirs");
+  }
+
   function nameOf(playerId) {
     if (playerId === OTHER_TEAM) return "Other team";
     const name = players[playerId] || "";
@@ -1013,9 +1019,10 @@
     const isSure = Boolean(suggested) && isSureOf(item);
     label.classList.toggle("named", isNamed);
     label.classList.toggle("theirs", isNamed && isTheirs(item.player));
-    label.classList.toggle("unsure", Boolean(suggested) && !isSure);
+    const isHeld = isFilling && Boolean(suggested) && ballDisagrees(item);  // filling in leaves this one to a person
+    label.classList.toggle("unsure", Boolean(suggested) && (!isSure || isHeld));
     const percent = chance === null ? "" : ` ${Math.round(chance * 20) * 5}%`;  // to the nearest 5: it's no more exact than that
-    label.textContent = isNamed ? nameOf(item.player) : suggested ? `${nameOf(suggested)}${percent}${isSure && !isPassing ? " ↵" : ""}` : "";
+    label.textContent = isNamed ? nameOf(item.player) : suggested ? `${nameOf(suggested)}${percent}${isSure && !isPassing && !isHeld ? " ↵" : ""}${isHeld ? ` · ball ${item.ball_says === "theirs" ? "on their side" : "on our side"}` : ""}` : "";
   }
 
   function ourPlayers() {
@@ -1328,7 +1335,7 @@
     const item = items[focus];
     const wasPassing = isPassing;
     const isSoon = focus > 0 && item.t - items[focus - 1].t < FILL_GAP_SECONDS;
-    isPassing = isFilling && !cameFromCheck() && isOpen(item) && isSureOf(item) && !isSoon;
+    isPassing = isFilling && !cameFromCheck() && isOpen(item) && isSureOf(item) && !isSoon && !ballDisagrees(item);
     if (isPassing && !wasPassing) requestAnimationFrame(watchTouchPass);
     showLoop();
   }
@@ -1355,6 +1362,7 @@
     isFilling = !isFilling;
     localStorage.setItem(FILL_KEY, isFilling ? "on" : "off");
     showFilling();
+    drawBallName();
     if (!isFilling) isPassing = false;
     else if (!choosingResult && items[focus] && isOpen(items[focus])) playTouch();
   }
@@ -1553,7 +1561,7 @@
     if (rally.checked || moved.player !== undefined || Math.abs(moved.t - time) < SAME_TOUCH_SECONDS) return;
     const guess = rally.proposed.find((proposal) => Math.abs(proposal.t - time) < ROUNDING_SECONDS);
     if (!guess || items.some((item) => Math.abs(item.t - time) < SAME_TOUCH_SECONDS)) return;
-    items.push({ t: guess.t, over: guess.over, player: undefined, choices: guess.choices, chance: guess.chance, chance_of_second: guess.chance_of_second, their_choices: guess.their_choices });
+    items.push({ t: guess.t, over: guess.over, player: undefined, choices: guess.choices, chance: guess.chance, chance_of_second: guess.chance_of_second, their_choices: guess.their_choices, ball_says: guess.ball_says });
   }
   async function putDown(item, index) {
     item.over = undefined;  // a person put it here, so it is a touch
@@ -1567,12 +1575,13 @@
     const time = item.t;
     const response = await fetch(`/api/touches/choices?t=${time}`).catch(() => null);
     if (!response || !response.ok) return;
-    const { choices, chance, chance_of_second, their_choices } = await response.json();
+    const { choices, chance, chance_of_second, their_choices, ball_says } = await response.json();
     if (item.t !== time) return;  // moved again since
     item.choices = choices;
     item.chance = chance;
     item.chance_of_second = chance_of_second;
     item.their_choices = their_choices;
+    item.ball_says = ball_says;
     if (items[focus] === item && !choosingResult) drawTouch();
   }
 
@@ -1861,7 +1870,7 @@
     // Puts what shows now into this rally's labels.
     const rally = rallies[current];
     rally.touches = items.filter((item) => item.player !== undefined)
-      .map((item) => ({ t: item.t, player: item.player, choices: item.choices, chance: item.chance, chance_of_second: item.chance_of_second, their_choices: item.their_choices }));
+      .map((item) => ({ t: item.t, player: item.player, choices: item.choices, chance: item.chance, chance_of_second: item.chance_of_second, their_choices: item.their_choices, ball_says: item.ball_says }));
     // Once anything here has changed, what is left to name is what shows now, not what was first proposed.
     rally.left = rallyFinished ? null : items.filter((item) => item.player === undefined).map(({ t, over, choices, chance, chance_of_second, their_choices }) => ({ t, over, choices, chance, chance_of_second, their_choices }));
     if (rallyFinished) rally.checked = true;

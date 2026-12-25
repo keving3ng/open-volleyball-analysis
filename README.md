@@ -258,6 +258,8 @@ scrolls; pinch it, or press `-` and `=`, to zoom.
 dashed border, and stops at the rest. When a name is wrong, press the right key before the next touch starts. On four labelled
 games this would take 43% fewer key presses, with 93% of the names filled in right, so watch as it plays. Leave it off for a
 game you mean to test the guesses on.
+With `OPEN_VOLLEYBALL_NET_SIDE` set (see `net_side.py`), it also stops where the ball's flight puts a touch on the other
+side of the net from the guess, and says which side.
 
 When a rally runs on too long, or starts too early or late, **Edit rally** (`X`) opens it with an end to drag on either side. Its named
 touches and result stay, and can't be cut off by mistake; guessed touches outside it are left out. When it is really two rallies, go to

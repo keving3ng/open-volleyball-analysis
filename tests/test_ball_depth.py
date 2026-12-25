@@ -119,3 +119,9 @@ def test_a_jumper_is_placed_where_they_stood() -> None:
     far = depth.far_from({"alone": in_the_air, "jumper": in_the_air}, HITS[2], {"jumper": [standing]})
     assert far is not None
     assert far["jumper"] < 0.2 * far["alone"]
+
+
+@pytest.mark.parametrize(("hit", "expected"), [(2, NEAR), (3, FAR)])
+def test_how_far_past_the_net_a_touch_was(hit: int, expected: np.ndarray) -> None:
+    past = _depth([COURT], [_person(NEAR), _person(FAR)]).past_net(HITS[hit])
+    assert past == pytest.approx(expected[1] - 9, abs=1.0)

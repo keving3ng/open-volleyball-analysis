@@ -131,6 +131,22 @@ def test_a_touch_right_after_another_is_never_filled_in(rally: Page) -> None:
     assert _named(rally) == ["p1?", "", ""]
 
 
+def test_it_stops_where_the_ball_says_the_other_side_and_says_so(rally: Page) -> None:
+    _guess(rally, [SURE, SURE, SURE])
+    rally.evaluate("items[0].ball_says = 'theirs'; items[2].ball_says = 'theirs'")  # never said of the serve
+    _fill(rally)
+    rally.wait_for_function("focus === 2 && video.currentTime > items[2].t", timeout=WAIT_MS)
+    assert _named(rally) == ["p1?", "p2?", ""]
+    rally.evaluate("drawBallName()")  # the label sits on the ball ring, which this made-up match may not show at this moment
+    expect(rally.locator("#ballName")).to_contain_text("ball on their side")
+
+
+def test_with_filling_off_the_ball_says_nothing(rally: Page) -> None:
+    _guess(rally, [SURE, SURE])
+    rally.evaluate("items[1].ball_says = 'theirs'; focusOn(1)")
+    expect(rally.locator("#ballName")).not_to_contain_text("side")
+
+
 def _mark_over(page: Page, index: int) -> None:
     page.evaluate("(index) => { items[index].over = 0.9; focusOn(0); }", index)
 

@@ -7,8 +7,10 @@ from vball_footage.ball_depth import BallDepth
 from vball_footage.body_poses import BodyPoses, hand_distances
 from vball_footage.camera_file import SolvedCamera
 from vball_footage.court import CourtMap, map_at
+from vball_footage.net_side import read_margin, side_by_ball
 from vball_footage.rally_outcomes import RallyOutcome, label_for
 from vball_footage.rally_over import chances_over, read_over_numbers
+from vball_footage.rally_sides import our_sides_seen
 from vball_footage.roster import Roster
 from vball_footage.servers import (
     SURE_CHANCE,
@@ -99,6 +101,9 @@ class TouchGuesser:
                       for time, chance in chances_over(ball, times, end, self._maps, numbers).items()}
         self._told: dict[float, dict[str, object]] = {}  # every rally's guesses are asked for again after each one labelled
         self._depth = BallDepth(ball, maps, moments, everyone, solved) if maps else None
+        self._margin = read_margin()
+        sides = our_sides_seen(spans, sightings_of(tracks, roster), opponents, maps) if self._margin is not None else []
+        self._our_sides = list(zip(spans, sides, strict=False))
 
     def servers_at(self, past: list[PastRally], time: float) -> dict[str, object]:
         """Who likely served at this moment, and the chance that the first did."""
@@ -135,7 +140,15 @@ class TouchGuesser:
         chances = CHANCE_BY_LEAD_WITH_HANDS if has_hands else self._chances(time, has_far)
         guess = {"choices": nearest_first(costs), "chance": chance_of_nearest(ordered, chances),
                  "chance_of_second": chance_of_nearest(ordered[1:], chances)}
+        guess["ball_says"] = self._ball_says(time)
         return guess | {"their_choices": self._nearest_opponents(place, time)} if self.opponents else guess
+
+    def _ball_says(self, time: float) -> str | None:
+        """Whose side the ball's flight puts this touch on, when it is clear; see net_side.py."""
+        if self._margin is None or self._depth is None:
+            return None
+        our_side = next((side for (start, end), side in self._our_sides if start <= time <= end), None)
+        return side_by_ball(self._depth.past_net(time), our_side, self._margin)
 
     def _nearest_opponents(self, place: tuple[float, float] | None, time: float) -> list[str]:
         costs, _, _ = self._costs(self._opponents_seen, self._nobody_known, place, time)

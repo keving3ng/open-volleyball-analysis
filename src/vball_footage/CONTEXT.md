@@ -100,6 +100,7 @@ Each line is the start of the module's own docstring. `tests/test_agent_docs.py`
 - `servers.py`: A guess at who serves, for when the server stands outside the picture and no box can be nearest the ball.
 - `serving_side.py`: Which end a rally was served from, read off the ball alone.
 - `rally_sides.py`: Which side of the net each rally's own team is on, from where the people named on either team stand as it starts, and from that, which team someone not on either yet stands with.
+- `net_side.py`: Which side of the net the ball's flight puts a touch on, as a second opinion on whose turn it is.
 - `rally_over.py`: Tell the bounces and pick-ups after a rally from its last touches.
 - `rally_outcomes.py`: Who won each rally and how, labelled by a person, with a first guess from who serves next.
 - `ending_guess.py`: A first guess at how a rally ended (kill, ace, error), from who touched the ball and which side won.

@@ -90,9 +90,9 @@
   .courtBar #courtNote, .courtBar #cameraNote { flex-basis: 100%; }
   .courtMore summary { cursor: pointer; }
   .courtMore[open] { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
-  .courtBar { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin: 8px 0; padding: 8px 12px; background: #23262b; border-radius: 6px; font-size: 14px; }
+  .courtBar { box-sizing: border-box; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin: 8px 0; padding: 8px 12px; background: #23262b; border-radius: 6px; font-size: 14px; }
   .courtBar input { width: 64px; }
-  .courtBar.placing { position: relative; box-sizing: border-box; min-height: 148px; padding-left: 276px; align-content: center; }
+  .courtBar.placing { position: relative; min-height: 148px; padding-left: 276px; align-content: center; }
   .spotsHint { flex-basis: 100%; color: #bdc1c6; }
   .courtSpots { position: absolute; left: 10px; top: 8px; width: 254px; height: 132px; }
   .courtSpots[hidden] { display: none; }
@@ -106,7 +106,9 @@
   .courtSpots .spot.asked circle.shown { fill: #ff4fd8; stroke: #fff; }
   .courtSpots .spot:hover circle.shown { stroke: #fff; }
   #cameraNote { flex-basis: 100%; border-left: 4px solid #2bff88; padding-left: 8px; }
-  #cameraNote[hidden], #cameraUse[hidden] { display: none; }
+  /* Their room is kept, so the picture above stays the same size as they come and go. */
+  #cameraNote.empty, #cameraUse.empty { visibility: hidden; }
+  .courtSavedOrNot { display: inline-block; min-width: 6.6em; }
   .courtBar [hidden], .courtBar[hidden], .rosterBar[hidden] { display: none; }
   .overlay { position: absolute; left: 0; right: 0; bottom: 0; padding: 28px 14px 10px; display: flex; gap: 12px; align-items: center; background: linear-gradient(transparent, rgba(0,0,0,0.75)); opacity: 0; transition: opacity 0.2s; pointer-events: none; font-variant-numeric: tabular-nums; }
   .player:hover .overlay, .player.paused .overlay { opacity: 1; }
@@ -430,7 +432,7 @@
     <label title="While you drag the court, stick to painted lines that are close by. Hold Alt to place freely"><input type="checkbox" id="courtSnap" checked> Snap to painted lines</label>
     <button id="courtLines" title="Show the painted lines found in this frame">Find lines in this frame</button>
   </details>
-  <span id="cameraNote" hidden><span id="cameraText"></span> <button id="cameraUse"></button></span>
+  <span id="cameraNote" hidden><span id="cameraText"></span> <button id="cameraUse">Use the green court</button></span>
   <button class="retired" id="courtDone" title="Close court fitting (V or Esc)">Done</button>
 </div>
 </section>
@@ -2767,6 +2769,7 @@
     placing = { answers: [], chosen: null, camera: null, movedAt, problem: "" };
     courtShield.classList.add("placing");
     courtBar.classList.add("placing");
+    courtBar.style.minHeight = "";
     showPlacing();
   }
 
@@ -2797,6 +2800,7 @@
     keepPlacing();
     courtShield.classList.remove("placing");
     courtBar.classList.remove("placing");
+    courtBar.style.minHeight = "";
     hideLoupe();
     renderUndo();
   }
@@ -2937,7 +2941,9 @@
     }
     const which = courtMaps.length > 1
       ? ` This fit is for ${clock(courtMap.valid_from)} to ${courtMap.valid_to == null ? "the end" : clock(courtMap.valid_to)}.` : "";
-    note.textContent = (courtSaved ? "Court saved. " : "Not saved yet. ") + whatToDragNote() + which + stillGuessedNote() + unfittedMoveNote();
+    // One width for both, so the words after it stay in place while each change is saved.
+    const saved = Object.assign(document.createElement("span"), { className: "courtSavedOrNot", textContent: courtSaved ? "Court saved. " : "Not saved yet. " });
+    note.replaceChildren(saved, whatToDragNote() + which + stillGuessedNote() + unfittedMoveNote());
   }
 
   function whatToDragNote() {
@@ -3283,10 +3289,14 @@
   function showCamera(found) {
     cameraFound = found;
     const message = cameraMessage(found);
-    document.getElementById("cameraNote").hidden = !message;
+    const note = document.getElementById("cameraNote");
+    note.hidden = !found.has_solver && !message;
+    note.classList.toggle("empty", !message);
     document.getElementById("cameraText").textContent = message;
     const use = document.getElementById("cameraUse");
-    use.hidden = found.state === "running" || !isWorthShowing(found);
+    const canChoose = found.state !== "running" && isWorthShowing(found);
+    use.classList.toggle("empty", !canChoose);
+    use.disabled = !canChoose;
     use.textContent = found.used ? "Use my court instead" : "Use the green court";
     if (courtShown) {
       drawCourt();
@@ -3446,15 +3456,22 @@
     drawCourt();
   });
   function fitCourtBar() {
-    // The picture stops where the controls along the bottom begin.
+    // The picture stops where the controls along the bottom begin. They only ever grow: a shorter note would otherwise
+    // resize the picture, and a longer one resize it back, with every key that moves a dot.
+    courtBar.style.minHeight = courtShown ? `${courtBar.offsetHeight}px` : "";
     document.body.style.setProperty("--courtBarHeight", `${courtShown ? courtBar.offsetHeight : 0}px`);
   }
 
-  window.addEventListener("resize", () => {
+  function refitCourtBar() {
+    // Something other than a note changed: as low as it can be again.
+    courtBar.style.minHeight = "";
     if (!courtShown) return;
     fitCourtBar();
     fitCourtView();
-  });
+  }
+
+  window.addEventListener("resize", refitCourtBar);
+  document.querySelector(".courtMore").addEventListener("toggle", refitCourtBar);
   document.getElementById("courtDone").addEventListener("click", toggleCourt);
   // The bar's height changes with its note; keep the picture right above it.
   function fitStageToBar() {

@@ -51,3 +51,29 @@ def test_the_court_step_is_as_before_without_a_solver(page: Page, match: Match, 
     expect(page.locator("#courtNote")).to_contain_text("Court saved")
     expect(page.locator("#cameraNote")).to_be_hidden()
     assert page.locator("#courtLayer .cameraLine").count() == 0
+
+
+def test_moving_a_dot_by_key_never_resizes_the_picture(page: Page, match: Match, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # Regression: the note about the painted lines came and went after each key, and the whole page jumped with it.
+    _set_up_stand_in(tmp_path, monkeypatch, "check")
+    page.goto(f"{match.rallies_page}&step=court&t=20")
+    expect(page.locator("#courtNote")).to_contain_text("Court saved")
+    page.wait_for_function("cameraFound !== null")
+    page.evaluate("""() => {
+        window.sizes = new Set();
+        const look = () => {
+            const [picture, note] = [courtStill, document.getElementById("undoCourt")].map((each) => each.getBoundingClientRect());
+            sizes.add(`${picture.width} ${picture.top} ${note.top}`);
+            requestAnimationFrame(look);
+        };
+        selectPlace("far left");
+        drawCourt();
+        showCourtNote();
+        setTimeout(look, 300);
+    }""")
+    page.wait_for_timeout(600)
+    page.keyboard.press("w")
+    expect(page.locator("#cameraText")).to_contain_text("too weak to trust", timeout=15000)
+    page.keyboard.press("s")
+    page.wait_for_function("courtSaved")
+    assert page.evaluate("sizes.size") == 1

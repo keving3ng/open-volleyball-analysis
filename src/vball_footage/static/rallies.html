@@ -40,6 +40,10 @@
   .side { display: flex; flex-direction: column; gap: 14px; min-height: 0; overflow-y: auto; }
   .waiting, #toucher.empty { opacity: 0.4; pointer-events: none; }
   .side details summary { cursor: pointer; color: #aaa; }
+  .legend { border-collapse: collapse; margin-top: 6px; color: #bdc1c6; font-size: 13px; }
+  .legend td { padding: 3px 10px 3px 0; vertical-align: top; }
+  .legend td:first-child { white-space: nowrap; }
+  .legend i { display: block; position: static; transform: none; width: 20px; height: 20px; min-width: 0; padding: 0; cursor: default; }
   .rallyList { list-style: none; margin: 0; padding: 0; min-height: 0; overflow-y: auto; border: 1px solid #3a3d42; border-radius: 6px; }
   .rallyList li { display: flex; justify-content: space-between; gap: 8px; padding: 5px 10px; font-size: 13px; cursor: pointer;
     border-bottom: 1px solid #23262a; font-variant-numeric: tabular-nums; }
@@ -78,7 +82,8 @@
   button:hover { border-color: #8ab4f8; }
   button.guess { border-color: #ffdc3c; box-shadow: inset 0 0 0 1px #ffdc3c; }
   /* What Enter takes, marked where the eye already is. A touch that has its name keeps it, so nothing is marked then. */
-  #toucher:not(.named, .waiting) button.guess::after, #resultStep:not(.waiting) button.guess::after { content: "↵"; background: #ffdc3c;
+  #toucher:not(.named, .waiting) button.guess::after, #resultStep:not(.waiting) button.guess::after,
+  #resultStep.kept:not(.waiting) :is(#howChoices button, #replayed).picked::after { content: "↵"; background: #ffdc3c;
     color: #15171a; border-radius: 3px; padding: 0 5px; font-size: 12px; font-weight: 700; }
   #toucher:not(.named, .waiting) button.guess kbd, #resultStep:not(.waiting) button.guess kbd { margin-left: auto; }
   button.nearby { border-color: #8a7a2a; }
@@ -183,29 +188,39 @@
       </div>
     </div>
     <details>
-      <summary>Help and more keys</summary>
-      <p class="note">
-        Each touch plays slowly on a loop, slowest right around the touch, with the ball circled. The blue stretch of the
-        timeline is what loops: click anywhere on the timeline, or press <kbd>L</kbd>, to stop it, and <kbd>L</kbd> to loop again. Yellow rings are
-        touches found from the ball's path, the purple square is the serve, and green ones are named. The player
-        we think it was has a yellow border: the one nearest the ball, or the other team when it's their turn; for a serve, the one missing from the
-        picture whose turn it likely is. The guess is on the ball too, with how often
-        guesses like it were right: in a yellow box we're rarely wrong, in a dark one have a look. <kbd>Enter</kbd> takes the suggestion marked ↵, here and for how it ended and who won;
-        <kbd>D</kbd> is Done, when the touches left don't need a name. <kbd>S</kbd> on a missed serve is the whole rally: the server suggested, no other touches, and the point to the other side. Once every touch is named, the rally plays on a loop: pick how it ended.
-        When the touches and the next serve agree on who won, that is all, and the next rally starts; otherwise it asks who won.
-        To say who won yourself, press <kbd>N</kbd> or <kbd>F</kbd> first.
-        <kbd>Space</kbd> pauses and plays on from the playhead, <kbd>G</kbd> plays the whole rally, <kbd>V</kbd> turns the sound off or on,
-        <kbd>B</kbd> hides or shows the ball's pink tail: a dot for each place we saw it.
-        <kbd>P</kbd> turns on filling in: the rally plays on through the touches we're sure of and names them, with a dashed
-        border, and stops at the rest. When a name is wrong, press the right key before the next touch starts.
-        Drag a touch along the timeline to move it, or hold <kbd>Shift</kbd> and press <kbd>,</kbd> or <kbd>.</kbd> to move it a little; or go to the moment with <kbd>,</kbd> and <kbd>.</kbd> and press
-        <kbd>M</kbd> to move the outlined touch there, or <kbd>A</kbd> to add a new one. A guess moved far with <kbd>M</kbd> leaves a ring where it was: <kbd>Delete</kbd> removes it.
-        <kbd>⌘Z</kbd> or <kbd>Ctrl Z</kbd> undoes your last change, to a touch, a result or where a rally starts, ends or splits, even in a rally you've finished; add <kbd>Shift</kbd> to redo it.
-        Scroll the timeline to look along a long rally; pinch it, or press <kbd>-</kbd> and <kbd>=</kbd>, to zoom.
-        <kbd>X</kbd> opens the rally to move where it starts or ends. If it is really two, go to where the first one ends and press <kbd>S</kbd> there to split it.
-        Players on the first team listed are <kbd>1</kbd> to <kbd>6</kbd>, and on the second <kbd>Q</kbd> <kbd>W</kbd> <kbd>E</kbd> <kbd>R</kbd> <kbd>T</kbd> <kbd>Y</kbd>; substitutes carry on along the same row.
-        <kbd>←</kbd> <kbd>→</kbd> move between touches, <kbd>[</kbd> <kbd>]</kbd> between rallies.
-      </p>
+      <summary>Keys and colours</summary>
+      <table class="legend">
+        <tr><td><i class="marker"></i></td><td>Touch found, not named yet</td></tr>
+        <tr><td><i class="marker serve"></i></td><td>Serve</td></tr>
+        <tr><td><i class="marker labelled"></i></td><td>Your team’s, named</td></tr>
+        <tr><td><i class="marker labelled theirs"></i></td><td>Other team’s, named</td></tr>
+        <tr><td><i class="marker expected"></i></td><td>Filled in by the app</td></tr>
+        <tr><td><i class="loopBand"></i></td><td>What loops</td></tr>
+        <tr><td><kbd>Enter</kbd></td><td>Take what is marked ↵</td></tr>
+        <tr><td><kbd>1 – 6</kbd></td><td>First team listed, and on along the row for substitutes</td></tr>
+        <tr><td><kbd>Q – Y</kbd></td><td>Second team listed, the same way</td></tr>
+        <tr><td><kbd>O</kbd></td><td>Other team</td></tr>
+        <tr><td><kbd>D</kbd></td><td>Done: touches without a name are left out</td></tr>
+        <tr><td><kbd>S</kbd></td><td>Serve error: names the server and gives the point</td></tr>
+        <tr><td><kbd>⌫</kbd></td><td>Delete the touch</td></tr>
+        <tr><td><kbd>A</kbd></td><td>Add a touch at the playhead</td></tr>
+        <tr><td><kbd>M</kbd></td><td>Move the outlined touch to the playhead</td></tr>
+        <tr><td><kbd>,</kbd> <kbd>.</kbd></td><td>Step the playhead</td></tr>
+        <tr><td><kbd>⇧ ,</kbd> <kbd>⇧ .</kbd></td><td>Move the outlined touch a little, or drag it</td></tr>
+        <tr><td><kbd>←</kbd> <kbd>→</kbd></td><td>Touch before or after</td></tr>
+        <tr><td><kbd>[</kbd> <kbd>]</kbd></td><td>Rally before or after</td></tr>
+        <tr><td><kbd>N</kbd> <kbd>F</kbd></td><td>Near or far side won</td></tr>
+        <tr><td><kbd>R</kbd></td><td>No point, replayed</td></tr>
+        <tr><td><kbd>L</kbd></td><td>Loop on or off, or click the timeline</td></tr>
+        <tr><td><kbd>G</kbd></td><td>Play the whole rally</td></tr>
+        <tr><td><kbd>Space</kbd></td><td>Play or pause</td></tr>
+        <tr><td><kbd>P</kbd></td><td>Fill in sure touches</td></tr>
+        <tr><td><kbd>X</kbd></td><td>Edit rally: move its ends, split it or take it out</td></tr>
+        <tr><td><kbd>-</kbd> <kbd>=</kbd></td><td>Zoom, or pinch the timeline</td></tr>
+        <tr><td><kbd>B</kbd></td><td>Ball tail</td></tr>
+        <tr><td><kbd>V</kbd></td><td>Sound</td></tr>
+        <tr><td><kbd>⌘Z</kbd> <kbd>Ctrl Z</kbd></td><td>Undo, and redo with ⇧</td></tr>
+      </table>
     </details>
   </div>
   <div class="centre">
@@ -226,8 +241,8 @@
     <div class="barView" id="barView"><div class="bar" id="bar"><div class="loopBand" id="loopBand" hidden></div><div class="playhead" id="playhead"></div></div></div>
     <div class="zoom">
       <button id="tailToggle" aria-pressed="true" title="Where we saw the ball over the last moments: a touch is guessed where this bends sharply">Ball tail <kbd>B</kbd></button>
-      <button id="loopToggle" aria-pressed="false" title="The blue stretch of the timeline plays over and over. Click anywhere on the timeline to stop it."></button>
-      <button id="fillToggle" aria-pressed="false" title="The rally plays on through the touches we're sure of and fills them in. It stops at the rest. Press a key only when a name is wrong.">Fill in sure touches <kbd>P</kbd></button>
+      <button id="loopToggle" aria-pressed="false" title="The blue stretch of the timeline plays over and over"></button>
+      <button id="fillToggle" aria-pressed="false" title="The rally plays on through the touches we're sure of and names them, and stops at the rest">Fill in sure touches <kbd>P</kbd></button>
       <button id="zoomOut" title="Show more of the rally">Zoom out <kbd>-</kbd></button>
       <button id="zoomIn" title="Spread the touches out (or pinch on the timeline)">Zoom in <kbd>=</kbd></button>
       <button id="zoomFit" title="The whole rally at once; press again for the usual zoom">Whole rally</button>
@@ -564,13 +579,8 @@
       button.classList.toggle("picked", button.dataset.how === howShown);
       button.classList.toggle("guess", !isSettled() && button.dataset.how === guessedHow());
     }
-    let note = "";
-    if (choosingResult && isSettled()) note = "Enter keeps this and goes on.";
-    else if (winnerGuess) note = `Our guess: ${winnerGuess} side won. Enter takes it.`;
-    else if (pickedHow) note = "Who won? N for the near side, F for the far side.";
-    else if (guessedHow()) note = `Our guess: ${HOW_LABELS[guessedHow()].toLowerCase()}, from the touches. Enter takes it.`;
-    else if (choosingResult) note = "How did it end? Press its number.";
-    document.getElementById("guessNote").textContent = resultProblem || note;
+    document.getElementById("resultStep").classList.toggle("kept", choosingResult && isSettled());  // Enter then goes on with it
+    document.getElementById("guessNote").textContent = resultProblem;
     if (!choosingResult) slideTo("touchStep");
   }
 
@@ -632,8 +642,8 @@
     pickedHow = null;
     showBallMark(false);
     showTitle(unnamed
-      ? `${unnamed} unnamed ${unnamed === 1 ? "touch" : "touches"} will be left out. Click one on the timeline to name it.`
-      : "Touches named. Press A at any that was missed.");
+      ? `${unnamed} unnamed ${unnamed === 1 ? "touch" : "touches"} will be left out`
+      : "All touches named");
     drawResult();
     slideTo("resultStep");
     loopRallyFrom(item && !rally.checked ? item.t : rally.start);
@@ -897,8 +907,8 @@
   }
 
   const EDITOR_GONE = "Not saved: is the editor still running?";
-  const OTHER_VIDEO_OPEN = "Not saved: another video was opened since. Press Come back to this video, then go on.";
-  const CHANGED_ELSEWHERE = "Not saved: these labels were changed in another tab. Reload this page, then make this change again.";
+  const OTHER_VIDEO_OPEN = "Not saved: another video was opened since, so press Come back to this video, then go on.";
+  const CHANGED_ELSEWHERE = "Not saved: these labels were changed in another tab, so reload this page, then make this change again.";
   const WHY_NOT_SAVED = { 409: OTHER_VIDEO_OPEN, 412: CHANGED_ELSEWHERE };  // see guide.js and editor.py
   let notSaved = EDITOR_GONE;  // why the last save failed, if it did
   let isUnsaved = false;  // the last save of the touches failed; the next one holds them all again
@@ -985,7 +995,7 @@
     const check = checkFor(items[focus]);
     const note = document.getElementById("touchCheck");
     note.hidden = !check;
-    note.textContent = check ? `Please check this one. ${check.note}` : "";
+    note.textContent = check ? `Please check: ${check.note}` : "";
   }
 
   function chanceOf(item) {
@@ -1330,7 +1340,7 @@
     moveOn(video.currentTime);
     if (choosingResult) return;
     lastPassed = passed;
-    showTitle(`Touch ${items.indexOf(passed) + 1}: ${nameOf(passed.expected)}. If that's wrong, press the right key now.`);
+    showTitle(`Touch ${items.indexOf(passed) + 1}: ${nameOf(passed.expected)}, or press the right key now`);
   }
 
   function forgetPassed() {
@@ -1968,7 +1978,7 @@
     else if (key === "n") pickWinner("near");
     else if (key === "f") pickWinner("far");
     // R means "Right as it is" on Final check, so in a rally opened from there it never replaces a result.
-    else if (choosingResult && key === "r" && cameFromCheck() && rallies[current].winner) showTitle("Press K for Right as it is. To replay the point, click No point, replayed.");
+    else if (choosingResult && key === "r" && cameFromCheck() && rallies[current].winner) showTitle("Press K for Right as it is, or click No point, replayed.");
     else if (choosingResult && key === "r") markReplayed();
     else if (choosingResult && THEIR_KEYS.includes(key)) return;
     else if (item && playerWithKey) name(playerWithKey);
@@ -2110,7 +2120,7 @@
       : [Math.max(part.start + trim.shortest, part.last), after ? after.start - SPLIT_GAP_SECONDS : trim.to];
     part[end] = Math.min(limits[1], Math.max(limits[0], time));
     const isHeldByTouch = end === "start" ? time > part.first : time < part.last;
-    drawTrim(isHeldByTouch ? "A named touch is there. Take it out of the rally first to trim past it." : "");
+    drawTrim(isHeldByTouch ? "A named touch is there: delete it first to trim past it." : "");
     pauseTrimAt(part[end]);
   }
 
@@ -2128,7 +2138,7 @@
     const next = Math.min(at + SPLIT_GAP_SECONDS, ...rally.touches.map(({ t }) => t).filter((t) => t > at));
     pauseTrimAt(at);
     if (at - start < shortest || end - next < shortest) {
-      drawTrim(`Click on the bar where the first rally ends, then split. Each needs at least ${SHORTEST_RALLY_SECONDS} seconds.`);
+      drawTrim(`Click where the first rally ends, then split: each needs at least ${SHORTEST_RALLY_SECONDS} seconds.`);
       return;
     }
     trim.parts = [partBetween(rally, start, at), partBetween(rally, next, end)];
@@ -2290,7 +2300,7 @@
 
   async function takeOut() {
     if (isSavingTrim) return;
-    if (rallies.length === 1) { drawTrim("This is the only rally left. Take it out in Check clips."); return; }
+    if (rallies.length === 1) { drawTrim("This is the only rally left: take it out in Check clips."); return; }
     const { rally } = trim;
     const place = rallies.indexOf(rally);
     isSavingTrim = true;

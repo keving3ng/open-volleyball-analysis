@@ -136,9 +136,7 @@
     if (!doubt) {
       video.pause();
       document.getElementById("title").textContent = doubts.length ? "All looked at" : "Nothing odd found";
-      document.getElementById("detail").textContent = doubts.some((each) => each.is_right)
-        ? "Nothing left to look at. What you called right as it is stays ticked in the list. On to the stats."
-        : "The touches, servers and endings all fit the rules. On to the stats.";
+      document.getElementById("detail").textContent = "";
       return;
     }
     document.getElementById("title").textContent = doubt.title;
@@ -160,7 +158,7 @@
     if (!before.hidden) before.replaceChildren(...labelled(`Open rally ${doubt.clips[0].rally + 1} to fix it`, "P"));
     document.getElementById("fix").replaceChildren(...labelled(`Open rally ${doubt.rally + 1} to fix it`, "F"));
     document.getElementById("right").replaceChildren(...labelled(
-      doubt.is_right ? "Marked right. Take that back" : doubt.endings.length ? `Right as it is: ${endingNames[how]}` : "Right as it is", "R"));
+      doubt.is_right ? "Marked right: take that back" : doubt.endings.length ? `Right as it is: ${endingNames[how]}` : "Right as it is", "R"));
   }
 
   function drawList() {
@@ -269,7 +267,7 @@
       const response = await fetch("/api/doubts", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).catch(() => null);
       const saved = Boolean(response && response.ok);
       document.getElementById("problem").textContent = saved ? "" : response && response.status === VIDEO_CHANGED
-        ? "Not saved: another video was opened since. Press Come back to this video, then go on."
+        ? "Not saved: another video was opened since, so press Come back to this video, then go on."
         : "Not saved: is the editor still running?";
       if (!saved) return;
       const from = undo ? current : 0;

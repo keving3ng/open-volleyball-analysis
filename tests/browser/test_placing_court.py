@@ -416,7 +416,7 @@ def test_left_and_right_swapped_is_said_at_once_and_can_be_put_right(new_court: 
     for place in NET:
         new_court.click(f"[data-spot='{place}'] .grip")
         _click(new_court, *_seen_by(new_court, BEHIND_THE_END_LINE, place))
-    expect(note).to_contain_text("3 of 6. Click where the near 3 m line meets the left sideline.")
+    expect(note).to_contain_text("3 of 6 · Click where the near 3 m line meets the left sideline.")
 
 
 def test_a_wrong_spot_can_be_clicked_again_without_losing_the_others(new_court: Page) -> None:
@@ -467,7 +467,7 @@ def test_a_court_known_from_another_video_only_needs_a_look(page: Page, match: M
     match.forget("court.json", "guide.json")
     monkeypatch.setattr("vball_footage.editor.known_court", lambda *_: (replace(SAVED, source="guess"), "Game 4"))
     page.goto(f"{match.address}/edit?video={VIDEO_ID}&step=court")
-    expect(page.locator("#courtNote")).to_contain_text("your court from Game 4")
+    expect(page.locator("#courtNote")).to_contain_text("Your court from Game 4")
     expect(page.locator(".guide .what")).to_contain_text("then press Next")
     assert not (match.review / "court.json").exists()
     page.locator(".guide button", has_text="Next").click()

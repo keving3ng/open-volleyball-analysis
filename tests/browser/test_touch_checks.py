@@ -14,7 +14,7 @@ def test_a_doubted_guess_asks_to_be_checked_until_it_is_named(page: Page, match:
         first = json.load(response)["rallies"][0]["proposed"][0]["t"]
     (match.review / "touch_checks.json").write_text(json.dumps({"checks": [{"t": first + 0.1, "note": NOTE}]}))
     page.reload()
-    expect(page.locator("#touchCheck")).to_have_text(f"Please check this one. {NOTE}")
+    expect(page.locator("#touchCheck")).to_have_text(f"Please check: {NOTE}")
     page.keyboard.press("1")
     expect(page.locator("#touchCheck")).to_be_hidden()  # on to the next touch, which nobody doubts
     page.wait_for_function("items[0].player !== undefined")

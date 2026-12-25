@@ -22,6 +22,7 @@ A new script has to be added to the route list in `../editor.py`, or the page ge
 
 ## Editor conventions
 
+- No screen explains itself in more than one sentence: make the button, label or picture say it instead, and put the rest in the README.
 - Every new action gets a keyboard shortcut in the `SHORTCUTS` list in `editor.html` (it drives the `?`
   sheet). Global keys taken: K, Space, arrows, comma, full stop, 0, Home, G, Shift+P, Shift+N, U, C, Q, W,
   E, R, A, S, I, O, L, N, X, Z, Enter, Escape, ?. Also taken: P (Players mode, built), V (Court

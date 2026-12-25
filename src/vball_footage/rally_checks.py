@@ -81,6 +81,7 @@ class Doubt:
     clips: list[Clip]
     endings: list[str] = field(default_factory=list)  # endings that would fit the touches
     key: str = ""
+    asked_as: str = ""  # the wording answers were saved under: changing it asks every one of them again
 
     @property
     def rally(self) -> int:
@@ -141,8 +142,9 @@ def _too_many_touches(named: _Named, names: Names) -> Iterator[Doubt]:  # noqa: 
             continue
         missing = "yours" if is_theirs else "theirs"
         yield Doubt(f"{_team_name(is_theirs)} touched it {len(run)} times in a row",
-                    f"Three is the most, or four when the first is a block. One of {missing} may be missing in between, such as a "
-                    "block, a touch may be marked twice, or one may have the wrong name.", [named.clip(run)])
+                    f"One of {missing} may be missing in between, or a touch may be marked twice or have the wrong name.", [named.clip(run)],
+                    asked_as=f"Three is the most, or four when the first is a block. One of {missing} may be missing in between, such as a "
+                             "block, a touch may be marked twice, or one may have the wrong name.")
 
 
 def _twice_in_a_row(named: _Named, names: Names) -> Iterator[Doubt]:
@@ -152,8 +154,8 @@ def _twice_in_a_row(named: _Named, names: Names) -> Iterator[Doubt]:
         if player in (None, OTHER_TEAM) or player != touches[second].player or _may_be_block(named.rally, first):
             continue
         yield Doubt(f"{names.get(str(player), str(player))} touched it twice in a row",
-                    "That's only allowed after a block. One of the two may be someone else, or not a touch.",
-                    [named.clip([first, second])])
+                    "One of the two may be someone else, or not a touch.", [named.clip([first, second])],
+                    asked_as="That's only allowed after a block. One of the two may be someone else, or not a touch.")
 
 
 def _long_flight(named: _Named, names: Names) -> Iterator[Doubt]:  # noqa: ARG001 - every check takes the same
@@ -162,7 +164,8 @@ def _long_flight(named: _Named, names: Names) -> Iterator[Doubt]:  # noqa: ARG00
         seconds = touches[second].t - touches[first].t
         if seconds > LONGEST_FLIGHT:
             yield Doubt(f"{seconds:.1f} seconds between two touches",
-                        "The ball hardly ever stays up that long. A touch in between may be missing.", [named.clip([first, second])])
+                        "A touch in between may be missing.", [named.clip([first, second])],
+                        asked_as="The ball hardly ever stays up that long. A touch in between may be missing.")
 
 
 def _ending(named: _Named) -> Doubt | None:
@@ -179,7 +182,8 @@ def _ending(named: _Named) -> Doubt | None:
         return None
     last = f"{_team_name(rally.touches[-1].player == OTHER_TEAM)} touched it last and {'won' if sides[-1] == rally.winner else 'lost'} the point"
     return Doubt(f"“{ENDING_NAMES[rally.how]}” doesn’t fit the touches",
-                 f"{last}. Pick the ending that fits, or fix the touches or the winner.", [named.last_clip()], fits)
+                 f"{last}.", [named.last_clip()], fits,
+                 asked_as=f"{last}. Pick the ending that fits, or fix the touches or the winner.")
 
 
 def _fitting_endings(sides: list[str | None], winner: str) -> list[str]:
@@ -203,13 +207,15 @@ def _serve_after(before: _Named, after: _Named, names: Names) -> Doubt | None:
     if after.sides[0] != before.rally.winner:
         is_theirs = server == OTHER_TEAM
         return Doubt(f"{_team_name(is_theirs)} served rally {after.index + 1}, but {_team_name(not is_theirs).lower()} won rally {before.index + 1}",
-                     "Whoever wins a rally serves the next. The server or the winner may be wrong, or a rally in between is missing.", clips)
+                     "The server or the winner may be wrong, or a rally in between is missing.", clips,
+                     asked_as="Whoever wins a rally serves the next. The server or the winner may be wrong, or a rally in between is missing.")
     last_server = before.rally.touches[0].player if before.rally.touches else None
     if server == last_server or last_server is None or OTHER_TEAM in (server, last_server):
         return None
     return Doubt(f"{names.get(str(server), str(server))} served rally {after.index + 1}, but {names.get(last_server, last_server)} "
                  f"served and won rally {before.index + 1}",
-                 "A server keeps serving until their team loses a rally. One of the two names may be wrong.", clips)
+                 "One of the two names may be wrong.", clips,
+                 asked_as="A server keeps serving until their team loses a rally. One of the two names may be wrong.")
 
 
 TOUCH_CHECKS: tuple[Callable[[_Named, Names], Iterator[Doubt]], ...] = (_too_many_touches, _twice_in_a_row, _long_flight)
@@ -228,7 +234,7 @@ def _doubts_in(named: _Named, names: Names) -> list[Doubt]:
 def _key(doubt: Doubt, rallies: list[LabelledRally]) -> str:
     """Names a doubt together with the labels it is about, so that changing them asks again."""
     about = [asdict(rallies[clip.rally]) for clip in doubt.clips]
-    return hashlib.sha256(json.dumps([doubt.detail, doubt.clips[-1].touches, about]).encode()).hexdigest()[:KEY_LENGTH]
+    return hashlib.sha256(json.dumps([doubt.asked_as or doubt.detail, doubt.clips[-1].touches, about]).encode()).hexdigest()[:KEY_LENGTH]
 
 
 def find_doubts(rallies: list[LabelledRally], names: Names) -> list[Doubt]:

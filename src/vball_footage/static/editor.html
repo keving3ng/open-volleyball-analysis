@@ -93,7 +93,6 @@
   .courtBar { box-sizing: border-box; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin: 8px 0; padding: 8px 12px; background: #23262b; border-radius: 6px; font-size: 14px; }
   .courtBar input { width: 64px; }
   .courtBar.placing { position: relative; min-height: 148px; padding-left: 276px; align-content: center; }
-  .spotsHint { flex-basis: 100%; color: #bdc1c6; }
   .courtSpots { position: absolute; left: 10px; top: 8px; width: 254px; height: 132px; }
   .courtSpots[hidden] { display: none; }
   .courtSpots line { stroke: #8a7a3a; stroke-width: 1.5; }
@@ -209,7 +208,6 @@
   #guessDialog, #shirtDialog { background: #1d2024; color: #e8e8e8; border: 1px solid #3a3d42; border-radius: 10px; padding: 22px 26px; width: min(1100px, 96vw); }
   #guessDialog h3, #shirtDialog h3 { margin: 0 0 8px; font-size: 16px; }
   .reviewHead { display: flex; gap: 18px; align-items: center; }
-  .reviewHead .rosterHint { max-width: 62ch; margin: 0; }
   .reviewHead img { height: 120px; border-radius: 4px; background: #000; outline: 3px solid #4caf50; }
   .reviewTiles { display: flex; flex-wrap: wrap; gap: 14px; max-height: 64vh; overflow-y: auto; margin: 14px 0; padding: 3px; }
   .reviewUnder { display: grid; grid-template-columns: 1fr 1fr; gap: 3px; }
@@ -264,7 +262,7 @@
   #exportDialog .actions { display: flex; justify-content: space-between; align-items: center; margin-top: 6px; }
   #exportEstimate { color: #9aa0a6; font-size: 13px; }
   .keysButton { margin-left: auto; }
-  .keysOverlay { position: fixed; inset: 0; background: rgba(0,0,0,0.6); display: flex; align-items: center; justify-content: center; z-index: 10; }
+  .keysOverlay { position: fixed; inset: 0; background: rgba(0,0,0,0.6); display: flex; align-items: center; justify-content: center; z-index: 70; }
   .keysOverlay[hidden] { display: none; }
   .keysSheet { background: #1d2024; border: 1px solid #3a3d42; border-radius: 8px; padding: 16px 20px; max-height: 80vh; overflow: auto; min-width: 420px; }
   .keysSheet h3 { margin: 0 0 10px; font-size: 16px; }
@@ -272,7 +270,7 @@
   .keysSheet table { border-collapse: collapse; width: 100%; }
   .keysSheet td { padding: 3px 8px 3px 0; font-size: 13px; }
   .keysSheet td:first-child { white-space: nowrap; width: 1%; }
-  .keysHint { color: #9aa0a6; font-size: 12px; margin: 12px 0 0; }
+  .keysSheet > button { float: right; margin-top: -34px; }
   .hint { color: #9aa0a6; font-size: 13px; }
   .row { display: flex; }
   /* Step tools on the left, the video in the middle, clips on the right; the rest folds into More tools. */
@@ -319,7 +317,7 @@
   body[data-step="guesses"] #guessDialog { position: relative; inset: auto; margin: 0; width: auto; max-width: none; max-height: none;
     box-sizing: border-box; flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; padding: 14px 18px; }
   body[data-step="guesses"] #guessDialog .reviewTiles { flex: 1 1 0; min-height: 0; max-height: none; align-content: flex-start; }
-  body[data-step="guesses"] #guessDialog.nobodyLeft :is(.reviewTiles, .guessButtons, #reviewPhoto, .reviewHead .rosterHint) { display: none; }
+  body[data-step="guesses"] #guessDialog.nobodyLeft :is(.reviewTiles, .guessButtons, #reviewPhoto) { display: none; }
   body[data-step="guesses"] .rosterBar { margin: 0; }
   /* Everything fits one screen: the video gives up height for the controls, and the lists scroll on their own. */
   @media (min-width: 901px) {
@@ -378,7 +376,7 @@
     <button id="confirmClip" class="main" title="Mark this clip reviewed and correct, then go to the next clip to check">Looks right</button>
     <button id="rejectClip" title="Remove it from the cut: not gameplay">Not a clip</button>
     <button id="openAdjust" title="Zoom the timeline in on this clip, to drag its start and end">Fix start or end</button>
-    <button id="splitClip" title="Two rallies in one clip? Go to where the first one ends, then split it there">Split here</button>
+    <button id="splitClip" title="For two rallies in one clip: split it at the playhead">Split here</button>
     <button id="newClip" title="Add a clip starting at the playhead, for a rally the cutter missed">Add rally</button>
     <button id="undo" title="Nothing to undo" disabled>Undo</button>
     <button id="assumeClips" title="Every clip left except the orange ones" hidden><span></span></button>
@@ -418,14 +416,12 @@
     <button id="adjustCancel">Cancel</button>
     <button id="adjustReject">Not a clip</button>
     <button id="adjustSplit" title="Cut the clip in two at the playhead">Split at playhead</button>
-    <span>Clip: <strong id="adjustText"></strong></span>
+    <span>Yellow ends: <strong id="adjustText"></strong></span>
   </div>
-  <div class="hint">Drag the yellow handles on the timeline above; the video follows.</div>
 </div>
 <div class="courtBar" id="courtBar" hidden>
   <svg id="courtSpots" class="courtSpots" viewBox="0 4.5 208 108" hidden></svg>
   <span id="courtNote"></span>
-  <span id="spotsHint" class="spotsHint" hidden>Use the spots you see best: click any dot on the small court to place that one instead. Any four do, as long as they aren’t all on one line. Aim for the outside edge of the paint: the lines are part of the court.</span>
   <button id="courtSkip" hidden title="It is hidden or outside the picture: another spot is asked instead">Can’t see it</button>
   <button id="noAttackLines" hidden title="Ask for the corners, and where the sidelines pass under the net, instead">No 3 m lines here</button>
   <button id="courtEnough" hidden title="Stop here: the rest is worked out, and you can pull its lines onto the paint">That’s all I can see</button>
@@ -434,13 +430,13 @@
   <button id="goToMove" hidden>Go to where the camera moved</button>
   <button id="courtSave" hidden>Save court</button>
   <button id="undoCourt" title="Nothing to undo" disabled>Undo</button>
-  <button id="courtRestart" hidden title="Place the court again from the net and spots you can see. The court stays as it is until you finish">Start over</button>
+  <button id="courtRestart" hidden title="Place the court again, keeping this one until you finish">Start over</button>
   <button id="cameraMoved" hidden title="The camera was knocked or moved at this moment: fit the court again from here on, keeping the fit before">Camera moved here</button>
   <details class="courtMore"><summary>More</summary>
     <label title="Optional: 18 m unless you say otherwise">Court length m <input type="number" id="courtLength" disabled min="10" max="30" step="0.1"></label>
     <label title="Optional: 9 m unless you say otherwise">width m <input type="number" id="courtWidth" disabled min="5" max="15" step="0.1"></label>
     <label title="Optional">net height m <input type="number" id="netHeight" disabled min="1" max="3" step="0.01"></label>
-    <label title="While you drag the court, stick to painted lines that are close by. Hold Alt to place freely"><input type="checkbox" id="courtSnap" checked> Snap to painted lines</label>
+    <label title="Hold Alt to place freely"><input type="checkbox" id="courtSnap" checked> Snap to painted lines</label>
     <button id="courtLines" title="Show the painted lines found in this frame">Find lines in this frame</button>
   </details>
   <span id="cameraNote" hidden><span id="cameraText"></span> <button id="cameraUse">Use the green court</button></span>
@@ -464,7 +460,6 @@
   <svg id="playersLayer" class="playersLayer" viewBox="0 0 1920 1080" hidden></svg>
 </div>
 <div class="row zoomRow clipLook">
-  <span>Drag the white ends to fix the clip.</span>
   <button id="zoomOut" title="Show more of the match (or pinch on the timeline)">Zoom out</button>
   <button id="zoomIn" title="Look closer (or pinch on the timeline)">Zoom in</button>
   <button id="zoomFit" title="The whole match at once; press again to go back to the clip">Whole match</button>
@@ -481,7 +476,7 @@
   <div class="hoverLine" id="hoverLine"></div>
   <div class="hoverTip" id="hoverTip"></div>
 </div>
-<div class="wholeMatch clipLook" id="wholeMatch" title="The whole match. Click to go there, or drag to look along"></div>
+<div class="wholeMatch clipLook" id="wholeMatch" title="Click to go there, or drag to look along the match"></div>
 <div class="trimInfo"><span id="infoLeft"></span><span id="infoRight"></span></div>
 <div class="transport">
 <div class="row" id="mainPanel">
@@ -494,7 +489,7 @@
   <button id="forward5" title="Forward 5 s">5 s &#9654;&#9654;</button>
   </span>
 
-  <label id="ffwdLabel" title="On: Looks right, Not a clip and Next to check play what is between the clips fast, to spot a missed rally. Step back or add a rally and the rest of that gap plays at normal speed. Off: they skip straight to the next clip">
+  <label id="ffwdLabel" title="Play what is between the clips fast, to spot a missed rally, instead of skipping it">
     <input type="checkbox" id="ffwdToggle"> Fast-forward between clips
   </label>
   <select id="ffwdSpeed" title="Speed between clips">
@@ -514,7 +509,7 @@
     <div class="panelLine">
       <span id="stripCount" class="stripCount" title="How many pictures this strip shows, and how many are still kept"></span>
       <div class="stripBox">
-        <img id="playerStrip" class="playerStrip" alt="" title="The same box at six moments of this stretch. Click a picture to go there; press × on a picture of someone else to take that part out">
+        <img id="playerStrip" class="playerStrip" alt="" title="Click a picture to go there, or × to take that part out">
         <div id="stripRemove" class="stripRemove" hidden></div>
         <div id="stripWait" class="stripWait">Loading pictures…</div>
       </div>
@@ -527,7 +522,7 @@
       </div>
       <datalist id="playerNames"></datalist>
       <button id="nameButton">Name</button>
-      <button id="skipPerson" title="Someone you don't know and haven't named yet: give them a new letter (A, B, C...). If they've had a letter before, pick it from the guesses instead. Sort letters out at the end with Edit player list">Unnamed</button>
+      <button id="skipPerson" title="Someone new you don't know: give them a letter (A, B, C...)">Unnamed</button>
     </div>
     <div class="panelLine">
       <span id="playerChoices" class="playerChoices" title="Who they look most like, best first"></span>
@@ -592,19 +587,14 @@
 </div>
 <div id="keysOverlay" class="keysOverlay" hidden>
   <div class="keysSheet" role="dialog" aria-label="Keyboard shortcuts">
-    <h3>Keyboard shortcuts</h3>
+    <h3>Keyboard shortcuts</h3><button id="keysClose">Close <kbd>Esc</kbd></button>
     <div id="keysList"></div>
-    <p class="keysHint">A key only works while its button is on screen. Esc or ? closes this.</p>
   </div>
 </div>
 <dialog id="unknownDialog">
   <h3>Player list</h3>
-  <p class="rosterHint">Everyone named in this video, letters first, with their photo. Click another of their pictures to make it their photo. Drag a card
-    onto another if they're the same person. Change a name and press Enter to rename them (a name someone else already
-    has joins them together). Give a letter a nickname, like "purple shorts", to tell them apart while labelling.</p>
   <div class="mergeRow">Merge <select id="mergeFrom" title="Player to merge"></select> into
-    <select id="mergeInto" title="Player to keep"></select> <button id="mergePlayers">Merge</button>
-    <span class="rosterHint">or drag one card onto another</span></div>
+    <select id="mergeInto" title="Player to keep"></select> <button id="mergePlayers">Merge</button></div>
   <div id="unknownCards" class="unknownCards"></div>
   <div class="guessButtons"><button id="unknownDone">Done</button></div>
 </dialog>
@@ -619,9 +609,7 @@
 </dialog>
 
 <dialog id="someoneDialog">
-  <h3>Someone else?</h3>
-  <p class="rosterHint">Everyone else named so far, most alike first. Click one to name the selected person.
-    Those without a % have no checked picture to compare with yet, or are already on court at that moment.</p>
+  <h3>Who is it?</h3>
   <input id="someoneFilter" placeholder="Filter by name" autocomplete="off">
   <div id="someoneCards" class="someoneCards"></div>
   <div class="guessButtons"><button id="someoneClose">Close</button></div>
@@ -632,13 +620,11 @@
     <img id="reviewPhoto" alt="">
     <div>
       <h3 id="reviewTitle">Check guesses by player</h3>
-      <p class="rosterHint">Click a picture when it’s someone else; Shift+click takes out a run. “or …” gives it to that player instead.</p>
     </div>
   </div>
   <div id="reviewTiles" class="reviewTiles"></div>
   <div id="reviewZoom" class="reviewZoom" hidden title="Click or press Esc to close">
     <img id="reviewZoomImage" alt="">
-    <span class="rosterHint">The whole stretch at six moments. Click or press Esc to go back.</span>
   </div>
   <div class="guessButtons">
     <button id="guessCommit">Name the rest</button>
@@ -649,8 +635,7 @@
 
 <dialog id="shirtDialog">
   <h3 id="shirtTitle">Other team</h3>
-  <p class="rosterHint">People in the same shirt from the whole video, least sure first. Click any who are on your
-    team to keep them out, then press Enter to set the rest aside. Nobody with a real name is touched.</p>
+  <p class="rosterHint">Click anyone who is on your team to keep them out.</p>
   <div id="shirtTiles" class="reviewTiles"></div>
   <p class="rosterHint" id="shirtMore"></p>
   <div class="guessButtons">
@@ -665,9 +650,8 @@
     <h3>Export video</h3>
     <fieldset>
       <legend>Which clips</legend>
-      <label><input type="checkbox" id="exportHighlights"> Highlights only, up to
+      <label><input type="checkbox" id="exportHighlights"> Highlights only: the best rallies, up to
         <input type="number" id="exportMinutes" min="1" max="60" step="1" value="5" required> minutes</label>
-      <p class="hint">Keeps the best rallies that fit, in match order, and removes dead time.</p>
     </fieldset>
     <fieldset>
       <legend>Dead time between clips</legend>
@@ -679,7 +663,6 @@
     <fieldset id="paddingFields">
       <legend>Extra time on each side of every clip</legend>
       <label><input type="number" id="exportPadding" min="0" max="3" step="0.5" value="0"> s (up to 3)</label>
-      <p class="hint">Clips that then overlap are joined, so the gap between them isn't cut.</p>
     </fieldset>
     <fieldset>
       <legend>Quality and format</legend>
@@ -1068,7 +1051,7 @@
     }
     writeAddress();
     window.refreshGuide();
-    showSnackbar(`The match ${which}s at ${clock(which === "start" ? trim.start : trim.end)}. ${which === "start" ? "Now find where it ends." : "Press Next when both are right."}`);
+    showSnackbar(`The match ${which}s at ${clock(which === "start" ? trim.start : trim.end)}`);
   }
 
   function setActive(which) {
@@ -1229,7 +1212,7 @@
     for (const id of ["undo", "undoNames", "undoCourt"]) {
       const button = document.getElementById(id);
       button.disabled = !undoOrder.length && !placing?.answers.length && !(placing && !courtMap.isNew);
-      button.title = undoOrder.length ? `Undo the last change (${undoOrder.length} left). Cmd/Ctrl+Z` : "Nothing to undo";
+      button.title = undoOrder.length ? `Undo the last change (${undoOrder.length} left): Cmd/Ctrl+Z` : "Nothing to undo";
     }
   }
 
@@ -1318,7 +1301,7 @@
   }
 
   function changedElsewhereNote(what) {
-    return `Not saved: the ${what} changed in another tab. Reload this page, then make this change again.`;
+    return `Not saved: the ${what} changed in another tab, so reload this page, then make this change again.`;
   }
 
   let clipsSaving = Promise.resolve();  // saves go one after another, so an older one can never land last
@@ -1328,7 +1311,7 @@
 
   async function sendClips(body) {
     const response = await putSaved("/api/spans", body);
-    clipsProblem = response?.status === CHANGED_ELSEWHERE ? changedElsewhereNote("clips were") : "Save failed. Your change is not saved.";
+    clipsProblem = response?.status === CHANGED_ELSEWHERE ? changedElsewhereNote("clips were") : "Your change is not saved.";
     clipsUnsaved = !response?.ok;
     return !clipsUnsaved;
   }
@@ -1363,7 +1346,7 @@
     const response = await fetch("/api/outcomes").catch(() => null);
     const labelled = response?.ok ? (await response.json()).rallies.filter((rally) => rally.winner) : [];
     const count = touched.filter((span) => labelled.some((rally) => rally.start === span.start && rally.end === span.end)).length;
-    return !count || confirm(`This trim drops or shortens ${count} ${count === 1 ? "rally that has a result" : "rallies that have results"}. Results are kept, and widening the trim brings the clips back. Trim anyway?`);
+    return !count || confirm(`This trim drops or shortens ${count} ${count === 1 ? "rally that has a result" : "rallies that have results"}, and widening it again brings them back: trim anyway?`);
   }
 
   function undoTrimCuts() {
@@ -1529,7 +1512,7 @@
     if (!looksClose() || adjusting || !(needsCheck(autoSpans[index]) || isAssumed(autoSpans[index])) || leftToCheck.has(key)) return;
     reviewedKeys.add(key);
     lastSaved.selected = index;  // Undo goes back to this clip
-    saveAll(`Clip ${index + 1} watched: looks right. Undo (Z) if not.`);
+    saveAll(`Clip ${index + 1} looks right, or press Z to undo`);
     undoHistory[undoHistory.length - 1].watched = key;
     render();
   }
@@ -1736,7 +1719,7 @@
     }
     reviewEdge(which);
     const sign = grow ? "+" : "\u2212";
-    saveAll(`Clip ${selected + 1}: ${which} ${sign}${Math.abs(applied).toFixed(1)} s. Saved.`);
+    saveAll(`Clip ${selected + 1}: ${which} ${sign}${Math.abs(applied).toFixed(1)} s, saved`);
   }
 
   // Split the clip under the playhead (or the selected clip) into two at the playhead.
@@ -1749,7 +1732,7 @@
     }
     const span = autoSpans[index];
     if (at - span.start < MIN_SPLIT_SECONDS || span.end - at < MIN_SPLIT_SECONDS) {
-      showSnackbar(`Too close to the clip's edge to split here. Each part needs at least ${MIN_SPLIT_SECONDS} seconds.`);
+      showSnackbar(`Too close to the clip's edge to split here: each part needs at least ${MIN_SPLIT_SECONDS} seconds.`);
       return;
     }
     if (adjusting) {
@@ -1760,7 +1743,7 @@
     selected = index;
     video.pause();
     render();
-    saveAll(`Clip ${index + 1} split into clips ${index + 1} and ${index + 2}. Saved. Drag their ends to cut out the time in between.`);
+    saveAll(`Clip ${index + 1} split into clips ${index + 1} and ${index + 2}`);
   }
 
   const REVIEW_SECONDS = 2;
@@ -1840,7 +1823,7 @@
     selected = Math.min(selected, autoSpans.length - 1);
     if (selected >= 0) requestSeek(autoSpans[selected].start);
     showSelectedClip();
-    saveAll(`Clip ${number} marked not a clip. Undo brings it back.`);
+    saveAll(`Clip ${number} marked not a clip`);
     undoGoesTo(number - 1);
     if (!autoSpans.length) return;
     selected -= 1;  // the clip after the one taken out can itself be next to check
@@ -1917,7 +1900,7 @@
     document.getElementById("clipBar").style.display = "block";
     showUsualView();
     if (save) {
-      saveAll(`Clip ${selected + 1} adjusted. Saved.`);
+      saveAll(`Clip ${selected + 1} saved`);
       if (adjustedToCheck) goToNextCheck();
     } else showSnackbar("Changes cancelled.");
   }
@@ -2258,7 +2241,7 @@
     courtChanged();
     if (courtMap.isNew) {
       startPlacing();
-      showSnackbar("Place the court again. The one you had stays saved until you finish");
+      showSnackbar("The court you had stays saved until you finish");
       return;
     }
     drawCourt();
@@ -2861,7 +2844,7 @@
     if (row === "tape") return `Click the top of the net straight above the ${side} sideline, usually at its white side band.`;
     if (row === "centre") return `Click where the ${side} sideline passes under the net.`;
     if (row.endsWith("3 m")) return `Click where the ${row} line meets the ${side} sideline.`;
-    return `Click the ${place} corner of the court.`;
+    return `Click the ${place} corner of the court, on the outside edge of the paint.`;
   }
 
   function showPlacing() {
@@ -2963,14 +2946,14 @@
     return pins.some(({ place, point }) => place.endsWith(" left") && at[place.replace(/left$/, "right")]?.[0] <= point[0]);
   }
 
-  const SWAPPED = "Left and right are swapped, or one of them is off. Click this one again, or pick the other on the small court.";
+  const SWAPPED = "Left and right are swapped: click this one again, or pick the other on the small court.";
 
   function whyNoCourt({ pins, camera }, court) {
     if (isSwapped(pins)) return SWAPPED;
     if (pins.length < MARKS_FOR_A_COURT) return "At least two of these places are needed: pick any you can see on the small court.";
     const size = courtSize();
     const fits = court && pins.every((pin) => Math.hypot(...CourtCamera.missesOf(pin, camera, size)) < FITS_PIXELS);
-    return fits ? "" : "No court fits those clicks: one is off. Click this one again, or pick another on the small court to do again.";
+    return fits ? "" : "No court fits those clicks: click this one again, or pick the one that’s off on the small court.";
   }
 
   function answerPlacing(point) {
@@ -3062,7 +3045,6 @@
     for (const id of ["courtLength", "courtWidth", "netHeight"]) document.getElementById(id).disabled = !courtMap;  // until it is loaded
     document.getElementById("courtSkip").hidden = placing === null;
     document.getElementById("courtSpots").toggleAttribute("hidden", placing === null);
-    document.getElementById("spotsHint").hidden = placing === null;
     document.getElementById("noAttackLines").hidden = !placing || !isOnAttackLine(askedPlace() || "");
     document.getElementById("courtEnough").hidden = !placing?.answers.length;
     document.getElementById("courtCancel").hidden = placing === null || Boolean(courtMap?.isNew);
@@ -3070,30 +3052,35 @@
     document.getElementById("goToMove").hidden = placing !== null || !unfittedMoves().length;
     if (placing) {
       const total = NET_PLACES.length + FLOOR_SPOTS_NEEDED;
-      note.textContent = `${Math.min(placedPins().length + 1, total)} of ${total}. ${placing.problem || askFor(askedPlace())}`;
+      note.textContent = `${Math.min(placedPins().length + 1, total)} of ${total} · ${placing.problem || askFor(askedPlace())}`;
       return;
     }
     if (courtProblem) { note.textContent = courtProblem; return; }
     if (!courtMap) return;
     if (isKnownCourt() && !selectedPoint()) {
-      note.textContent = `This is your court from ${knownCourtVideo}, filmed from the same spot. If the lines sit on the paint, press Next. If not, drag them.`;
+      note.textContent = `Your court from ${knownCourtVideo}`;
       return;
     }
     const which = courtMaps.length > 1
-      ? ` This fit is for ${clock(courtMap.valid_from)} to ${courtMap.valid_to == null ? "the end" : clock(courtMap.valid_to)}.` : "";
+      ? `This fit is for ${clock(courtMap.valid_from)} to ${courtMap.valid_to == null ? "the end" : clock(courtMap.valid_to)} · ` : "";
     // One width for both, so the words after it stay in place while each change is saved.
-    const saved = Object.assign(document.createElement("span"), { className: "courtSavedOrNot", textContent: courtSaved ? "Court saved. " : "Not saved yet. " });
-    note.replaceChildren(saved, whatToDragNote() + which + stillGuessedNote() + unfittedMoveNote());
+    const saved = Object.assign(document.createElement("span"), { className: "courtSavedOrNot", textContent: courtSaved ? "Court saved · " : "Not saved yet · " });
+    note.replaceChildren(saved, which + whatToDoNow());
+  }
+
+  function whatToDoNow() {
+    if (heldNow().some(disagrees) || selectedPoint()) return whatToDragNote();
+    return unfittedMoveNote() || stillGuessedNote() || whatToDragNote();
   }
 
   function whatToDragNote() {
     const isAnyRed = heldNow().some(disagrees);
     if (isAnyRed && courtMap.placed) return "A red dot can’t be right with the others: drag it, or click it twice to put it where they say.";
     if (isAnyRed) return "A red mark doesn’t agree with the others: drag it, or click it twice to let it go.";
-    if (selectedPoint()) return `W, A, S and D move the ${placeName(selectedPlace)}, further with Shift. Esc when done. Lines go on the outside edge of the paint.`;
-    if (courtMap.placed) return "Drag any dot or line onto the paint, or click a dot and use W, A, S and D. Only what you move moves.";
-    if (marksOf(courtMap).camera && floorPinsNow().length < MARKS_FOR_A_COURT) return "Now pull three yellow dots or lines onto the paint: the rest follows. After that, only what you drag moves.";
-    return "Drag any line or dot onto the paint: the rest follows until three are placed.";
+    if (selectedPoint()) return `W, A, S and D move the ${placeName(selectedPlace)}, further with Shift.`;
+    if (courtMap.placed) return "Drag any dot or line onto the paint, or click a dot and use W, A, S and D.";
+    if (marksOf(courtMap).camera && floorPinsNow().length < MARKS_FOR_A_COURT) return "Pull three yellow dots or lines to the outside edge of the paint.";
+    return "Drag any line or dot to the outside edge of the paint.";
   }
 
   // Times the camera itself seems to move (found from the still parts of the picture); fetched once.
@@ -3109,8 +3096,8 @@
   }
 
   function stillGuessedNote() {
-    const guessed = courtMaps.filter((map) => map !== courtMap && map.source === "guess");
-    return guessed.map((map) => ` The fit from ${clock(map.valid_from)} is still our first guess: look at it too.`).join("");
+    const guessed = courtMaps.find((map) => map !== courtMap && map.source === "guess");
+    return guessed ? `The fit from ${clock(guessed.valid_from)} is still our first guess: look at it too.` : "";
   }
 
   function goToMove() {
@@ -3128,8 +3115,7 @@
   function unfittedMoveNote() {
     const unfitted = unfittedMoves();
     if (!unfitted.length) return "";
-    const times = unfitted.map((move) => clock(move.end)).join(", ");
-    return ` The camera seems to move around ${times}: go just after it and press Camera moved here.`;
+    return `The camera seems to move at ${clock(unfitted[0].end)}: go there, then press Camera moved here.`;
   }
 
   function courtMapAt(time) {
@@ -3277,7 +3263,7 @@
     floorLines = (await response.json()).lines;
     findCrossings();
     drawCourt();
-    if (askedForLines) showSnackbar(`${floorLines.length} painted lines found. The court sticks to them as you drag; hold Alt to place freely.`);
+    if (askedForLines) showSnackbar(`${floorLines.length} painted lines found`);
   }
 
   // ---- Magnifier: while a point is dragged, a close-up of the still frame around it, with a cross at the point.
@@ -3377,12 +3363,12 @@
   }
 
   async function readCourt() {
-    showWorking(stageWait, "Getting the court ready…", { detail: "If another game was filmed from the same spot, its court is used." });
+    showWorking(stageWait, "Getting the court ready…", {});
     const response = await fetch("/api/court").catch(() => null);
     stageWait.replaceChildren();
     if (!response?.ok) {
       showFailed(stageWait, "The court could not be loaded.", [["Try again", startCourt]]);
-      courtProblem = "The court could not be loaded: the editor server didn't answer. Press Save court to try again.";
+      courtProblem = "The court could not be loaded: press Save court to try again.";
       showCourtNote();
       return;
     }
@@ -3423,11 +3409,11 @@
 
   function cameraMessage(found) {
     const { state, used, trust } = found;
-    if (state === "running") return "Looking for the painted lines. This takes about a minute, and you can carry on.";
-    if (used) return "The green court was worked out from the painted lines, and is used to tell who touched the ball.";
-    if (isWorthShowing(found) && trust === "good") return "The green court was worked out from the painted lines. It is turned off, so your court is used.";
-    if (isWorthShowing(found)) return "The painted lines are too weak to trust by themselves, so your court is used. If the green court sits on the painted lines, use it instead.";
-    if (state === "failed") return "The painted lines couldn't be worked out, so your court is used.";
+    if (state === "running") return "Looking for the painted lines (about a minute)…";
+    if (used) return "Green court, from the painted lines: in use";
+    if (isWorthShowing(found) && trust === "good") return "Green court, from the painted lines: not in use";
+    if (isWorthShowing(found)) return "Green court, from the painted lines: too weak to trust";
+    if (state === "failed") return "No green court: the painted lines weren’t clear enough";
     return "";
   }
 
@@ -3468,7 +3454,7 @@
     const response = await fetch("/api/camera/use", { method: "POST", headers: { "Content-Type": "application/json" },
                                                       body: JSON.stringify({ use: !cameraFound.used }) }).catch(() => null);
     if (response?.ok) showCamera(await response.json());
-    else document.getElementById("cameraText").textContent = "Not saved: the editor server didn't answer. Try again.";
+    else document.getElementById("cameraText").textContent = "Not saved: the editor server didn't answer, so try again.";
   });
 
   function saveCourt() {
@@ -3477,7 +3463,7 @@
   }
 
   function whyNotSaved(response) {
-    if (!response) return "Not saved: the editor server didn't answer. Press Save court to try again.";
+    if (!response) return "Not saved: the editor server didn't answer, so press Save court to try again.";
     if (response.status === ANOTHER_VIDEO) return "Not saved: another video was opened in another tab.";
     if (response.status === CHANGED_ELSEWHERE) return changedElsewhereNote("court was");
     return "Not saved: the corners must go round the court without crossing.";
@@ -3612,13 +3598,13 @@
     viewSearch = search;
     const stay = ["Stay here", endViewSearch];
     showWorking(stageWait, "Finding a moment with nobody in the way…",
-      { detail: "You can also begin now: the picture then stays on this moment.", actions: [stay] });
+      { actions: [stay] });
     const response = await fetch("/api/court/frame").catch(() => null);
     const found = response?.ok ? await response.json().catch(() => null) : null;
     if (viewSearch !== search) return;  // ended, or begun again since
     if (isDraggingCourt) { endViewSearch(); return; }
     if (!found) {
-      showFailed(stageWait, "Couldn’t find a clear moment. Use this one, or move to another with ← and →.", [["Try again", showClearFrame], stay]);
+      showFailed(stageWait, "Couldn’t find a clear moment: use this one, or move with ← and →.", [["Try again", showClearFrame], stay]);
       return;
     }
     endViewSearch();
@@ -3666,14 +3652,14 @@
     const search = { time: video.currentTime };
     peopleSearch = search;
     showWorking(stageWait, "Taking the people out of the picture…",
-      { detail: "You can carry on meanwhile.", actions: [["Cancel", endPeopleSearch]] });
+      { actions: [["Cancel", endPeopleSearch]] });
     const videoId = document.documentElement.dataset.video;
     const headers = videoId ? { "X-Video": encodeURIComponent(videoId) } : {};
     const response = await fetch(`/api/court/empty?t=${search.time.toFixed(2)}`, { headers }).catch(() => null);
     const picture = response?.ok ? await response.blob().then(createImageBitmap).catch(() => null) : null;
     if (peopleSearch !== search) return;  // stopped, or moved on in the video
     if (!picture) {
-      showFailed(stageWait, "Couldn’t take the people out of the picture here. You can carry on with this one.",
+      showFailed(stageWait, "Couldn’t take the people out of the picture here.",
         [["Try again", hidePeople], ["Close", endPeopleSearch]]);
       return;
     }
@@ -4112,7 +4098,7 @@
       .map((player) => [player, null]);
     const cards = document.getElementById("someoneCards");
     const all = [...scored, ...unscored];
-    if (!all.length) { cards.textContent = "Nobody else to offer. Type their name in the name box instead."; return; }
+    if (!all.length) { cards.textContent = "Nobody else to offer: type their name instead."; return; }
     cards.replaceChildren(...all.map(([player, score]) => choiceButton(player, score)));
   }
 
@@ -4152,7 +4138,7 @@
     document.getElementById("guessPlayersTitle").textContent = `${ordered.length} players, ${guessesLeft} pictures left`;
     const leftOut = document.getElementById("leftOut");
     leftOut.hidden = notOnTeamSide === 0;
-    leftOut.textContent = `${notOnTeamSide} ${notOnTeamSide === 1 ? "clip isn’t" : "clips aren’t"} asked about: they are across the net from your team, or off the court.`;
+    leftOut.textContent = `${notOnTeamSide} ${notOnTeamSide === 1 ? "clip" : "clips"} left out: across the net, or off the court`;
     window.refreshGuide();
     document.getElementById("guessPlayers").replaceChildren(...ordered.map(([playerId, tracks]) => {
       const item = document.createElement("li");
@@ -4169,9 +4155,9 @@
     reviewSkipped.clear();
     document.getElementById("reviewTiles").replaceChildren();
     document.getElementById("guessDialog").classList.add("nobodyLeft");
-    let says = "Nothing left to check. Go on with the button at the top.";
-    if (left) says = "You've been through everyone. Pick a player on the right to go through the pictures you left.";
-    else if (!roster.players.length) says = "Nobody is named yet. Name someone in Name everyone, then check the guesses here.";
+    let says = "Nothing left to check";
+    if (left) says = "Pick a player on the right for the pictures you left";
+    else if (!roster.players.length) says = "Nobody is named yet: name someone in Name everyone first";
     document.getElementById("reviewTitle").textContent = says;
   }
 
@@ -4586,7 +4572,7 @@
     tile.append(expand, under);
     if (isGuessedWrongOften(track.id)) {
       markTile(tile, "unsure", true);
-      tile.append(Object.assign(document.createElement("span"), { className: "rosterHint", textContent: "Guessed wrong twice, so it stays unnamed unless you say who it is." }));
+      tile.append(Object.assign(document.createElement("span"), { className: "rosterHint", textContent: "Guessed wrong twice: left unnamed" }));
     }
     return tile;
   }
@@ -4814,13 +4800,13 @@
   }
 
   function clearNames() {
-    if (!confirm("Remove every name, skip and split in this video? Undo can bring them back until you close this tab.")) return;
+    if (!confirm("Remove every name, skip and split in this video, which Undo can bring back only until you close this tab?")) return;
     roster = { players: [], splits: [], not_named: [], skipped: [], accepted: [], mixed: [], not_person: [], not_player: [], removed: [], bad_boxes: [], not_them: [], joined: {}, batch_checked: [], drawn: [], other_team: [], filled: [] };
     clearSelection();
     if (playerTracks) rebuildTracks();  // splits may have changed
     const saved = saveRoster();
     if (onGuessPage()) saved.then(() => acceptRally());
-    showSnackbar("All names cleared. Undo brings them back.");
+    showSnackbar("All names cleared");
   }
 
   let latestSave = Promise.resolve();  // the last save of the names, for anything that must see it first
@@ -5046,7 +5032,7 @@
       && !player.tracks.length && !player.groups.length));
     closeShirtDialog();
     saveRoster();
-    showSnackbar(`Set aside ${tracks.length} as the other team. Undo brings them back.`);
+    showSnackbar(`Set aside ${tracks.length} as the other team`);
     moveOn();
   }
 
@@ -5116,12 +5102,12 @@
     label.textContent = displayName(player);
     const strip = Object.assign(document.createElement("img"),
       { className: "featured", src: photoUrl(player), alt: "",
-        title: "Their photo, used on guesses. Pick another from the pictures beside it" });
+        title: "Their photo, used on guesses" });
     const fields = document.createElement("div");
     fields.className = "cardFields";
     const isLetter = PLACEHOLDER.test(player.name);
     const name = Object.assign(document.createElement("input"),
-      { placeholder: "Their name, if you know it", maxLength: 60, value: isLetter ? "" : player.name });
+      { placeholder: "Their name, if you know it", title: "Enter renames them, or joins them to whoever has that name", maxLength: 60, value: isLetter ? "" : player.name });
     name.setAttribute("list", "playerNames");
     name.addEventListener("keydown", (event) => { if (event.key === "Enter") renamePlayer(player, name.value.trim()); });
     fields.append(name);
@@ -5690,7 +5676,7 @@
     video.currentTime = pick.samples[Math.floor(pick.samples.length / 2)].t;
     selectTrack(pick.id);
     const closest = (choices[pick.id] || []).find((choice) => choice.score !== null);
-    const hint = closest ? ` (closest: ${displayName(playerById(closest.player_id))}). Once these are people you've already named, move on to Check guesses by player` : "";
+    const hint = closest ? ` (closest: ${displayName(playerById(closest.player_id))})` : "";
     showSnackbar(`Least like anyone named so far${hint}`);
   }
 
@@ -5943,6 +5929,7 @@
   }
 
   document.getElementById("keysButton").addEventListener("click", toggleKeysSheet);
+  document.getElementById("keysClose").addEventListener("click", toggleKeysSheet);
   keysOverlay.addEventListener("click", (event) => { if (event.target === keysOverlay) toggleKeysSheet(); });
   buildKeysSheet();
 
@@ -6016,7 +6003,7 @@
 
   function refusedExportText(response, options) {
     if (response.status !== 409) return "Those export options aren't valid.";
-    if (response.statusText === PLAYER_EXPORT_RUNNING) return "Not exported: a player's clips are being exported. Try again when that's done.";
+    if (response.statusText === PLAYER_EXPORT_RUNNING) return "Not exported: a player's clips are being exported, so try again when that's done.";
     if (options.highlight_minutes === 0 || autoSpans.length === 0) return "Nothing to export: no saved clips.";
     return `Nothing to export: no rally fits in ${minutesText(options.highlight_minutes)}.`;
   }
@@ -6091,7 +6078,7 @@
     }).catch(() => null);
     if (!response) {
       renderButton.disabled = false;
-      showSnackbar("Not exported: the app didn’t answer. Try again.");
+      showSnackbar("Not exported: the app didn’t answer, so try again.");
       return;
     }
     if (!response.ok) {
@@ -6193,9 +6180,9 @@
   // What to do is said once, in the bar at the top.
   const STEP_TOOLS = {
     court: ["Court", ""], trim: ["Trim", ""], clips: ["Clip", ""], find: ["Find players", ""], guesses: ["Check guesses", ""],
-    stats: ["Export", "Export the saved clips from More tools below."],
+    stats: ["Export", ""],
   };
-  const JUST_WATCHING = ["Watching", "Pick a step at the top to change something."];
+  const JUST_WATCHING = ["Watching", ""];
 
   function showStepTools() {
     const step = new URLSearchParams(window.location.search).get("step");
@@ -6203,6 +6190,7 @@
     document.body.dataset.step = STEP_TOOLS[step] ? step : "none";
     document.getElementById("stepToolsTitle").textContent = tools[0];
     document.getElementById("stepHint").textContent = tools[1];
+    if (step === "stats") document.getElementById("moreTools").open = true;
   }
   showStepTools();
 

@@ -154,7 +154,7 @@ needs one.
 ### Fitting the court
 
 The **Fit the court** step jumps to the clearest moment it can find (fewest people in view, looking first in the parts
-trimmed off before and after the match). For a new video, click the top of the net straight above each sideline, then
+trimmed off before and after the match). The court is how players are told from spectators. For a new video, click the top of the net straight above each sideline, then
 any four spots painted on the floor. It asks for where the 3 m lines meet the sidelines first: click any other dot on
 the small court to use a spot you see better, **Can’t see it** for a hidden one, or **No 3 m lines here** for a court
 without them. From those, `court_camera.js` works out
@@ -228,7 +228,8 @@ Anyone who stays across the net from your team during a rally, or off the court,
 reads your team's side rally by rally from those already named.
 
 **Edit player list** (in this step's More tools) shows everyone named in the video side by side: drag a card onto
-another if they're the same person, or change a name to rename them. **Fix pictures** on a card shows one picture of
+another if they're the same person, or change a name and press Enter to rename them (a name someone else already has joins the two).
+Someone named only by a letter can get a nickname, like "purple shorts". **Fix pictures** on a card shows one picture of
 every stretch named as them, and **Not them** unnames a wrong one. **Change picture** picks their photo. **Undo** (or
 Cmd/Ctrl+Z) steps back through every change, newest first, and **Clear all names** starts the video again.
 
@@ -246,7 +247,9 @@ clips are checked, since exporting needs no labels.
 **Match view** is where a labelled match is watched: pick a player, a kind of touch (serves, kills, assists, errors and
 so on), who won the point or how it ended, and what matches plays one after another, without the time between rallies.
 Each number in its stats plays the moments it counts: what a touch was (receive, set, attack, dig, block) comes from the
-order of the touches, and who went up to block, touched or not, from how high hands are at the net. Once every rally is labelled, clicking the video on the home page opens it.
+order of the touches, and who went up to block, touched or not, from how high hands are at the net.
+Kills, blocks and errors go to the last player on the team to touch the ball. A rotation lasts until the next player serves, so its
+points include those the other team served after. In the pictures of where everyone played, time on striped floor is missing: the camera doesn't see it. Once every rally is labelled, clicking the video on the home page opens it.
 
 The boxes on the video show who is who (green when named, orange when not); clicking one does nothing. A video opened
 from the list goes to the first step left to do, and each step shows only its own controls.
@@ -286,7 +289,7 @@ around its moment. With a fitted court, the ball's fall between touches tells ho
 Press Enter to take the suggested player, marked ↵, or the key on a player's button: `1` to `6` for the first team listed, `Q` `W` `E` `R` `T` `Y`
 for the second, and on along the same row for substitutes. `O` is the other team, and Delete is for when it wasn't a touch. Drag a ring along the timeline to move its touch. Or step
 the playhead with `,` and `.`, a twentieth of a second at a time, and press `M` to move the outlined touch
-there, or `A` to add a new one. The timeline gives every second the same room, so a long rally
+there, or `A` to add a new one. **Keys and colours**, under the players, lists every key and what each colour means. The timeline gives every second the same room, so a long rally
 scrolls; pinch it, or press `-` and `=`, to zoom.
 
 **Fill in sure touches** (`P`) is quicker. The rally plays on through the touches we're sure of, fills in their names with a

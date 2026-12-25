@@ -108,7 +108,7 @@
   }
 
   function details(job) {
-    if (job.state === "waiting") return element("p", "", "Waiting in line. It starts by itself.");
+    if (job.state === "waiting") return element("p", "", "Waiting in line: it starts by itself");
     if (job.state === "done") return element("p", "done", "✓ Everything is ready");
     if (job.state === "failed") return element("p", "failed", `It stopped: ${job.message || "no reason given"}`);
     return job.kind === "cut" ? element("p", "", job.message) : partsList(job);

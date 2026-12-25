@@ -145,4 +145,4 @@ def test_undo_kept_over_a_reload_leaves_labels_changed_elsewhere_alone(rally: Pa
 def test_the_words_for_adding_a_touch_name_its_key(rally: Page) -> None:
     for _ in range(rally.evaluate("items.length")):
         _press(rally, "1")
-    expect(rally.locator("#touchTitle")).to_contain_text("Press A at any that was missed")
+    expect(rally.locator("#touchTitle")).to_contain_text("All touches named")

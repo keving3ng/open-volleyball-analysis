@@ -71,7 +71,6 @@
       <fieldset>
         <legend>Extra time on each side of every clip</legend>
         <label><input type="number" id="exportPadding" min="0" max="3" step="0.5" value="0"> s (up to 3)</label>
-        <p class="hint">Clips that then overlap are joined, so the gap between them isn't cut.</p>
       </fieldset>
       <fieldset>
         <legend>Quality and format</legend>
@@ -121,7 +120,7 @@
       cell(person.touches, true), cell(person.serves, true),
     ]));
     return [
-      element("p", { className: "note", textContent: "Everyone named in any video, matched by name. Time and rallies come from the names; touches and serves from the Label rallies step." }),
+      element("p", { className: "note", textContent: "Everyone named in any video, matched by name." }),
       element("table", {}, [headerRow(["Name", "Games", "Time on court", "Rallies", "Touches", "Serves"], 1), ...rows]),
     ];
   }
@@ -148,20 +147,20 @@
 
   function labellingNote(game) {
     if (game.labelled_rallies >= game.of_rallies) return "";
-    return `Touches labelled in ${game.labelled_rallies} of ${game.of_rallies} rallies.`;
+    return `Touches labelled in ${game.labelled_rallies} of ${game.of_rallies} rallies`;
   }
 
   function noClipsNote(game, onCourt) {
     if (game.of_rallies === 0) return "No rallies in this game yet.";
     if (onCourt) return "Not seen on court in any rally.";
-    if (game.labelled_rallies === 0) return "Not labelled yet.";
-    if (game.labelled_rallies < game.of_rallies) return "No touches in the rallies labelled so far.";
+    if (game.labelled_rallies === 0) return "";
+    if (game.labelled_rallies < game.of_rallies) return "no touches in those";
     return "Never touched the ball.";
   }
 
   function clipsOf(game, onCourt) {
     const clips = clipsShown(game, onCourt);
-    const note = [labellingNote(game), clips.length ? "" : noClipsNote(game, onCourt)].filter(Boolean).join(" ");
+    const note = [labellingNote(game), clips.length ? "" : noClipsNote(game, onCourt)].filter(Boolean).join(", ");
     return [
       ...(note ? [element("p", { className: "note", textContent: note })] : []),
       ...(clips.length ? [element("ul", { className: "clips" }, clips.map((clip) => clipLink(game, clip)))] : []),
@@ -290,7 +289,7 @@
       return;
     }
     if (status.state !== "idle" && !isExportOf(person, status)) {  // idle: a restarted app has nobody's
-      showExportFailed(person, "Another player’s clips were exported since, so this video can’t be downloaded here any more. Export it again.");
+      showExportFailed(person, "Another player’s clips were exported since, so this video can’t be downloaded here any more: export it again.");
       return;
     }
     showExport(person, status);
@@ -329,7 +328,7 @@
       return;
     }
     if (status.state !== "done" || !isExportOf(person, status) || status.message !== file) {
-      showExportFailed(person, "This video can’t be downloaded here any more: another export was started, or the app was restarted. Export it again.");
+      showExportFailed(person, "This video can’t be downloaded here any more, so export it again.");
       return;
     }
     window.location.assign(address);

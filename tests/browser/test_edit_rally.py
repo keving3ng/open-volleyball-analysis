@@ -154,7 +154,7 @@ def test_a_split_too_near_an_end_is_refused(page: Page, match: Match, at: float)
     _label(match, NAMED)
     _open(page, match)
     _split(page, at)
-    expect(page.locator("#trimNote")).to_contain_text("Each needs at least 2 seconds")
+    expect(page.locator("#trimNote")).to_contain_text("each needs at least 2 seconds")
     assert page.evaluate("trim.parts.length") == 1
 
 

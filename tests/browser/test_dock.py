@@ -45,7 +45,7 @@ def test_opened_it_says_what_each_part_makes_possible_and_stays_open(page: Page,
     expect(dock).to_contain_text("○ Looking at arms")
     expect(dock.get_by_role("link", name="Run 1 Game 1")).to_have_attribute("href", "/edit?video=ready")
     page.goto(f"{match.address}/players")
-    expect(dock).to_contain_text("Waiting in line. It starts by itself.")
+    expect(dock).to_contain_text("Waiting in line: it starts by itself")
     dock.get_by_role("button", name="Hide").click()
     expect(dock).not_to_contain_text("Run 1 Game 1")
     page.unroute_all(behavior="wait")

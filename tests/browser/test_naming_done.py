@@ -75,5 +75,5 @@ def test_next_fills_in_nothing_when_nothing_was_answered(page: Page, match: Matc
 
 def test_naming_says_what_is_prepared_meanwhile(page: Page, match: Match) -> None:
     _name_everyone(page, match, _still_looking("Learning what everyone looks like: 40%, about 2 min left"))
-    expect(page.locator("body")).to_contain_text("Meanwhile, the next step is being prepared: 40%, about 2 min left")
+    expect(page.locator("body")).to_contain_text("Getting the guesses ready: 40%, about 2 min left")
     page.unroute_all(behavior="wait")

@@ -247,6 +247,6 @@ def test_cmd_z_takes_back_an_answer_and_the_end_says_what_was_called_right(check
     for left in range(count, 0, -1):
         expect(check.locator("#progress")).to_have_text(f"{left} left to look at")
         _answer(check, "r")
-    expect(check.locator("#detail")).to_contain_text("What you called right as it is")
+    expect(check.locator("#list .right")).to_have_count(count)
     _answer(check, "ControlOrMeta+z")
     expect(check.locator("#progress")).to_have_text("1 left to look at")

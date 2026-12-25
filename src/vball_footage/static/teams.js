@@ -174,13 +174,12 @@
       checked: sheet.is_saved && sheet.opponents.length ? sheet.knows_both : sheet.opponents.length >= NEARLY_A_TEAM });
     both.addEventListener("change", draw);
     const label = element("label");
-    label.append(both, " I can name everyone on both teams, so no “Other team” button");
+    label.append(both, " I can name everyone on both teams");
     const buttons = element("div", "teamsButtons");
     const keep = button("Save the teams", save, "main");
     buttons.append(next, label, element("span", "teamsNote"), button("Cancel", () => dialog.close()), keep);
     const hint = sheet.players.length === 0 ? "Nobody is named yet: do that in Name everyone first."
-      : sheet.is_saved && sheet.opponents.length ? "Drag someone to the other team, or press ⇄."
-        : "Sorted by the side each person stands on. Drag anyone who is wrong to the other team, or press ⇄.";
+      : "Drag anyone on the wrong team across, or press ⇄.";
     keep.disabled = sheet.players.length === 0;
     dialog.replaceChildren(element("h1", "", "Teams"), element("p", "", hint), body, buttons);
     draw();

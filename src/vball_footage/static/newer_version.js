@@ -36,7 +36,7 @@
     + " color: #e8e8e8; font: inherit; cursor: pointer;";
   reload.addEventListener("click", async () => {
     await savesAnswered();
-    if (!hasWorkInHand() || confirm("Something on this page isn't finished or saved. Reload anyway?")) openAgain();
+    if (!hasWorkInHand() || confirm("Reload, and lose what isn't finished or saved on this page?")) openAgain();
   });
   note.append("The app was updated.", reload);
 

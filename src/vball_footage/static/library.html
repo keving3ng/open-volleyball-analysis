@@ -70,8 +70,7 @@
 <dialog id="addDialog">
   <form method="dialog" id="addForm">
     <h2>Add a video</h2>
-    <p>Paste a video link (YouTube and most sites work) or the path of a video file on this computer.
-      It is cut into rallies here; that takes a few minutes per 10 minutes of video.</p>
+    <p>Paste a link, or the path of a video file on this computer.</p>
     <input id="source" placeholder="https://www.youtube.com/watch?v=… or /path/to/match.mp4" autocomplete="off">
     <div id="addError"></div>
     <div class="actions">
@@ -115,7 +114,7 @@
   async function setArchived(video, archived) {
     const response = await fetch("/api/archive", { method: "POST", headers: { "Content-Type": "application/json" },
                                                    body: JSON.stringify({ id: video.id, archived }) }).catch(() => null);
-    document.getElementById("message").textContent = response && response.ok ? "" : "Not saved: the server didn't answer. Try again.";
+    document.getElementById("message").textContent = response && response.ok ? "" : "Not saved: the server didn't answer, so try again.";
     load();
   }
 
@@ -253,7 +252,7 @@
     document.getElementById("archivedGrid").replaceChildren(...archived.map(({ card }) => card));
     document.getElementById("archived").hidden = archived.length === 0;
     document.getElementById("archivedTitle").textContent = `Archived (${archived.length})`;
-    if (!sections.length) sections.push(element("div", "empty", "No videos here. Add one to get started."));
+    if (!sections.length) sections.push(element("div", "empty", "No videos yet"));
     document.getElementById("groups").replaceChildren(...sections);
     document.getElementById("count").textContent = `${active.length} ${active.length === 1 ? "video" : "videos"}`;
     const running = state.processing.some((job) => job.state === "running");

@@ -156,7 +156,6 @@
         .filter(([person]) => isShown && isMine(person) === isOurs).map(([person, index]) => rowFor(person, index, follows)));
     }
     drawChoices(people);
-    document.getElementById("lineupGuesses").hidden = !people.some((person) => isAskedFor(person) && guessFor(person));
     const keep = document.getElementById("lineupKeep"), unsaid = withoutTeam();
     keep.hidden = unsaid === 0;
     keep.textContent = `These teams are right (${unsaid} not on a team yet)`;

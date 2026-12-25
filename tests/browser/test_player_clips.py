@@ -67,8 +67,8 @@ def test_the_switch_goes_from_clips_touched_to_clips_on_court(page: "Page", matc
 @pytest.mark.parametrize(
     ("checked", "says"),
     [
-        pytest.param([], "Touches labelled in 0 of 3 rallies. Not labelled yet.", id="not labelled"),
-        pytest.param([LONG], "Touches labelled in 1 of 3 rallies. No touches in the rallies labelled so far.", id="partly labelled"),
+        pytest.param([], "Touches labelled in 0 of 3 rallies", id="not labelled"),
+        pytest.param([LONG], "Touches labelled in 1 of 3 rallies, no touches in those", id="partly labelled"),
         pytest.param([LONG, BLOCKED, SHORT], "Never touched the ball.", id="all labelled"),
     ],
 )

@@ -94,14 +94,14 @@
     <button type="button" id="lineupNext"></button>
     <button type="button" id="lineupKeep" class="picked" hidden></button>
     <button type="button" id="lineupAside" hidden></button>
-    <span class="note">Click a person, type their name, press Enter. Position is optional, and fills itself in once only one kind is left on a team. <span id="lineupGuesses" hidden>Names in italics with a “?” are guesses: Enter if right, or type who it is. </span><span id="lineupNote"></span></span>
+    <span class="note" id="lineupNote"></span>
   </div>
   <div class="who">
     <div class="picture" id="lineupPicture"><img alt="Both teams at the start of a rally"></div>
     <div>
       <div class="closeUpPlace">
         <img class="closeUp" id="lineupCloseUp" alt="The person being named, close up" hidden>
-        <span class="note">Click a person to see them close up.</span>
+        <span class="note">Close-up</span>
       </div>
       <h2 class="oursTitle" id="lineupOursTitle"></h2>
       <div id="lineupOurs"></div>
@@ -112,7 +112,6 @@
 </section>
 <details class="team" id="team" hidden>
   <summary id="teamSummary"></summary>
-  <p class="note">Click a name once for your team<span id="teamTheirsHint">, and again for the other team if you know them</span>. Leave strangers out: they are just the other team.</p>
   <div class="names" id="teamNames"></div>
   <form class="line" id="teamForm">
     <input id="newcomer" placeholder="Someone new" aria-label="Someone new" maxlength="60" autocomplete="off">
@@ -312,13 +311,12 @@
   function drawTeam() {
     const isBoth = asksForOpponents();
     const all = [...new Set([...team, ...opponents, ...namesUsed])].filter((name) => isBoth || !opponents.has(name));
-    document.getElementById("teamTheirsHint").hidden = !isBoth;
     document.getElementById("team").hidden = all.length === 0;
     const theirs = isBoth && opponents.size ? ` · Other team: ${[...opponents].join(", ")}` : "";
     document.getElementById("teamSummary").textContent = team.size || theirs
-      ? `Your team: ${[...team].join(", ") || "nobody ticked"}${theirs}` : "Who played on your team? Tick them, and the app looks for them from your other games";
+      ? `Your team: ${[...team].join(", ") || "nobody ticked"}${theirs}` : "Who played on your team?";
     document.getElementById("teamNames").replaceChildren(...all.map((name) => {
-      const button = Object.assign(document.createElement("button"), { type: "button" });
+      const button = Object.assign(document.createElement("button"), { type: "button", title: isBoth ? "Click once for your team, twice for the other team" : "Click if they played on your team" });
       const show = () => {
         button.textContent = opponents.has(name) ? `${name} · other team` : name;
         button.setAttribute("aria-pressed", String(team.has(name) || opponents.has(name)));
@@ -395,9 +393,9 @@
   }
 
   function lookNote(card) {
-    if (card.name) return `Looks like ${card.name}${card.isFromOtherGames ? ", from your other games" : ""}: press Enter if so · `;
+    if (card.name) return `Looks like ${card.name}${card.isFromOtherGames ? ", from your other games" : ""} ↵ · `;
     if (card.isStranger) return newcomers.length ? `Not a teammate seen before: ${newcomers.join(", ")}, or not on your team · ` : "Doesn’t look like anyone on your team · ";
-    return card.isNobodyFree ? "No guess: everyone named so far is somewhere else at that moment · " : "";
+    return card.isNobodyFree ? "No guess · " : "";
   }
 
   function makeCard({ pictures, shirt, name, from_other_games: isFromOtherGames = false, is_stranger: isStranger = false }) {
@@ -442,9 +440,9 @@
     return saving.finally(() => underWay.delete(saving));
   }
 
-  const NO_ANSWER = "the editor server didn't answer. Try again.";
-  const WHY_NOT_SAVED = { 409: "another video was opened since. Press Come back to this video, then try again.",
-    412: "the names were changed in another tab. Reload this page, then do this again." };  // see guide.js and editor.py
+  const NO_ANSWER = "the editor server didn't answer, so try again.";
+  const WHY_NOT_SAVED = { 409: "another video was opened since, so press Come back to this video, then try again.",
+    412: "the names were changed in another tab, so reload this page, then do this again." };  // see guide.js and editor.py
   let whyNotSaved = NO_ANSWER;
   let namesVersion = "";  // the names this page last read or saved: the server refuses a change made from older ones
   let isAnswerLost = false;  // a change may have been saved without this page hearing of it, so namesVersion may be old
@@ -493,8 +491,8 @@
     isAnsweredHere = false;
     if (!await load()) return false;
     window.refreshGuide();
-    const left = cards.length ? ` ${cards.length} ${cards.length === 1 ? "card" : "cards"} left: name anyone new, or leave them.` : " Everyone found is named.";
-    document.getElementById("progress").textContent = `Filled in ${result.filled} clips.${left}`;
+    const left = cards.length ? ` · ${cards.length} ${cards.length === 1 ? "card" : "cards"} left` : " · Everyone found is named";
+    document.getElementById("progress").textContent = `Filled in ${result.filled} clips${left}`;
     return true;
   }
 
@@ -676,7 +674,7 @@
     const progress = document.getElementById("progress");
     if (!loaded) {
       progress.textContent = "";
-      showWorking(waiting, "Finding everyone…", { detail: "Sorting the clips into people. The first time takes a few seconds." });
+      showWorking(waiting, "Finding everyone…", { detail: "This takes a few seconds the first time." });
     } else showWorking(progress, "Finding everyone again…");
     const answer = await readPeople();
     waiting.replaceChildren();

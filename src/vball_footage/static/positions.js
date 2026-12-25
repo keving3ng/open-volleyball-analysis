@@ -25,7 +25,7 @@
     const isFollowing = !said && Boolean(follows);
     made.classList.toggle("positionFollows", isFollowing);
     made.setAttribute("aria-label", `Position of ${name}`);
-    made.title = isFollowing ? "Filled in from the rest of the team. Choose another if it’s wrong." : "";
+    made.title = isFollowing ? "Filled in from the rest of the team" : "";
     made.addEventListener("change", () => choose(made.value));
     return made;
   }

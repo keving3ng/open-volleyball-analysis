@@ -16,17 +16,17 @@
     check: () => `/check?${ofThisVideo()}step=check`,
     stats: () => `/stats?${ofThisVideo()}step=stats`,
   };
-  const CHECK_KNOWN_COURT = "You fitted this court in another video, filmed from the same spot. Check that the lines sit on the paint, then press Next.";
+  const CHECK_KNOWN_COURT = "Check that the lines sit on the paint, or drag them there, then press Next.";
   const WHAT_TO_DO = {
-    court: "Click the top of the net and any four painted spots you can see, then pull any line that is off onto the paint. This is how players are told from spectators. Changes save by themselves.",
-    trim: "Cut off the warm-up before the first serve and anything after the last point. Play to each moment and press Match starts here (S) or Match ends here (E), or drag the white handles. Next saves it, and drops clips outside.",
-    clips: "Mark each clip right, or fix it. Add any rally that was missed.",
-    find: "The computer looks through the video and follows each player, which takes about as long as the video, sometimes twice that. Press Find players to start.",
-    names: "Name each person once, then press Done. Leave repeats.",
-    guesses: "Click the pictures that aren’t them, then press Enter to name the rest. Not sure? Click it: it stays unnamed or comes back under another player. Opponents and spectators are set aside for good.",
+    court: "",
+    trim: "Play to the first serve and then to the last point, and mark each one.",
+    clips: "Drag the white ends of a clip that’s off, and add any rally that was missed.",
+    find: "Finding the players takes one to two times as long as the video.",
+    names: "Name each person once, leave repeats, then press Done.",
+    guesses: "Click the pictures that aren’t them, or that you’re not sure of, then press Enter to name the rest.",
     rallies: "Say who touched the ball, then how the rally ended.",
-    check: "These can’t be right by the rules, or rarely are. Watch each one, then fix it, or say it’s right as it is.",
-    stats: "Watch the match: pick a player, a kind of touch or how points ended, and what matches plays one after another.",
+    check: "",
+    stats: "Pick a player, a touch or an ending, and those moments play one after another.",
   };
   const isMac = /Mac|iPhone|iPad/.test(navigator.platform);
   const NEXT_KEY = isMac ? "⌘ ↵" : "Ctrl ↵";
@@ -111,8 +111,8 @@
   function showOtherTab(isOpenElsewhere) {
     const text = document.createElement("span");
     text.textContent = isOpenElsewhere
-      ? "This video is also open in another tab. Close one of them: a save in one can undo what you did in the other."
-      : "This video was open in another tab too. Reload before you go on, so you don’t undo what was done there.";
+      ? "This video is also open in another tab: close one, or a save in one can undo what you did in the other."
+      : "Reload before you go on, so you don’t undo what was done in the other tab.";
     if (otherTabNote.textContent.startsWith(text.textContent)) return;
     otherTabNote.replaceChildren(text);
     if (!isOpenElsewhere) otherTabNote.append(button("Reload", () => window.location.reload()));
@@ -245,9 +245,9 @@
     const screen = element("section", "guideWaiting");
     screen.setAttribute("role", "status");
     const { message } = state.find_players;
-    screen.append(element("h1", "", "Names saved. Getting the guesses ready…"), progressBar(message),
+    screen.append(element("h1", "", "Getting the guesses ready…"), progressBar(message),
       element("p", "", message || "Starting"),
-      element("p", "", "Check guesses opens here by itself when they’re ready. You can also leave: it carries on, as long as the app stays open."),
+      element("p", "", "Your names are saved, and the guesses open here by themselves as long as the app stays open."),
       button("Back to the names", () => { isWaitingForGuesses = false; draw(); }));
     bar.after(screen);
   }
@@ -287,17 +287,17 @@
     // Naming and the last part of the player search go on side by side.
     if (!guessesPending()) return "";
     const done = /\d+%.*/.exec(state.find_players.message);
-    return `. Meanwhile, the next step is being prepared${done ? `: ${done[0]}` : ""}`;
+    return ` · Getting the guesses ready${done ? `: ${done[0]}` : ""}`;
   }
 
   function progressText(step) {
     if (problem) return problem;
-    if (step.name === "rallies" && wereGuessesSkipped) return `No guesses to check. ${step.progress}`;
+    if (step.name === "rallies" && wereGuessesSkipped) return `No guesses to check · ${step.progress}`;
     if (step.name === "names") return `${step.progress}${step.done || canCallFinished(step) ? "" : `, ${NAMED_ENOUGH} needed`}${preparingNext()}`;
-    if (step.name === "guesses" && picturesLeft()) return `${picturesLeft()} pictures left. ${step.progress}`;
+    if (step.name === "guesses" && picturesLeft()) return `${picturesLeft()} pictures left · ${step.progress}`;
     if (step.name !== "find") return step.progress;
     const job = state.find_players;
-    if (step.done && job.state === "running") return "Players found. Name guesses are still being prepared";
+    if (step.done && job.state === "running") return "Players found · Getting the guesses ready";
     if (step.done) return "Players found";
     if (job.state === "failed") return `It stopped: ${job.message}`;
     return step.progress;
@@ -340,7 +340,8 @@
 
   function whatToDo(step) {
     if (step.name === "court" && isKnownCourt()) return [element("span", "what", CHECK_KNOWN_COURT), element("span", "left", "not saved yet")];
-    const what = isPassedOver(step) ? "Players are found. Go on to naming them." : WHAT_TO_DO[step.name];
+    const isExporting = step.name === "stats" && window.location.pathname !== "/stats";
+    const what = isPassedOver(step) || isExporting ? "" : WHAT_TO_DO[step.name];
     return [element("span", "what", what), element("span", "left", progressText(step))];
   }
 
@@ -349,9 +350,9 @@
     const working = element("div", "working");
     working.setAttribute("role", "status");
     const bar = progressBar(isOurs ? state.find_players.message : "");
-    const detail = isOurs ? state.find_players.message || "Starting" : "Another video’s players are being found first. This one starts by itself after that";
+    const detail = isOurs ? state.find_players.message || "Starting" : "Starts by itself after another video";
     working.append(element("span", "spinner"), element("strong", "", isOurs ? "Finding players…" : "Waiting in line"), bar,
-      element("span", "detail", `${detail}. ${isOurs ? "Then you can name everyone, while the rest is prepared. You can leave this page: it carries on, as long as the app stays open" : "You can leave this page"}.`));
+      element("span", "detail", `${detail} · You can leave this page, as long as the app stays open.`));
     return working;
   }
 
@@ -368,7 +369,7 @@
     const now = document.createElement("div");
     now.className = "now";
     now.append(Object.assign(document.createElement("span"), { className: "left",
-      textContent: "Another video was opened in another tab. Nothing you change here is saved until you come back to this one." }),
+      textContent: "Another video was opened in another tab, so nothing you change here is saved until you come back to this one." }),
     button("Come back to this video", comeBack, "main"));
     bar.replaceChildren(now);
     fitPage();

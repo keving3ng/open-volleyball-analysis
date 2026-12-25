@@ -90,7 +90,7 @@
       <div class="overlay" id="scoreNow"></div>
       <div class="overlay" id="touchNow"></div>
     </div>
-    <div class="timeline" id="timeline" title="This rally. Click to go there"></div>
+    <div class="timeline" id="timeline" title="Click to go there in this rally"></div>
     <div class="controls">
       <button id="previous" title="Previous">⏮ <kbd>←</kbd></button>
       <button id="play">Play <kbd>Space</kbd></button>
@@ -451,7 +451,7 @@
       filterRow("served", "Serve", Object.entries(SERVED_NAMES)),
       filterRow("how", "Ended by", endings),
       ...(filters.rotation ? [filterRow("rotation", "Rotation", [[filters.rotation, `${names[filters.rotation]} in the serving spot`]])] : []),
-    ] : [element("p", { className: "note", textContent: "Filters and stats appear once rallies are labelled. Until then you can watch every rally." })];
+    ] : [element("p", { className: "note", textContent: "Filters appear once rallies are labelled." })];
     const holder = document.getElementById("filters");
     holder.replaceChildren(...rows);
     document.getElementById("clear").hidden = FILTERS.every((name) => !filters[name]);
@@ -511,12 +511,12 @@
   function drawTeam(team) {
     const section = document.getElementById("team");
     if (!team) {
-      section.replaceChildren(element("p", { className: "note", textContent: "Team and touch stats appear once rallies are labelled in Label rallies." }));
+      section.replaceChildren(element("p", { className: "note", textContent: "Stats appear once rallies are labelled." }));
       return;
     }
     const most = Math.max(1, ...Object.values(team.won_by), ...Object.values(team.lost_by));
     section.replaceChildren(
-      element("p", { className: "note", textContent: `From ${team.rallies.length} of ${match.rallies.length} rallies: the ones labelled, less any replayed. Click a number to watch what it counts.` }),
+      element("p", { className: "note", textContent: `From ${team.rallies.length} of ${match.rallies.length} rallies`, title: "The ones labelled, less any replayed" }),
       element("div", { className: "tiles" }, [
         tile(`${team.score[0]}–${team.score[1]}`, "Points won and lost"),
         tile(wonOf(team.serving), "Won when serving"),
@@ -589,8 +589,8 @@
     const listed = playersBySide().filter(({ id }) => match.numbers[id]);
     const section = document.getElementById("players");
     if (!listed.length) { section.replaceChildren(); return; }
-    section.replaceChildren(element("h2", { textContent: "Players" }), ...TABLES.map((groups) => playerTable(groups, listed)),
-      element("p", { className: "note", textContent: "Kills, blocks and errors go to the last player on the team to touch the ball. What each other touch was is worked out from the order of the touches." }));
+    section.replaceChildren(element("h2", { textContent: "Players", title: "Kills, blocks and errors go to the last player on the team to touch the ball" }),
+      ...TABLES.map((groups) => playerTable(groups, listed)));
   }
 
   function rotationCell(rotation, served) {
@@ -609,9 +609,8 @@
     const head = element("tr", {}, ["Server", "Won serving", "Won receiving", "Won in all"].map((title) => element("th", { textContent: title })));
     const rows = inOrder.map((rotation) => element("tr", {}, [element("th", { textContent: names[rotation] }),
       ...["ours", "theirs", null].map((served) => rotationCell(rotation, served))]));
-    section.replaceChildren(element("h2", { textContent: "Rotations" }),
-      element("table", {}, [element("thead", {}, [head]), element("tbody", {}, rows)]),
-      element("p", { className: "note", textContent: "Points won while each player was in the serving spot, in serving order. A rotation lasts until the next player serves, so it includes the points the other team served after." }));
+    section.replaceChildren(element("h2", { textContent: "Points won in each rotation", title: "A rotation lasts until the next player serves, so it includes the points the other team served after" }),
+      element("table", {}, [element("thead", {}, [head]), element("tbody", {}, rows)]));
   }
 
   function heatColour(share) {
@@ -686,9 +685,9 @@
     const { players, court } = await response.json();
     section.replaceChildren();
     if (!players.length) return;
-    const unseen = court.unseen.length > 0 ? " Striped floor is out of the camera’s view, so time there is missing." : "";
+    const unseen = court.unseen.length > 0 ? " · Striped: out of view" : "";
     section.replaceChildren(element("h2", { textContent: "Where they played" }),
-      element("p", { className: "note", textContent: `Your half of the court: the net is at the top and brighter means longer.${unseen}` }),
+      element("p", { className: "note", textContent: `Net at the top · Brighter: longer there${unseen}` }),
       element("div", { className: "cards" }, players.map((player) => placeCard(player, court))));
   }
 

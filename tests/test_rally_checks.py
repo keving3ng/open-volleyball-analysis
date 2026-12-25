@@ -83,3 +83,16 @@ def test_a_doubt_called_right_stays_answered_until_its_rally_changes(tmp_path: P
     assert doubts_left(tmp_path, spans) == 0
     save("block")
     assert doubts_left(tmp_path, spans) == 1
+
+
+@pytest.mark.parametrize(("rally", "key"), [
+    (_rally([A, THEM, THEM, THEM, THEM], "far", "kill"), "c1c0ed69dca45861"),
+    (_rally([A, THEM, B, B], "near", "kill"), "eb417547294b964c"),
+    (_rally([A, THEM, B], "near", "kill", {2: 3.4}), "26d11fd98dc7447f"),
+    (_rally([], "near", "kill"), "0d0fbc66cbb8fcdf"),
+    (_rally([A, THEM], "near", "kill"), "951abc2409640b81"),
+    (_rally([THEM], "far", "ace"), "710f7241c6c60e25"),
+    (_rally([B], "near", "ace"), "ce2ca6f3d4b993fb"),
+])
+def test_an_answer_saved_before_the_wording_changed_still_counts(rally: LabelledRally, key: str) -> None:
+    assert find_doubts([*BEFORE, rally], NAMES)[0].key == key

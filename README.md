@@ -112,6 +112,10 @@ how much extra time to add on each side of every clip (up to 3 s; clips that the
 that gap isn't cut), and the resolution, quality and format (MP4 or WebM). It uses the original video,
 with its sound, when it can find it, and saves to `review/exports/`; a download link appears when it's done.
 
+**Players** (in the video list) shows each named person across every video, with the clips they touched the ball in
+from **Label rallies**. **On court** lists every clip they were seen in as well. Tick the games and export to get one
+video of that player's clips, saved to `player_exports/` in the library folder.
+
 Running the full process again re-cuts the clips and replaces hand edits. Press `?` in the editor for
 every keyboard shortcut.
 

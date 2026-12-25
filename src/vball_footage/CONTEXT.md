@@ -42,6 +42,7 @@ Each line is the start of the module's own docstring. `tests/test_agent_docs.py`
 - `gray_frames.py`: Small grey pictures of a whole video, one after another.
 - `review.py`: Review outputs: a CSV of play spans and a trimmed video of only those spans.
 - `export.py`: Export the match as a video: clips with padding, and dead time kept, sped up or removed.
+- `player_export.py`: One video of a player's clips across games: each game's part rendered to the same size, then joined.
 - `render_job.py`: Render the kept-clips video in the background, so the editor can start it and report progress.
 
 ### Court and camera

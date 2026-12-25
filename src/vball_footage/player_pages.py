@@ -9,14 +9,19 @@ import json
 from dataclasses import dataclass
 from pathlib import Path
 
-from vball_footage.player_stats import player_stats
+from vball_footage.player_stats import player_stats, rallies_seen
 from vball_footage.roster import (
     PLACEHOLDER_NAME,
     ROSTER_FILE_NAME,
     TRACKS_FILE_NAME,
     read_roster,
 )
-from vball_footage.touches import TOUCHES_FILE_NAME, read_touches
+from vball_footage.touches import (
+    SAME_CLIP_SECONDS,
+    TOUCHES_FILE_NAME,
+    TouchLabels,
+    read_touches,
+)
 
 SPANS_FILE_NAME = "spans.json"
 
@@ -38,40 +43,54 @@ def _spans(review: Path) -> list[tuple[float, float]]:
     return [(float(span["start"]), float(span["end"])) for span in saved.get("spans", [])]
 
 
-def _touch_times(review: Path, spans: list[tuple[float, float]]) -> tuple[dict[str, list[float]], dict[str, int]]:
-    """Each player id's labelled touch times, and how many rallies they served (a rally's first touch)."""
-    touches = sorted(read_touches(review / TOUCHES_FILE_NAME).touches, key=lambda touch: touch.t)
-    times: dict[str, list[float]] = {}
-    serves: dict[str, int] = {}
-    for start, end in spans:
-        in_rally = [touch for touch in touches if start <= touch.t <= end and touch.player]
-        for touch in in_rally:
-            times.setdefault(str(touch.player), []).append(round(touch.t, 2))
-        if in_rally:
-            server = str(in_rally[0].player)
-            serves[server] = serves.get(server, 0) + 1
-    return times, serves
+def _rally_touches(labels: TouchLabels, spans: list[tuple[float, float]]) -> list[list[tuple[float, str]]]:
+    """Each rally's touches with a known toucher, in time order, as (time, player id)."""
+    touches = sorted(labels.touches, key=lambda touch: touch.t)
+    return [[(round(touch.t, 2), str(touch.player)) for touch in touches if start <= touch.t <= end and touch.player]
+            for start, end in spans]
+
+
+def _labelled_rallies(labels: TouchLabels, spans: list[tuple[float, float]]) -> int:
+    """How many rallies a person has gone through to the end."""
+    return sum(any(abs(start - checked) <= SAME_CLIP_SECONDS for checked, _ in labels.checked) for start, _ in spans)
+
+
+def _clips_of(owner: str, spans: list[tuple[float, float]], touches: list[list[tuple[float, str]]],
+              seen: set[int]) -> list[dict[str, object]]:
+    """The rallies this player was on court for: seen in them, or with a labelled touch in them."""
+    clips = []
+    for index, (start, end) in enumerate(spans):
+        times = [time for time, player in touches[index] if player == owner]
+        if times or index in seen:
+            clips.append({"number": index + 1, "start": start, "end": end, "touches": times})
+    return clips
 
 
 def video_games(video: LibraryVideo) -> list[dict[str, object]]:
-    """One row per named player in this video: their name and numbers in it."""
+    """One row per named player in this video: their name, numbers and clips in it."""
     review = video.review_dir
     roster = read_roster(review / ROSTER_FILE_NAME)
     tracks_path = review / TRACKS_FILE_NAME
     if not roster.players or not tracks_path.exists():
         return []
     spans = _spans(review)
-    stats = {entry["id"]: entry for entry in
-             player_stats(json.loads(tracks_path.read_text())["tracks"], roster, spans)}
-    touch_times, serves = _touch_times(review, spans)
+    tracks = json.loads(tracks_path.read_text())["tracks"]
+    stats = {entry["id"]: entry for entry in player_stats(tracks, roster, spans)}
+    seen_in = rallies_seen(tracks, roster, spans)
+    labels = read_touches(review / TOUCHES_FILE_NAME)
+    touches = _rally_touches(labels, spans)
+    labelled = _labelled_rallies(labels, spans)
     games = []
     for player in roster.players:
         if PLACEHOLDER_NAME.fullmatch(player.name):
             continue
         seen = stats.get(player.id, {})
+        clips = _clips_of(player.id, spans, touches, seen_in.get(player.id, set()))
         games.append({"name": player.name, "video_id": video.video_id, "title": video.title,
                       "seconds": seen.get("seconds", 0), "rallies": seen.get("rallies", 0), "of_rallies": len(spans),
-                      "touches": touch_times.get(player.id, []), "serves": serves.get(player.id, 0)})
+                      "labelled_rallies": labelled, "clips": clips,
+                      "touches": [time for clip in clips for time in clip["touches"]],
+                      "serves": sum(bool(rally) and rally[0][1] == player.id for rally in touches)})
     return games
 
 

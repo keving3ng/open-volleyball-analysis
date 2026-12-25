@@ -44,6 +44,9 @@ def _answer_exports(page: "Page", statuses: list[dict[str, object]], started: bo
             asked.append(route.request.post_data_json)
             route.fulfill(json={"started": started})
             return
+        if not asked:  # the page looks for an earlier export as it opens
+            route.fulfill(json=IDLE)
+            return
         route.fulfill(json=left.pop(0) if len(left) > 1 else left[0])
 
     page.route(EXPORT_ROUTE, answer)
@@ -160,6 +163,7 @@ def test_another_players_export_taking_over_is_not_followed(page: "Page", match:
     _answer_exports(page, [RUNNING, RUNNING | {"player": BO}])  # as Bo's page starts one, in another tab
     _open(page, match, ANA)
     page.locator("#exportStart").click()
+    expect(page.locator("#exportStatus")).to_contain_text("Exporting")
     expect(page.locator("#exportStatus .hasFailed")).to_contain_text("Another player’s clips were exported since")
     expect(page.locator("#exportStatus a")).to_have_count(0)
 

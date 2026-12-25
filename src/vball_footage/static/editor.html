@@ -1299,6 +1299,7 @@
   video.addEventListener("timeupdate", () => {
     if (!video.paused && video.currentTime >= currentRange().end) video.pause();
     if (!video.paused && !adjusting && playRange === null) followPlayback();
+    noticeArrival();
     applyFastForward();
     if (duration > 0) followPlayhead();
   });

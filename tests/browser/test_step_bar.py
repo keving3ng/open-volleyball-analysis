@@ -251,19 +251,6 @@ def test_leaving_with_a_name_typed_but_not_saved_asks_first(page: Page, match: M
     assert page.evaluate(asks)
 
 
-def test_undo_of_filling_in_is_still_there_when_the_page_opens_again(page: Page, match: Match) -> None:
-    # Bug: only the open page knew what it had filled in, so after a reload or a lost answer nothing could take it off.
-    match.forget("guide.json", "roster.json")
-    page.route("**/api/people", lambda route: route.fulfill(json=_one_unnamed_card() | {"named": 2, "filled": 12}))
-    page.goto(match.rallies_page)
-    undo = page.get_by_role("button", name="Undo filling in (12 clips)")
-    undo.wait_for()
-    page.route("**/api/people/fill/undo", lambda route: route.fulfill(json={"saved": True}))
-    page.route("**/api/people", lambda route: route.fulfill(json=_one_unnamed_card()))
-    undo.click()
-    undo.wait_for(state="hidden")
-
-
 def test_a_failed_fill_keeps_the_cards_and_what_was_typed(page: Page, match: Match) -> None:
     # Bug: the cards were drawn again, with another video's when a second tab had one open: a name then went to its clips.
     match.forget("guide.json", "roster.json")

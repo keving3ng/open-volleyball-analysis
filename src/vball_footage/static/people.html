@@ -80,7 +80,6 @@
 <header>
   <span class="note" id="progress">Finding everyone…</span>
   <button id="fill" hidden>Fill in the rest</button>
-  <button id="undoFill" hidden>Undo</button>
   <button id="asideStrangers" hidden></button>
 </header>
 <section class="lineup" id="lineup" hidden>
@@ -459,8 +458,8 @@
   }
 
   function setBusy(isBusy) {
-    // Nothing can be answered while names are filled in or taken off: the cards are drawn again after.
-    for (const id of ["fill", "undoFill", "asideStrangers", "saveTeam", "done"]) document.getElementById(id).disabled = isBusy;
+    // Nothing can be answered while names are filled in: the cards are drawn again after.
+    for (const id of ["fill", "asideStrangers", "saveTeam", "done"]) document.getElementById(id).disabled = isBusy;
     document.getElementById("cards").inert = isBusy;
     document.getElementById("fill").textContent = isBusy ? "Working…" : "Fill in the rest";
     document.getElementById("done").textContent = isBusy ? "Working…" : "Done";
@@ -471,11 +470,8 @@
     if (!await saveAllAnswers()) { setBusy(false); return false; }
     const result = await putPeople("/api/people/fill", {});
     if (!result) {
-      const why = whyNotSaved;
-      const answer = await readPeople();
-      if (answer) showUndo(answer.state);  // the names may have been saved all the same
       setBusy(false);
-      document.getElementById("progress").textContent = `This may not have filled in everyone: ${why}`;
+      document.getElementById("progress").textContent = `This may not have filled in everyone: ${whyNotSaved}`;
       return false;
     }
     isAnsweredHere = false;
@@ -497,17 +493,6 @@
     const needsFilling = !isFilled && (canFill || namedPeople() >= 2);
     const isReady = needsFilling ? await fillIn() : await window.finishNaming();
     if (isReady) await window.goOnToGuesses();
-  }
-
-  async function undoFill() {
-    setBusy(true);
-    if (!await saveAllAnswers()) { setBusy(false); return; }
-    if (!await putPeople("/api/people/fill/undo", {})) {
-      setBusy(false);
-      document.getElementById("progress").textContent = `Not undone: ${whyNotSaved}`;
-      return;
-    }
-    if (await load()) window.refreshGuide();
   }
 
   async function saveAnswer(card, answer) {
@@ -651,12 +636,6 @@
     return state && (!pageVideo || state.video === pageVideo) ? { state, version: response.headers.get("X-Version") } : null;
   }
 
-  function showUndo(state) {
-    const undo = document.getElementById("undoFill");
-    undo.hidden = !state.filled;
-    undo.textContent = `Undo filling in (${state.filled} ${state.filled === 1 ? "clip" : "clips"})`;
-  }
-
   // ---- For newer_version.js, which opens this page again after an update.
   window.hasWorkInHand = () => cards.some((card) => !card.answer && (card.isSplit || card.element.querySelector("img.someoneElse")));
   window.placeNow = () => {
@@ -694,7 +673,6 @@
     canFill = state.named >= 2;
     isFilled = state.filled > 0;
     namedBefore = state.named;
-    showUndo(state);
     cards = state.cards.map(makeCard);
     document.getElementById("cards").replaceChildren(...cards.map((card) => card.element));
     loaded = true;
@@ -707,7 +685,6 @@
 
   document.getElementById("fill").addEventListener("click", fillIn);
   document.getElementById("done").addEventListener("click", done);
-  document.getElementById("undoFill").addEventListener("click", undoFill);
   document.getElementById("asideStrangers").addEventListener("click", asideStrangers);
   document.getElementById("saveTeam").addEventListener("click", saveTeam);
   document.getElementById("teamForm").addEventListener("submit", addNewcomer);

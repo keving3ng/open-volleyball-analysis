@@ -36,7 +36,6 @@ from vball_footage.card_answers import (
     fill_in,
     ids_in_marks,
     still_filled,
-    undo_fill,
 )
 from vball_footage.clothing import COLOURS_FILE_NAME, Wardrobe, read_colours
 from vball_footage.court import (
@@ -529,9 +528,6 @@ def make_handler(session: EditorSession, port: int) -> type[BaseHTTPRequestHandl
                 return
             if self.path == "/api/people/fill" and files is not None:
                 self._change_names(files, lambda: {"filled": _fill_in_names(files)})
-                return
-            if self.path == "/api/people/fill/undo" and files is not None:
-                self._change_names(files, lambda: _change_roster(files, undo_fill))
                 return
             if self.path == "/api/touches" and files is not None:
                 self._put_touches(files)

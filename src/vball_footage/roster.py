@@ -23,8 +23,8 @@ A pair in `not_them` ({"track": 12, "player": "p3"}) is a guess a person took ou
 player, so they are never guessed for it again.
 A track in `batch_checked` was named by keeping it among a player's pictures in Check guesses by player, not
 one at a time: it counts as checked, and is listed so how far such names can be trusted can be measured.
-A track in `filled` got its name from Fill in the rest and no person has answered for it since: what undoing that
-takes off. Any answer about the track, or about its name, takes it off this list.
+A track in `filled` got its name from Fill in the rest and no person has answered for it since.
+Any answer about the track, or about its name, takes it off this list.
 A box in `drawn` ({"t": 431.5, "box": [x1, y1, x2, y2], "player": "p3"}) is a person the detector missed,
 drawn and named by hand at one moment: ground truth that doesn't depend on any tracker.
 `joined` ({"p5": "p3"}) says who a player was joined into: labels in other files that still say p5 mean p3

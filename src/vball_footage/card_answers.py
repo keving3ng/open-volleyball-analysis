@@ -64,7 +64,7 @@ def fill_in(roster: Roster, names: dict[int, str]) -> Roster:
     given = {track: name for track, name in names.items() if (track, ids[name]) not in ruled_out}
     players = [replace(player, tracks=[*player.tracks, *(track for track, name in given.items() if name == player.name)])
                for player in roster.players]
-    # not_named stays: it only says not to take the name of the clip's group, and must still say so after an undo.
+    # not_named stays: it only says not to take the name of the clip's group, and must still say so if this name is taken off.
     return replace(roster, players=players, accepted=[*roster.accepted, *given], filled=[*roster.filled, *given])
 
 
@@ -72,13 +72,6 @@ def still_filled(roster: Roster) -> set[int]:
     """The clips named by Fill in the rest that no person has answered for since."""
     named = {track for player in roster.players for track in player.tracks}
     return set(roster.filled) & set(roster.accepted) & named
-
-
-def undo_fill(roster: Roster) -> Roster:
-    """The roster without the names Fill in the rest gave, whoever has those clips now (two players may be joined)."""
-    taken_off = still_filled(roster)
-    players = [replace(player, tracks=[track for track in player.tracks if track not in taken_off]) for player in roster.players]
-    return replace(roster, players=players, accepted=[track for track in roster.accepted if track not in taken_off], filled=[])
 
 
 def apply_answer(roster: Roster, answer: CardAnswer, labelled: frozenset[str] = frozenset()) -> Roster:

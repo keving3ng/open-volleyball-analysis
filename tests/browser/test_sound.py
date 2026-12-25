@@ -15,6 +15,8 @@ if TYPE_CHECKING:
 
 HEARD = "!video.muted && !video.paused"
 STATES = "[video.muted, video.volume]"
+HOVER_TRIES = 20
+OPENING_MS = 250  # the slider slides open in 120
 
 
 def _go(page: "Page", match: Match, path: str, step: str) -> None:
@@ -28,9 +30,14 @@ def _go(page: "Page", match: Match, path: str, step: str) -> None:
 
 
 def _drag_to(page: "Page", share: float, inside: str = "main") -> None:
-    page.locator(f"{inside} .volumeBox button").first.hover()
     slider = page.locator(f"{inside} .volumeBox input").first
-    page.wait_for_function("(slider) => slider.getBoundingClientRect().width > 89", arg=slider.element_handle())
+    for _ in range(HOVER_TRIES):  # a page still being laid out can move the speaker from under the mouse
+        page.locator(f"{inside} .volumeBox button").first.hover()
+        page.wait_for_timeout(OPENING_MS)
+        if slider.evaluate("(slider) => slider.getBoundingClientRect().width > 89"):
+            break
+    else:
+        pytest.fail("The volume slider did not open")
     box = slider.bounding_box()
     assert box
     page.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)

@@ -214,14 +214,21 @@ def test_a_clip_on_its_way_is_gone_to_not_judged(page: Page, match: Match, key: 
     expect(page.locator("#clipListTitle")).to_contain_text("2 to check")
 
 
+def _seek(page: Page, time: float) -> None:
+    # A seek waits for the one before it, and keys go by the moment showing.
+    page.evaluate("(time) => requestSeek(time)", time)
+    page.wait_for_function("(time) => !seekInFlight && pendingSeek === null && Math.abs(video.currentTime - time) < 0.05", arg=time)
+
+
 def test_a_missed_rally_can_be_added_on_the_way(page: Page, match: Match) -> None:
     _fast_forward_from_the_first_clip(page, match)
     page.keyboard.press(" ")
-    page.evaluate("requestSeek(46)")
+    _seek(page, 46)
     page.keyboard.press(",")
+    page.wait_for_function("!seekInFlight && pendingSeek === null && video.currentTime < 46")
     with page.expect_response("**/api/spans"):
         page.keyboard.press("n")
-    page.evaluate("requestSeek(46.8)")
+    _seek(page, 46.8)
     with page.expect_response("**/api/spans"):
         page.keyboard.press("o")
     assert [round(span["end"], 1) for span in _spans(match)] == [45.0, 46.8, 54.0, 62.0]

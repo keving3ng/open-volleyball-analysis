@@ -135,30 +135,13 @@ def _mark_over(page: Page, index: int) -> None:
     page.evaluate("(index) => { items[index].over = 0.9; focusOn(0); }", index)
 
 
-def test_it_stops_where_the_rally_looks_over_and_enter_goes_on_to_the_result(rally: Page) -> None:
+def test_it_stops_where_the_ball_may_be_dead_and_asks_who_touched_it_like_anywhere_else(rally: Page) -> None:
     _guess(rally, [SURE, SURE, SURE])
     _mark_over(rally, 2)
     _fill(rally)
     rally.wait_for_function("focus === 2 && video.currentTime > items[2].t", timeout=WAIT_MS)
     assert _named(rally) == ["p1?", "p2?", ""]
-    expect(rally.locator("#touchTitle")).to_contain_text("Rally over?")
+    expect(rally.locator("#touchTitle")).to_have_text("Touch 3 of 3: who touched it?")
+    expect(rally.locator("#choices button.guess")).to_have_count(1)
     rally.keyboard.press("Enter")
-    rally.wait_for_function("choosingResult")
-    assert rally.evaluate("items.filter((item) => item.player).map((item) => item.player)") == ["p1", "p2"]
-
-
-def test_a_touch_that_only_looked_over_can_still_be_named(rally: Page) -> None:
-    _guess(rally, [SURE, SURE])
-    _mark_over(rally, 1)
-    rally.evaluate("name('p1')")
-    rally.wait_for_function("focus === 1")
-    rally.keyboard.press("2")
-    rally.wait_for_function("items[1].player === 'p2'")
-
-
-def test_enter_names_a_touch_while_one_before_it_still_needs_its_name(rally: Page) -> None:
-    _guess(rally, [SURE, SURE])
-    _mark_over(rally, 1)
-    rally.evaluate("focusOn(1)")
-    rally.keyboard.press("Enter")
-    rally.wait_for_function("items[1].player !== undefined && !choosingResult")
+    rally.wait_for_function("items[2].player === 'p1'")

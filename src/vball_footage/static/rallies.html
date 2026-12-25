@@ -78,9 +78,9 @@
   button:hover { border-color: #8ab4f8; }
   button.guess { border-color: #ffdc3c; box-shadow: inset 0 0 0 1px #ffdc3c; }
   /* What Enter takes, marked where the eye already is. A touch that has its name keeps it, so nothing is marked then. */
-  #toucher:not(.named, .waiting) button.guess::after, #touchesDone.guess::after, #resultStep:not(.waiting) button.guess::after { content: "↵"; background: #ffdc3c;
+  #toucher:not(.named, .waiting) button.guess::after, #resultStep:not(.waiting) button.guess::after { content: "↵"; background: #ffdc3c;
     color: #15171a; border-radius: 3px; padding: 0 5px; font-size: 12px; font-weight: 700; }
-  #toucher:not(.named, .waiting) button.guess kbd, #touchesDone.guess kbd, #resultStep:not(.waiting) button.guess kbd { margin-left: auto; }
+  #toucher:not(.named, .waiting) button.guess kbd, #resultStep:not(.waiting) button.guess kbd { margin-left: auto; }
   button.nearby { border-color: #8a7a2a; }
   button.picked { background: #4caf50; border-color: #4caf50; color: #000; }
   .note { color: #aaa; margin: 0; }
@@ -816,7 +816,6 @@
     const item = items[focus];
     if (!item || savesLeft > 0) return;  // a quick second Enter must not take a suggestion nobody has seen yet
     if (item.player !== undefined) { moveOn(); return; }  // it has a name already: keep that and go on
-    if (isLikelyOver(item)) { chooseResult(); return; }
     const suggested = guessesFor(item)[0];
     if (suggested) name(suggested);
     else showTitle(`No suggestion for touch ${focus + 1}: pick who touched it.`);
@@ -902,8 +901,7 @@
       drawTouchers({ choices: [] });
       return;
     }
-    if (isLikelyOver(item)) showTitle("Rally over? Enter, or say who touched it");
-    else showTitle(focus === 0
+    showTitle(focus === 0
       ? `Touch 1 of ${items.length}, the serve: who served?`
       : `Touch ${focus + 1} of ${items.length}: who touched it?`);
     drawTouchers(item);
@@ -985,13 +983,7 @@
     return index === 1 ? THEIR_CHANCE.receiving : THEIR_CHANCE.ballCameOver;
   }
 
-  const OVER = 0.4;  // leaving a real touch out costs one key; naming a dead ball costs more, and may go unnoticed
-
-  function isLikelyOver(item) {
-    // The ball looks dead by this one, so Enter takes "the rally is over" instead of a name. Not while a touch before it
-    // still needs its name: that one would be left out.
-    return item !== undefined && isOpen(item) && item.over >= OVER && !items.slice(0, items.indexOf(item)).some(isOpen);
-  }
+  const OVER = 0.4;  // from here on the ball may be dead, so the touch is never filled in by itself: it waits for a person
 
   function isSureOf(item) {
     const chance = chanceOf(item);
@@ -1011,12 +1003,11 @@
     const suggested = item && item.player === undefined ? guessesFor(item)[0] : null;
     const chance = suggested ? chanceOf(item) : null;
     const isSure = Boolean(suggested) && isSureOf(item);
-    const isOver = isLikelyOver(item);
     label.classList.toggle("named", isNamed);
     label.classList.toggle("theirs", isNamed && isTheirs(item.player));
     label.classList.toggle("unsure", Boolean(suggested) && !isSure);
     const percent = chance === null ? "" : ` ${Math.round(chance * 20) * 5}%`;  // to the nearest 5: it's no more exact than that
-    label.textContent = isNamed ? nameOf(item.player) : isOver ? "Rally over? ↵" : suggested ? `${nameOf(suggested)}${percent}${isSure && !isPassing ? " ↵" : ""}` : "";
+    label.textContent = isNamed ? nameOf(item.player) : suggested ? `${nameOf(suggested)}${percent}${isSure && !isPassing ? " ↵" : ""}` : "";
   }
 
   function ourPlayers() {
@@ -1033,9 +1024,7 @@
     drawCheck();
     document.getElementById("toucher").classList.toggle("empty", !items.length);
     document.getElementById("toucher").classList.toggle("named", item.player !== undefined);
-    const isOver = isLikelyOver(item);
-    document.getElementById("touchesDone").classList.toggle("guess", isOver);
-    const guesses = isOver ? [] : guessesFor(item);
+    const guesses = guessesFor(item);
     const buttons = team.map((playerId) => {
       const button = document.createElement("button");
       button.append(Object.assign(document.createElement("span"), { className: "label", textContent: nameOf(playerId) }));

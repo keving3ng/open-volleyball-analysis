@@ -27,6 +27,7 @@ from vball_footage.touches import (
     SAME_CLIP_SECONDS,
     TOUCHER_CHOICES,
     Box,
+    Sightings,
     Touch,
     TouchLabels,
     ball_at,
@@ -129,27 +130,32 @@ class TouchGuesser:
         """Our likeliest touchers, the chance that the first is right, and the chance that the second is once the first is
         ruled out (None when there is no guess)."""
         place = ball_at(self._ball, time)
-        costs = toucher_distances(self.sightings, place, time, boxes_near(self._unnamed, time)) if place else {}
-        found = {player: box_near(self.sightings[player], time) for player in costs}
-        boxes = {player: None if seen is None else seen[0] for player, seen in found.items()}
-        far = self._depth.far_from(boxes, time, self._lately(costs, time)) if self._depth is not None and costs else None
-        if far is not None:
-            costs = {player: cost + DEPTH_WEIGHT * far[player] for player, cost in costs.items()}
-        hands = hand_distances(self._poses, self._ball, boxes, time) if self._poses is not None else {}
-        costs = {player: cost + HAND_WEIGHT * hands.get(player, 0.0) for player, cost in costs.items()}
+        costs, has_far, has_hands = self._costs(self.sightings, self._unnamed, place, time)
         ordered = sorted(costs.values())
-        chances = CHANCE_BY_LEAD_WITH_HANDS if hands else self._chances(time, far is not None)
+        chances = CHANCE_BY_LEAD_WITH_HANDS if has_hands else self._chances(time, has_far)
         guess = {"choices": nearest_first(costs), "chance": chance_of_nearest(ordered, chances),
                  "chance_of_second": chance_of_nearest(ordered[1:], chances)}
         return guess | {"their_choices": self._nearest_opponents(place, time)} if self.opponents else guess
 
     def _nearest_opponents(self, place: tuple[float, float] | None, time: float) -> list[str]:
-        if place is None:
-            return []
-        return nearest_first(toucher_distances(self._opponents_seen, place, time, boxes_near(self._nobody_known, time)))
+        costs, _, _ = self._costs(self._opponents_seen, self._nobody_known, place, time)
+        return nearest_first(costs)
 
-    def _lately(self, players: Iterable[str], time: float) -> dict[str, list[Box]]:
-        return {player: [box for at, box in self.sightings[player] if abs(at - time) <= JUMP_SECONDS] for player in players}
+    def _costs(self, sightings: Sightings, unnamed: dict[int, list[Box]], place: tuple[float, float] | None,
+               time: float) -> tuple[dict[str, float], bool, bool]:
+        """How far each of one side's players was from the ball, and whether its depth and anyone's hands counted."""
+        costs = toucher_distances(sightings, place, time, boxes_near(unnamed, time)) if place else {}
+        found = {player: box_near(sightings[player], time) for player in costs}
+        boxes = {player: None if seen is None else seen[0] for player, seen in found.items()}
+        far = self._depth.far_from(boxes, time, self._lately(sightings, costs, time)) if self._depth is not None and costs else None
+        if far is not None:
+            costs = {player: cost + DEPTH_WEIGHT * far[player] for player, cost in costs.items()}
+        hands = hand_distances(self._poses, self._ball, boxes, time) if self._poses is not None else {}
+        costs = {player: cost + HAND_WEIGHT * hands.get(player, 0.0) for player, cost in costs.items()}
+        return costs, far is not None, bool(hands)
+
+    def _lately(self, sightings: Sightings, players: Iterable[str], time: float) -> dict[str, list[Box]]:
+        return {player: [box for at, box in sightings[player] if abs(at - time) <= JUMP_SECONDS] for player in players}
 
     def _chances(self, time: float, has_place: bool) -> tuple[tuple[float, float], ...]:
         """How often guesses were right when as much was known about the ball's place as at this moment."""

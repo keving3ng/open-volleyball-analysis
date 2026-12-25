@@ -61,6 +61,16 @@ def test_a_hand_at_the_ball_beats_a_box_a_little_nearer_it() -> None:
     assert first == ["front", "toucher"]
 
 
+def test_an_opponents_hand_counts_like_one_of_ours() -> None:
+    in_front, behind = [440.0, 290.0, 560.0, 690.0], [520.0, 310.0, 640.0, 710.0]
+    poses = BodyPoses(np.array([TIME, TIME]), np.array([in_front, behind]),
+                      np.stack([_joints(in_front, (500, 560)), _joints(behind, (502, 305))]))
+    tracks = [{"id": number, "samples": [{"t": TIME, "box": box}]} for number, box in ((1, in_front), (2, behind))]
+    roster = Roster([Player("front", "Ann", tracks=[1]), Player("toucher", "Bea", tracks=[2])], [])
+    guesser = TouchGuesser([(0.0, 9.0)], BALL, tracks, roster, None, poses=poses, opponents=frozenset({"front", "toucher"}))
+    assert guesser.at(TIME)["their_choices"] == ["toucher", "front"]
+
+
 def test_poses_survive_saving(tmp_path: Path) -> None:
     assert read_body_poses(tmp_path / "none.npz") is None
     write_body_poses(_poses(), tmp_path / "poses.npz")

@@ -141,7 +141,7 @@ def report_for(review: Path, first: int = 1, last: int | None = None) -> TouchRe
                            read_camera(review / CAMERA_FILE_NAME), read_body_poses(review / POSES_FILE_NAME), opponents_in(review, roster))
     state = touches_state(
         spans, guesser, roster, read_touches(review / TOUCHES_FILE_NAME), read_outcomes(review / OUTCOMES_FILE_NAME))
-    return score_touches({"rallies": state["rallies"][first - 1:last]})
+    return score_touches({**state, "rallies": state["rallies"][first - 1:last]})
 
 
 def inputs_of(review: Path) -> list[str]:

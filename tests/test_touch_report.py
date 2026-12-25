@@ -1,4 +1,10 @@
-from vball_footage.touch_report import match_proposals, score_touches
+import json
+from pathlib import Path
+
+from vball_footage.roster import Player, Roster, write_roster
+from vball_footage.touch_report import match_proposals, report_for, score_touches
+from vball_footage.touches import Touch, TouchLabels, write_touches
+from vball_footage.two_teams import TeamSheet, write_sheet
 
 
 def test_serves_and_rally_touches_are_scored_apart_and_unfinished_rallies_left_out() -> None:
@@ -34,3 +40,15 @@ def test_guesses_are_scored_as_the_page_shows_them() -> None:
 
 def test_one_proposal_finds_only_the_closer_of_two_quick_touches() -> None:
     assert match_proposals([1.0, 1.2], [1.15]) == {1: 0}
+
+
+def test_a_named_opponent_is_scored_as_the_other_team(tmp_path: Path) -> None:
+    # Bug: the report dropped who the opponents are, so it scored them as our own players.
+    (tmp_path / "spans.json").write_text(json.dumps({"spans": [{"start": 0.0, "end": 9.0}]}))
+    (tmp_path / "tracks.json").write_text(json.dumps({"tracks": []}))
+    (tmp_path / "ball_track.csv").write_text("time,x,y,detected\n")
+    write_roster(Roster([Player("ann", "Ann"), Player("lee", "Lee")], []), tmp_path / "roster.json")
+    write_sheet(tmp_path, TeamSheet(["Ann"], ["Lee"]))
+    write_touches(TouchLabels([Touch(2.0, "ann"), Touch(3.0, "lee")], [(0.0, 9.0)]), tmp_path / "touches.json")
+    report = report_for(tmp_path)
+    assert (report.their_touches.touches, report.rally_touches.touches) == (1, 0)

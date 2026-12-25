@@ -255,15 +255,17 @@ dashed border, and stops at the rest. When a name is wrong, press the right key 
 games this would take 43% fewer key presses, with 93% of the names filled in right, so watch as it plays. Leave it off for a
 game you mean to test the guesses on.
 
-When a rally runs on too long, or starts too early or late, **Trim rally** (`E`) opens it with an end to drag on either side. Its named
-touches and result stay, and can't be cut off by mistake; guessed touches outside it are left out.
+When a rally runs on too long, or starts too early or late, **Edit rally** (`E`) opens it with an end to drag on either side. Its named
+touches and result stay, and can't be cut off by mistake; guessed touches outside it are left out. When it is really two rallies, go to
+where the first one ends (`,` and `.` step a little) and press `S` to split it there; each then has its own ends to drag, to cut out the
+time in between. Touches stay with the rally they are in, and the result with the one that has the last named touch.
 
 Once every touch is named (or you press `D` for Done), the rally plays on a loop. Press a number for how it ended: kill, ace,
 block, serve error, attack error, other error or not sure. When the touches and the next serve agree on who won, that is all;
 otherwise press `N` or `F` for the side of the net, as the camera sees it, that won. `R` is a point stopped and replayed. After the first label it guesses the winner from where the next serve was
 tossed, since the team that wins a point serves the next one, and Enter takes the guess. The next rally then starts;
-touches still unnamed are dropped. Cmd+Z (or Ctrl+Z) takes back the last change to a touch or a result, even in a rally
-already finished, and with Shift puts it back.
+touches still unnamed are dropped. Cmd+Z (or Ctrl+Z) takes back the last change to a touch, a result, or where a rally
+starts, ends or splits, even in a rally already finished, and with Shift puts it back.
 
 Winners are saved to `review/rally_outcomes.json`, matched to clips by their start. Touches go to `review/touches.json`,
 with the rallies gone through to the end, so the proposals can be scored (found, missed, wrong) and tuned on them.

@@ -82,14 +82,14 @@ def test_a_named_touch_is_never_cut_off(page: "Page", match: Match) -> None:
     _open_trim(page, match, rally=1)
     _drag(page, "#trimEnd", 15.0)
     expect(page.locator("#trimNote")).to_contain_text("A named touch is there")
-    assert page.evaluate("trim.end") == 20.0
+    assert page.evaluate("trim.parts[0].end") == 20.0
 
 
 def test_a_rally_cannot_grow_into_the_next_and_cancel_changes_nothing(page: "Page", match: Match) -> None:
     before = _spans(match)
     _open_trim(page, match, rally=1)
     _drag(page, "#trimEnd", 60.0)
-    assert page.evaluate("trim.end") == BLOCKED[0]
+    assert page.evaluate("trim.parts[0].end") == BLOCKED[0]
     page.keyboard.press("Escape")
     expect(page.locator("#trimDialog")).to_be_hidden()
     assert _spans(match) == before

@@ -9,6 +9,7 @@ import pytest
 from vball_footage.rally_checks import answer_doubt, read_right_as_is
 from vball_footage.rally_outcomes import RallyOutcome, read_outcomes, write_outcomes
 from vball_footage.touches import Touch, TouchLabels, read_touches, write_touches
+from vball_footage.whole_file import all_or_none, write_whole
 
 MANY = 600
 SAVES = 200
@@ -46,3 +47,19 @@ def test_labels_can_be_read_while_they_are_saved(tmp_path: Path, save: Callable[
     is_saved.set()
     reader.join()
     assert wrong == []
+
+
+def test_files_saved_together_are_all_put_back_when_one_fails(tmp_path: Path) -> None:
+    clips, results = tmp_path / "clips.json", tmp_path / "results.json"
+    clips.write_text("before")
+
+    def save_both() -> None:
+        with all_or_none(clips, results):
+            write_whole(clips, "after")
+            write_whole(results, "after")
+            raise OSError("disk full")
+
+    with pytest.raises(OSError, match="disk full"):
+        save_both()
+    assert clips.read_text() == "before"
+    assert not results.exists()

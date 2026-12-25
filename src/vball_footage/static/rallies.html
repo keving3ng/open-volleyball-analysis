@@ -122,6 +122,10 @@
   .trimHandle { position: absolute; top: -4px; bottom: -4px; width: 12px; margin-left: -6px; border-radius: 4px; background: #4caf50; cursor: ew-resize; touch-action: none; }
   .trimHandle:focus-visible { outline: 3px solid #8ab4f8; }
   .trimHandle::before { content: ""; position: absolute; inset: 0 -8px; }  /* easier to catch */
+  #splitEnd { margin-left: -13px; }  /* the two ends made by a split start side by side, not one over the other */
+  #splitStart { margin-left: 1px; }
+  #splitEnd::before { right: 0; }
+  #splitStart::before { left: 0; }
   .trimTouch { position: absolute; top: 50%; width: 12px; height: 12px; margin: -6px 0 0 -6px; border-radius: 50%; box-sizing: border-box; border: 2px solid #ffdc3c; pointer-events: none; }
   .trimTouch.labelled { background: #4caf50; border-color: #4caf50; }
   .trimTouch.labelled.theirs { background: #f0a35e; border-color: #f0a35e; }
@@ -194,8 +198,9 @@
         border, and stops at the rest. When a name is wrong, press the right key before the next touch starts.
         Drag a touch along the timeline to move it, or hold <kbd>Shift</kbd> and press <kbd>,</kbd> or <kbd>.</kbd> to move it a little; or go to the moment with <kbd>,</kbd> and <kbd>.</kbd> and press
         <kbd>M</kbd> to move the outlined touch there, or <kbd>T</kbd> to add a new one. A guess moved far with <kbd>M</kbd> leaves a ring where it was: <kbd>Delete</kbd> removes it.
-        <kbd>⌘Z</kbd> or <kbd>Ctrl Z</kbd> undoes your last change, to a touch or a result, even in a rally you've finished; add <kbd>Shift</kbd> to redo it.
+        <kbd>⌘Z</kbd> or <kbd>Ctrl Z</kbd> undoes your last change, to a touch, a result or where a rally starts, ends or splits, even in a rally you've finished; add <kbd>Shift</kbd> to redo it.
         Scroll the timeline to look along a long rally; pinch it, or press <kbd>-</kbd> and <kbd>=</kbd>, to zoom.
+        <kbd>E</kbd> opens the rally to move where it starts or ends. If it is really two, go to where the first one ends and press <kbd>S</kbd> there to split it.
         <kbd>←</kbd> <kbd>→</kbd> move between touches, <kbd>[</kbd> <kbd>]</kbd> between rallies.
       </p>
     </details>
@@ -223,7 +228,7 @@
       <button id="zoomOut" title="Show more of the rally">Zoom out <kbd>-</kbd></button>
       <button id="zoomIn" title="Spread the touches out (or pinch on the timeline)">Zoom in <kbd>=</kbd></button>
       <button id="zoomFit" title="The whole rally at once; press again for the usual zoom">Whole rally</button>
-      <button id="trimRally" title="Move where this rally starts or ends">Trim rally <kbd>E</kbd></button>
+      <button id="trimRally" title="Move where this rally starts or ends, or split it in two">Edit rally <kbd>E</kbd></button>
     </div>
   </div>
   <div class="right">
@@ -239,15 +244,19 @@
     <div class="volumeBox" data-for="trimVideo" data-key="V"></div>
   </div>
   <div class="trimBar" id="trimBar">
-    <div class="trimKept" id="trimKept"></div>
+    <div class="trimKept"></div>
+    <div class="trimKept"></div>
     <div id="trimTouches"></div>
     <div class="trimHead" id="trimHead"></div>
     <div class="trimHandle" id="trimStart" role="slider" tabindex="0" aria-label="Start of the rally"></div>
+    <div class="trimHandle" id="splitEnd" role="slider" tabindex="0" aria-label="End of the first rally" hidden></div>
+    <div class="trimHandle" id="splitStart" role="slider" tabindex="0" aria-label="Start of the second rally" hidden></div>
     <div class="trimHandle" id="trimEnd" role="slider" tabindex="0" aria-label="End of the rally"></div>
   </div>
   <div class="trimButtons">
     <span id="trimNote" class="note" role="status"></span>
     <button id="trimPlay">Play or pause <kbd>Space</kbd></button>
+    <button id="trimSplit"><span></span> <kbd>S</kbd></button>
     <button id="trimCancel">Cancel <kbd>Esc</kbd></button>
     <button id="trimSave">Save <kbd>↵</kbd></button>
   </div>
@@ -717,7 +726,7 @@
       const note = document.getElementById("guessNote");
       if (note.textContent === "Saving…") note.textContent = "";
       finishing = false;
-      if (undoWhenFinished) { undoWhenFinished = false; stepBack(undoSteps, redoSteps); }
+      undoIfAsked();
     }
   }
 
@@ -727,25 +736,39 @@
   let savesLeft = 0;
 
   function put(path, labels) {
-    // One save at a time: each holds every rally, so one landing late would undo a newer one. Resolves to whether it was saved.
     const body = JSON.stringify(labels);
+    return saveInTurn(() => fetch(path, { method: "PUT", headers: { "Content-Type": "application/json", "X-Version": versions[path] }, body }),
+      (response) => { versions[path] = response.headers.get("X-Version"); });
+  }
+
+  function saveInTurn(send, keepVersions) {
+    // One save at a time: each holds every rally, so one landing late would undo a newer one. Resolves to whether it was saved.
     savesLeft += 1;
     lastSave = lastSave.then(async () => {
-      const response = await fetch(path, { method: "PUT", headers: { "Content-Type": "application/json", "X-Version": versions[path] }, body })
-        .catch(() => null);
+      const response = await send().catch(() => null);
       const saved = Boolean(response && response.ok);
       savesLeft -= 1;
       notSaved = (response && WHY_NOT_SAVED[response.status]) || EDITOR_GONE;
-      if (saved) versions[path] = response.headers.get("X-Version");
+      if (saved) await keepVersions(response);
       return saved;
     });
     return lastSave;
   }
 
+  function resultsOf(some) {
+    return { rallies: some.filter((rally) => rally.winner && rally.how).map(({ start, end, winner, how }) => ({ start, end, winner, how })) };
+  }
+
+  function touchesOf(some) {
+    return {
+      touches: some.flatMap((each) => each.touches.map(({ t, player }) => ({ t, player }))),
+      checked: some.filter((each) => each.checked).map(({ start, end }) => ({ start, end })),
+      unfinished: some.filter((each) => each.left).map(({ start, end, left }) => ({ start, end, left: left.map(({ t }) => t) })),
+    };
+  }
+
   async function saveResults() {
-    const labelled = rallies.filter((rally) => rally.winner && rally.how)
-      .map(({ start, end, winner, how }) => ({ start, end, winner, how }));
-    if (await put("/api/outcomes", { rallies: labelled })) return true;
+    if (await put("/api/outcomes", resultsOf(rallies))) return true;
     resultProblem = notSaved;
     drawResult();
     slideTo("resultStep");
@@ -1752,9 +1775,11 @@
     await guessToucher(added);
   }
 
-  // ---- Undo and redo: each step holds one rally's labels, and what was being asked, as they were before a change.
+  // ---- Undo and redo: each step holds one rally's labels, and what was being asked, as they were before a change; or, when
+  // rallies were trimmed or split, a change of clips that takes that back (see changeClips).
   const undoSteps = [];
   const redoSteps = [];
+  window.canUndo = () => undoSteps.length > 0;
   let undoWhenFinished = false;  // pressed while a finished rally was still being saved
 
   function labelsNow() {
@@ -1772,6 +1797,7 @@
   async function stepBack(steps, opposite) {
     const step = steps.pop();
     if (!step) { showTitle(steps === undoSteps ? "Nothing to undo." : "Nothing to redo."); return; }
+    if (step.from) { await stepBackClips(step, steps, opposite); return; }
     const { rally, labels } = step;
     current = rallies.indexOf(rally);
     opposite.push(labelsNow());
@@ -1793,6 +1819,28 @@
     if (item && !(item.choices && item.choices.length)) guessToucher(item);
   }
 
+  async function stepBackClips(step, steps, opposite) {
+    const main = document.querySelector("main");
+    stopPlaying();
+    finishing = main.inert = true;  // a label given meanwhile would go to a rally on its way out
+    const { problem, back } = await changeClips(step);
+    finishing = main.inert = false;
+    if (problem) {
+      steps.push(step);
+      showTitle(problem);
+    } else {
+      opposite.push(back);
+      showRally(rallies.indexOf(step.to[0]));
+    }
+    undoIfAsked();
+  }
+
+  function undoIfAsked() {
+    if (!undoWhenFinished) return;
+    undoWhenFinished = false;
+    stepBack(undoSteps, redoSteps);
+  }
+
   async function save() {
     keepItems(false);
     return saveTouches();
@@ -1809,11 +1857,7 @@
   }
 
   async function saveTouches() {
-    const touches = rallies.flatMap((each) => each.touches.map(({ t, player }) => ({ t, player })));
-    const checked = rallies.filter((each) => each.checked).map(({ start, end }) => ({ start, end }));
-    const unfinished = rallies.filter((each) => each.left)
-      .map(({ start, end, left }) => ({ start, end, left: left.map(({ t }) => t) }));
-    const saved = await put("/api/touches", { touches, checked, unfinished });
+    const saved = await put("/api/touches", touchesOf(rallies));
     isUnsaved = !saved;
     showTitle(wantedTitle);
     if (!saved) slideTo("touchStep");
@@ -1890,15 +1934,16 @@
     event.preventDefault();
   });
 
-  // ---- Trimming the rally that shows, without leaving its touches.
+  // ---- Trimming the rally that shows, or splitting it in two, without leaving its touches.
   const trimDialog = document.getElementById("trimDialog");
   const trimVideo = document.getElementById("trimVideo");
   const trimBar = document.getElementById("trimBar");
   const TRIM_ROOM_SECONDS = 8;  // of video shown before and after the rally
-  const SHORTEST_RALLY_SECONDS = 1;
+  const SHORTEST_RALLY_SECONDS = 2;  // labels belong to the rally that starts within 1.5 s of theirs, so no two may start closer than that
+  const SPLIT_GAP_SECONDS = 0.01;  // a touch right at the split must be in one of the two only
   const PREVIEW_SECONDS = 2;  // played up to a new end, or on from a new start
   const TRIM_KEY_SECONDS = 0.1;
-  let trim = null;  // { rally, start, end, from, to: what the bar shows, first, last: the named touches it must keep }
+  let trim = null;  // { rally, parts: the one or two rallies it becomes, from, to: what the bar shows, shortest: how short a part may be }
   let trimStopAt = null;
   let isSavingTrim = false;
 
@@ -1907,12 +1952,9 @@
     if (!rally || finishing) return;
     stopPlaying();
     const before = rallies[current - 1], after = rallies[current + 1];
-    const named = rally.touches.map((touch) => touch.t);
-    trim = { rally, start: rally.start, end: rally.end,
+    trim = { rally, parts: [partBetween(rally, rally.start, rally.end)], shortest: Math.min(SHORTEST_RALLY_SECONDS, rally.end - rally.start),
       from: Math.min(rally.start, Math.max(0, before ? before.end : 0, rally.start - TRIM_ROOM_SECONDS)),
-      to: Math.max(rally.end, Math.min(video.duration || rally.end, after ? after.start : Infinity, rally.end + TRIM_ROOM_SECONDS)),
-      first: Math.min(...named, Infinity), last: Math.max(...named, -Infinity) };
-    document.getElementById("trimTitle").textContent = `Trim rally ${current + 1}`;
+      to: Math.max(rally.end, Math.min(video.duration || rally.end, after ? after.start : Infinity, rally.end + TRIM_ROOM_SECONDS)) };
     document.getElementById("trimTouches").replaceChildren(...items.map((item) => {
       const dot = document.createElement("div");
       dot.className = "trimTouch";
@@ -1925,29 +1967,66 @@
     trimDialog.showModal();
     document.getElementById("trimEnd").focus();
     drawTrim();
-    previewTrim("end");
+    previewTrim(trim.parts[0], "end");
   }
 
+  function touchesIn(touches, { start, end }) {
+    return touches.filter(({ t }) => t >= start && t <= end);
+  }
+
+  function partBetween(rally, start, end) {
+    // first and last are the named touches it must keep.
+    const named = touchesIn(rally.touches, { start, end }).map(({ t }) => t);
+    return { start, end, first: Math.min(...named, Infinity), last: Math.max(...named, -Infinity) };
+  }
+
+  const TRIM_HANDLES = [["trimStart", 0, "start"], ["splitEnd", 0, "end"], ["splitStart", 1, "start"], ["trimEnd", -1, "end"]];  // whose end each one moves
+
   function drawTrim(note = "") {
+    const { rally, parts } = trim;
+    const isSplit = parts.length > 1;
     const share = (time) => `${((time - trim.from) / (trim.to - trim.from)) * 100}%`;
-    Object.assign(document.getElementById("trimKept").style, { left: share(trim.start), right: `calc(100% - ${share(trim.end)})` });
-    for (const [id, time] of [["trimStart", trim.start], ["trimEnd", trim.end]]) {
+    document.getElementById("trimTitle").textContent = `Edit rally ${current + 1}${isSplit ? `: split into ${current + 1} and ${current + 2}` : ""}`;
+    document.querySelector("#trimSplit span").textContent = isSplit ? "Don't split" : "Split here";
+    document.querySelectorAll(".trimKept").forEach((band, index) => {
+      const part = parts[index];
+      band.hidden = !part;
+      if (part) Object.assign(band.style, { left: share(part.start), right: `calc(100% - ${share(part.end)})` });
+    });
+    for (const [id, place, end] of TRIM_HANDLES) {
       const handle = document.getElementById(id);
+      const time = (parts.at(place) || parts[0])[end];
+      handle.hidden = id.startsWith("split") && !isSplit;
       handle.style.left = share(time);
       for (const [name, value] of [["valuemin", trim.from], ["valuemax", trim.to], ["valuenow", time]]) handle.setAttribute(`aria-${name}`, value.toFixed(1));
     }
     let dropped = 0;
     for (const dot of document.getElementById("trimTouches").children) {
-      const time = Number(dot.dataset.t);
-      const isOutside = time < trim.start || time > trim.end;
-      dot.style.left = share(time);
+      const isOutside = !parts.some((part) => touchesIn([{ t: Number(dot.dataset.t) }], part).length);
+      dot.style.left = share(Number(dot.dataset.t));
       dot.classList.toggle("dropped", isOutside);
       dropped += isOutside;
     }
-    const seconds = `${(trim.end - trim.start).toFixed(1)} s, was ${(trim.rally.end - trim.rally.start).toFixed(1)} s.`;
     const left = dropped ? ` ${dropped} guessed ${dropped === 1 ? "touch is" : "touches are"} left out.` : "";
-    document.getElementById("trimNote").textContent = note || `Drag either end. ${seconds}${left}`;
+    document.getElementById("trimNote").textContent = note || `${isSplit ? splitNote() : trimNote(rally, parts[0])}${left}`;
     drawTrimHead();
+  }
+
+  function trimNote(rally, { start, end }) {
+    return `Drag either end. ${(end - start).toFixed(1)} s, was ${(rally.end - rally.start).toFixed(1)} s. Two rallies? Go to where the first ends and split.`;
+  }
+
+  function splitNote() {
+    const { rally, parts } = trim;
+    const lengths = parts.map(({ start, end }, index) => `Rally ${current + 1 + index}: ${(end - start).toFixed(1)} s.`).join(" ");
+    const result = rally.winner ? ` The result goes with rally ${current + 1 + partWithResult(rally, parts)}.` : "";
+    return `Drag the ends to cut out the time in between. ${lengths}${result}`;
+  }
+
+  function partWithResult(rally, parts) {
+    // A result is how the last touch ended it. With no touch named, it is how the video ended.
+    const place = parts.findLastIndex((part) => touchesIn(rally.touches, part).length > 0);
+    return place >= 0 ? place : parts.length - 1;
   }
 
   function drawTrimHead() {
@@ -1955,15 +2034,38 @@
     document.getElementById("trimHead").style.left = `${((time - trim.from) / (trim.to - trim.from)) * 100}%`;
   }
 
-  function moveTrim(end, wanted) {
+  function moveTrim(part, end, wanted) {
     // Named touches stay inside: to cut one off, take it out of the rally first.
     const time = Math.round(wanted * 100) / 100;
-    const limits = end === "start" ? [trim.from, Math.min(trim.end - SHORTEST_RALLY_SECONDS, trim.first)]
-      : [Math.max(trim.start + SHORTEST_RALLY_SECONDS, trim.last), trim.to];
-    trim[end] = Math.min(limits[1], Math.max(limits[0], time));
-    const isHeldByTouch = end === "start" ? time > trim.first : time < trim.last;
+    const before = trim.parts[trim.parts.indexOf(part) - 1], after = trim.parts[trim.parts.indexOf(part) + 1];
+    const limits = end === "start" ? [before ? before.end + SPLIT_GAP_SECONDS : trim.from, Math.min(part.end - trim.shortest, part.first)]
+      : [Math.max(part.start + trim.shortest, part.last), after ? after.start - SPLIT_GAP_SECONDS : trim.to];
+    part[end] = Math.min(limits[1], Math.max(limits[0], time));
+    const isHeldByTouch = end === "start" ? time > part.first : time < part.last;
     drawTrim(isHeldByTouch ? "A named touch is there. Take it out of the rally first to trim past it." : "");
-    pauseTrimAt(trim[end]);
+    pauseTrimAt(part[end]);
+  }
+
+  function splitOrJoin() {
+    if (isSavingTrim) return;
+    const { rally, parts, shortest } = trim;
+    const { start } = parts[0], { end } = parts.at(-1);
+    if (parts.length > 1) {
+      trim.parts = [partBetween(rally, start, end)];
+      drawTrim();
+      document.getElementById("trimEnd").focus();  // not left on the button, where Enter would press it again instead of saving
+      return;
+    }
+    const at = Math.round(trimVideo.currentTime * 100) / 100;
+    const next = Math.min(at + SPLIT_GAP_SECONDS, ...rally.touches.map(({ t }) => t).filter((t) => t > at));
+    pauseTrimAt(at);
+    if (at - start < shortest || end - next < shortest) {
+      drawTrim(`Click on the bar where the first rally ends, then split. Each needs at least ${SHORTEST_RALLY_SECONDS} seconds.`);
+      return;
+    }
+    trim.parts = [partBetween(rally, start, at), partBetween(rally, next, end)];
+    drawTrim();
+    document.getElementById("splitStart").focus();
   }
 
   function pauseTrimAt(time) {
@@ -1972,10 +2074,10 @@
     trimVideo.currentTime = time;
   }
 
-  function previewTrim(end) {
+  function previewTrim({ start, end }, moved) {
     // What the rally's new end, or new start, looks like when it plays.
-    playTrim(end === "end" ? Math.max(trim.start, trim.end - PREVIEW_SECONDS) : trim.start,
-      end === "end" ? trim.end : Math.min(trim.end, trim.start + PREVIEW_SECONDS));
+    if (moved === "end") playTrim(Math.max(start, end - PREVIEW_SECONDS), end);
+    else playTrim(start, Math.min(end, start + PREVIEW_SECONDS));
   }
 
   function playTrim(from, to) {
@@ -1984,10 +2086,15 @@
     trimVideo.play().catch(() => {});  // stopped by the next drag before it began
   }
 
+  function stepTrim(seconds) {
+    pauseTrimAt(Math.min(trim.to, Math.max(trim.from, trimVideo.currentTime + seconds)));
+  }
+
   function playOrPauseTrim() {
     if (!trimVideo.paused) { trimVideo.pause(); return; }
-    const isInside = trimVideo.currentTime >= trim.start && trimVideo.currentTime < trim.end - TRIM_KEY_SECONDS;
-    playTrim(isInside ? trimVideo.currentTime : trim.start, trim.end);
+    const now = trimVideo.currentTime;
+    const part = trim.parts.find(({ end }) => now < end - TRIM_KEY_SECONDS);  // the second, once the first has played to its end
+    if (part) playTrim(Math.max(now, part.start), part.end); else playTrim(trim.parts[0].start, trim.parts[0].end);
   }
 
   trimVideo.addEventListener("timeupdate", () => {
@@ -2001,19 +2108,19 @@
     return trim.from + ((clientX - box.left) / box.width) * (trim.to - trim.from);
   }
 
-  for (const [id, end] of [["trimStart", "start"], ["trimEnd", "end"]]) {
+  for (const [id, place, end] of TRIM_HANDLES) {
     const handle = document.getElementById(id);
     handle.addEventListener("pointerdown", (event) => {
       event.stopPropagation();
       if (isSavingTrim) return;
-      const grabbedAt = trimTimeAt(event.clientX) - trim[end];
+      const grabbedAt = trimTimeAt(event.clientX) - trim.parts.at(place)[end];
       handle.setPointerCapture(event.pointerId);
-      handle.onpointermove = (moved) => moveTrim(end, trimTimeAt(moved.clientX) - grabbedAt);
+      handle.onpointermove = (moved) => moveTrim(trim.parts.at(place), end, trimTimeAt(moved.clientX) - grabbedAt);
     });
     const letGo = () => {
       if (!handle.onpointermove) return;
       handle.onpointermove = null;
-      previewTrim(end);
+      previewTrim(trim.parts.at(place), end);
     };
     handle.addEventListener("pointerup", letGo);
     handle.addEventListener("pointercancel", letGo);
@@ -2021,56 +2128,99 @@
       const way = { ArrowLeft: -1, ArrowRight: 1 }[event.key];
       if (!way || isSavingTrim) return;
       event.preventDefault();
-      moveTrim(end, trim[end] + way * TRIM_KEY_SECONDS);
+      moveTrim(trim.parts.at(place), end, trim.parts.at(place)[end] + way * TRIM_KEY_SECONDS);
     });
   }
 
   trimBar.addEventListener("pointerdown", (event) => pauseTrimAt(Math.min(trim.to, Math.max(trim.from, trimTimeAt(event.clientX)))));
 
-  async function saveClip({ start, end }, wanted) {
-    // The clips as they are now, with only this one changed: they may have been edited on the Check clips page since.
+  function isSameClip(first, second) {
+    return first.start === second.start && first.end === second.end;
+  }
+
+  async function changeClips({ from, to, isReviewed }) {
+    // Puts the rallies in `to` in the place of those in `from`, with their labels. Clips, touches and results are saved
+    // together or not at all: a label belongs to its rally by when that starts and ends. Gives the problem, if any, and the
+    // change that takes this one back.
+    await lastSave;
+    if (isUnsaved || resultProblem) return { problem: notSaved };
+    // The clips as they are now, with only these changed: they may have been edited on the Check clips page since.
     const response = await fetch("/api/spans").catch(() => null);
-    if (!response || !response.ok) return EDITOR_GONE;
+    if (!response || !response.ok) return { problem: EDITOR_GONE };
     const clips = await response.json();
-    const isThisOne = (clip) => clip.start === start && clip.end === end;
-    if (!clips.spans.some(isThisOne)) return CHANGED_ELSEWHERE;
-    versions["/api/spans"] = response.headers.get("X-Version");
-    const saved = await put("/api/spans", { ...clips, spans: clips.spans.map((clip) => (isThisOne(clip) ? wanted : clip)),
-      reviewed: [...clips.reviewed.filter((clip) => !isThisOne(clip)), wanted] });
-    return saved ? "" : notSaved;
+    if (!from.every((rally) => clips.spans.some((clip) => isSameClip(clip, rally)))) return { problem: CHANGED_ELSEWHERE };
+    const wasReviewed = from.every((rally) => clips.reviewed.some((clip) => isSameClip(clip, rally)));
+    const others = (some) => some.filter((clip) => !from.some((rally) => isSameClip(clip, rally)));
+    const times = to.map(({ start, end }) => ({ start, end }));
+    const wanted = rallies.flatMap((rally) => (rally === from[0] ? to : from.includes(rally) ? [] : [rally]));
+    const body = JSON.stringify({
+      clips: { ...clips, spans: [...others(clips.spans), ...times], reviewed: [...others(clips.reviewed), ...(isReviewed ? times : [])] },
+      touches: touchesOf(wanted), outcomes: resultsOf(wanted),
+      read: { clips: response.headers.get("X-Version"), touches: versions["/api/touches"], outcomes: versions["/api/outcomes"] },
+    });
+    const saved = await saveInTurn(() => fetch("/api/rallies", { method: "PUT", headers: { "Content-Type": "application/json" }, body }),
+      async (answer) => {
+        const now = (await answer.json()).versions;
+        Object.assign(versions, { "/api/touches": now.touches, "/api/outcomes": now.outcomes });
+      });
+    if (!saved) return { problem: notSaved };
+    rallies = wanted;
+    await Promise.all([refreshGuesses(), refreshTouchers()]);
+    if (from.length !== to.length) lookAgainAtProblems();
+    if (cameFromCheck()) showWhetherFixed();
+    if (window.refreshGuide) window.refreshGuide();
+    return { problem: "", back: { from: to, to: from, isReviewed: wasReviewed } };
+  }
+
+  function lookAgainAtProblems() {
+    // The rallies after it have new numbers, which the one opened from Final check was known by.
+    doubtOpened = null;
+    document.getElementById("fixText").textContent = "Fixing a problem from Final check";
+  }
+
+  function ralliesFrom(rally, parts) {
+    const withResult = partWithResult(rally, parts);
+    return parts.map(({ start, end }, index) => {
+      const inPart = (touches) => touchesIn(touches, { start, end });
+      const touches = inPart(rally.touches);
+      const left = rally.left && inPart(rally.left);
+      // One split off with nothing named in it hasn't been gone through: its touches are guessed afresh.
+      const isNew = parts.length > 1 && !touches.length;
+      const result = index === withResult ? { winner: rally.winner, how: rally.how } : { winner: null, how: null };
+      return { ...rally, start, end, touches, left: isNew && !left?.length ? null : left, checked: rally.checked && !isNew,
+               proposed: inPart(rally.proposed), guess: null, howGuess: null, winnerByHow: null, ...result };
+    });
   }
 
   async function saveTrim() {
     if (isSavingTrim) return;
-    const { rally, start, end } = trim;
-    if (start === rally.start && end === rally.end) { trimDialog.close(); return; }
+    const { rally, parts } = trim;
+    if (parts.length === 1 && isSameClip(parts[0], rally)) { trimDialog.close(); return; }
     isSavingTrim = true;
     document.getElementById("trimSave").disabled = true;
-    await lastSave;
-    const problem = isUnsaved || resultProblem ? notSaved : await saveClip(rally, { start, end });
+    const made = ralliesFrom(rally, parts);
+    const { problem, back } = await changeClips({ from: [rally], to: made, isReviewed: true });
     isSavingTrim = false;
     document.getElementById("trimSave").disabled = false;
     if (problem) { drawTrim(problem); return; }
-    // The result and touches are kept by where their rally starts and ends, so they are saved again with it.
-    Object.assign(rally, { start, end });
-    undoSteps.length = redoSteps.length = 0;  // their touches may be outside the trimmed rally
-    if (rally.left) rally.left = rally.left.filter((touch) => touch.t >= start && touch.t <= end);
+    rememberStep(back);
     trimDialog.close();
-    const kept = [(rally.checked || rally.left) ? await saveTouches() : true, rally.winner && rally.how ? await saveResults() : true];
-    if (kept.includes(false)) return;  // the page says so, and has them until the next save
-    await readRallies();
-    showRally(current);
+    showRally(rallies.indexOf(made.find((each) => !isDone(each)) || made[0]));
   }
 
   trimDialog.addEventListener("close", () => { trimVideo.pause(); trimStopAt = null; });
   trimDialog.addEventListener("cancel", (event) => { if (isSavingTrim) event.preventDefault(); });
   trimDialog.addEventListener("keydown", (event) => {
     if (event.key === " ") { event.preventDefault(); if (!event.repeat) playOrPauseTrim(); }
+    const isPlainKey = !event.metaKey && !event.ctrlKey && !event.altKey;
+    if (isPlainKey && event.key.toLowerCase() === "s" && !event.repeat) splitOrJoin();
+    if (isPlainKey && [",", "."].includes(event.key)) stepTrim(event.key === "," ? -NUDGE_SECONDS : NUDGE_SECONDS);
     if (event.key.toLowerCase() === "v" && !event.metaKey && !event.ctrlKey && !event.altKey && !event.repeat) window.toggleMute();
-    if (event.key === "Enter" && !event.target.closest("#trimCancel, #trimPlay")) { event.preventDefault(); if (!event.repeat) saveTrim(); }
+    if (event.key === "Enter" && !event.target.closest("#trimCancel, #trimPlay, #trimSplit")) { event.preventDefault(); if (!event.repeat) saveTrim(); }
   });
   document.getElementById("trimRally").addEventListener("click", openTrim);
   document.getElementById("trimPlay").addEventListener("click", playOrPauseTrim);
+  document.getElementById("trimSplit").addEventListener("click", splitOrJoin);
   document.getElementById("trimCancel").addEventListener("click", () => trimDialog.close());
   document.getElementById("trimSave").addEventListener("click", saveTrim);
 

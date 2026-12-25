@@ -87,6 +87,7 @@ from vball_footage.rally_checks import answer_doubt, doubts_state
 from vball_footage.rally_outcomes import (
     OUTCOMES_FILE_NAME,
     SIDES,
+    RallyOutcome,
     outcomes_from,
     outcomes_state,
     read_outcomes,
@@ -144,6 +145,7 @@ from vball_footage.touch_guesses import TouchGuesser, touches_state
 from vball_footage.touches import (
     SAME_TOUCH_SECONDS,
     TOUCHES_FILE_NAME,
+    TouchLabels,
     ball_at,
     read_touches,
     sightings_of,
@@ -162,7 +164,7 @@ from vball_footage.two_teams import (
     sheet_from,
     write_sheet,
 )
-from vball_footage.whole_file import version_of
+from vball_footage.whole_file import all_or_none, version_of
 from vball_footage.whole_video import Guess, sure_names
 
 STATIC_DIR = Path(__file__).parent / "static"
@@ -542,6 +544,9 @@ def make_handler(session: EditorSession, port: int) -> type[BaseHTTPRequestHandl
             if self.path == "/api/outcomes" and files is not None:
                 self._put_outcomes(files)
                 return
+            if self.path == "/api/rallies" and files is not None:
+                self._put_rallies(files)
+                return
             if self.path != "/api/spans" or files is None:
                 self.send_error(404)
                 return
@@ -810,6 +815,19 @@ def make_handler(session: EditorSession, port: int) -> type[BaseHTTPRequestHandl
                 return
             path = files.spans_json.parent / OUTCOMES_FILE_NAME
             self._save_labels([path], partial(write_outcomes, outcomes, path))
+
+        def _put_rallies(self, files: EditorFiles) -> None:
+            """{"clips", "touches", "outcomes", "read"}: every clip and label at once, all saved or none, as labels belong to
+            clips by their times. "read" says which version of each the page changed."""
+            edit = _rallies_edit_from(self._read_json()) if self._is_json() else None
+            if edit is None:
+                self.send_error(400, "Bad rallies")
+                return
+            versions = _write_rallies(files, edit)
+            if versions is None:
+                self.send_error(STALE, "Changed in another tab")
+                return
+            self._send_bytes(json.dumps({"versions": versions}).encode(), "application/json")
 
         def _send_file_json(self, path: Path) -> None:
             if not path.exists():
@@ -1512,6 +1530,39 @@ def _write_clips(files: EditorFiles, payload: dict[str, object]) -> None:
     write_trim_json(duration, float(payload["trim_start"]), float(payload["trim_end"]), files.trim_json)
     write_spans_json(_spans_from(payload, "spans"), duration, files.spans_json,
                      rejected=_spans_from(payload, "rejected"), reviewed=_spans_from(payload, "reviewed"))
+
+
+@dataclass(frozen=True)
+class _RalliesEdit:
+    clips: dict[str, object]
+    touches: TouchLabels
+    outcomes: list[RallyOutcome]
+    read: dict[str, object]  # the version of each that was changed
+
+
+def _rallies_edit_from(payload: object) -> _RalliesEdit | None:
+    """The clips and labels in a PUT /api/rallies payload, or None if anything is malformed."""
+    if not isinstance(payload, dict) or not isinstance(payload.get("read"), dict) or not _valid_payload(payload.get("clips")):
+        return None
+    touches, outcomes = touches_from(payload.get("touches")), outcomes_from(payload.get("outcomes"))
+    if touches is None or outcomes is None:
+        return None
+    return _RalliesEdit(payload["clips"], touches, outcomes, payload["read"])
+
+
+def _write_rallies(files: EditorFiles, edit: _RalliesEdit) -> dict[str, str] | None:
+    """Saves them together and gives their new versions, or None, with nothing saved, when any has changed since it was read."""
+    review = files.spans_json.parent
+    touches_path, outcomes_path = review / TOUCHES_FILE_NAME, review / OUTCOMES_FILE_NAME
+    paths = {"clips": [files.spans_json, files.trim_json], "touches": [touches_path], "outcomes": [outcomes_path]}
+    with _LABELS_LOCK:
+        if any(edit.read.get(kind) != version_of(*each) for kind, each in paths.items()):
+            return None
+        with all_or_none(*(path for each in paths.values() for path in each)):
+            _write_clips(files, edit.clips)
+            write_touches(edit.touches, touches_path)
+            write_outcomes(edit.outcomes, outcomes_path)
+        return {kind: version_of(*each) for kind, each in paths.items()}
 
 
 def _read_state(files: EditorFiles) -> str:

@@ -557,7 +557,9 @@
     // Asked only once how it ended is picked, or when we can't guess that: one thing at a time for Enter to take.
     if (!choosingResult || pickedWinner || guessedHow()) return null;
     const { guess, winnerByHow } = rallies[current];
-    return guess || (winnerByHow && winnerByHow[pickedHow]) || null;
+    const byTouches = (winnerByHow && winnerByHow[pickedHow]) || null;
+    if (guess && byTouches && guess !== byTouches) return null;  // the serve and the touches disagree: suggest neither
+    return guess || byTouches;
   }
 
   const ENDED_BY_SERVE = ["ace", "serve_error"];

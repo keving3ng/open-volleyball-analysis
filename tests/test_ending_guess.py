@@ -64,3 +64,12 @@ def test_who_won_is_left_open_until_our_side_is_known() -> None:
     after_a_point = guess_winners_by_how([[US], [US]], {0: "near"})[1]
     assert (after_a_point["ace"], after_a_point["serve_error"]) == ("near", "far")
     assert "unsure" not in after_a_point
+
+
+def test_where_people_stand_beats_a_wrong_winner() -> None:
+    # Bug: one rally saved for the wrong side swapped the teams, so a kill was filled in for the far side.
+    rallies = [[THEM], [US, US, US]]
+    wrong = {0: "far"}
+    assert guess_winners_by_how(rallies, wrong)[1]["kill"] == "far"
+    assert guess_winners_by_how(rallies, wrong, ["near", "near"])[1]["kill"] == "near"
+    assert guess_endings(rallies, wrong, [None, None], ["near", "near"])[1]["near"] == "kill"

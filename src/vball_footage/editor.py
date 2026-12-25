@@ -1461,7 +1461,10 @@ def _outcomes_page(files: EditorFiles) -> dict[str, object]:
     last_gaps = [each[-1].t - each[-2].t if len(each) > 1 else None for each in touched]
     winners = {index: rally["winner"] for index, rally in enumerate(rallies) if rally["winner"] in SIDES}
     touchers = [[touch.player for touch in each] for each in touched]
-    guesses = zip(rallies, guess_endings(touchers, winners, last_gaps), guess_winners_by_how(touchers, winners), strict=True)
+    guesser = _guesser(files)
+    seen = our_sides_seen([(rally["start"], rally["end"]) for rally in rallies], guesser.sightings, guesser.opponents,
+                          read_court_maps(_court_path(files)))
+    guesses = zip(rallies, guess_endings(touchers, winners, last_gaps, seen), guess_winners_by_how(touchers, winners, seen), strict=True)
     return state | {"rallies": [rally | {"how_guess": how, "winner_by_how": winner_by_how} for rally, how, winner_by_how in guesses]}
 
 

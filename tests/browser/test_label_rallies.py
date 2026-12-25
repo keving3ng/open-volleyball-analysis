@@ -798,9 +798,13 @@ def test_who_won_is_asked_unless_the_touches_and_the_next_serve_agree(rally: Pag
     if is_asked:
         expect(rally.locator("#winnerTitle")).to_have_text("Kill: who won the point?")
         expect(rally.locator("#howChoices button.picked")).to_contain_text("Kill")
-        expect(rally.locator("#winnerStep button.guess")).to_contain_text(f"{(next_serve or 'near').title()} side")
         assert not rally.evaluate("rallies[0].winner")
-        rally.keyboard.press("Enter")
+        if next_serve:  # they disagree, so neither is suggested
+            expect(rally.locator("#winnerStep button.guess")).to_have_count(0)
+            rally.keyboard.press("f")
+        else:
+            expect(rally.locator("#winnerStep button.guess")).to_contain_text("Near side")
+            rally.keyboard.press("Enter")
     rally.wait_for_function("winner => rallies[0].how === 'kill' && rallies[0].winner === winner && current === 1", arg=next_serve or "near")
 
 
@@ -816,7 +820,15 @@ def test_a_winner_worked_out_wrongly_is_asked_for_after_undo(rally: Page) -> Non
     rally.wait_for_function("rallies[2].how === 'serve_error' && rallies[2].winner === 'near'")
 
 
-def test_s_labels_a_whole_missed_serve(rally: Page, match: Match) -> None:
+def _forget_where_people_stand(rally: Page, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Which side is ours is then only known from earlier winners."""
+    monkeypatch.setattr("vball_footage.editor.our_sides_seen", lambda spans, *_: [None] * len(spans))
+    rally.reload()
+    _wait_for_page(rally)
+
+
+def test_s_labels_a_whole_missed_serve(rally: Page, match: Match, monkeypatch: pytest.MonkeyPatch) -> None:
+    _forget_where_people_stand(rally, monkeypatch)
     rally.keyboard.press("1")
     rally.keyboard.press("s")
     expect(rally.locator("#winnerTitle")).to_contain_text("Serve error: who won the point?")  # nothing says yet which side is ours
@@ -841,7 +853,8 @@ def test_a_serve_error_is_offered_only_until_someone_else_touches_it(rally: Page
     assert not rally.evaluate("choosingResult")
 
 
-def test_one_undo_brings_back_the_touches_a_serve_error_left_out(rally: Page) -> None:
+def test_one_undo_brings_back_the_touches_a_serve_error_left_out(rally: Page, monkeypatch: pytest.MonkeyPatch) -> None:
+    _forget_where_people_stand(rally, monkeypatch)
     rally.keyboard.press("1")
     before = _named(rally)
     rally.keyboard.press("s")

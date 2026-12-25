@@ -80,6 +80,13 @@ early, or go to any step by clicking it. For just the cut video, check the clips
 far along each video is. **Find players** runs in the background; on the command line it is
 `uv run --extra tracking open-volleyball --track-only --work-dir work/my-game`. For a later set of the same day, `--names-from work/my-first-set --work-dir work/my-game` then names the same players in it as guesses to check. Everything else is under **More tools**.
 
+### Sound
+
+Every video has a speaker in its corner: click it to mute, or point at it for the volume. The level is kept between
+steps and videos. The key is `M`, and `V` in Label rallies, where `M` moves a touch. Playing faster than 2× is silent.
+Videos processed before the editor had sound get it from their originals with
+`uv run open-volleyball --library work --add-sound`; their pictures and labels stay as they are.
+
 ### Fixing clips by hand
 
 Open the editor again (`--edit-only`). A video already edited down to its rallies is cut at its own edits. **Check clips** goes through every clip in order: **Looks right** (`L`) marks one

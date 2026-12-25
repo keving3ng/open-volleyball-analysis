@@ -85,7 +85,8 @@
 <main>
   <section class="watch" aria-label="Video">
     <div class="stage">
-      <video id="video" preload="auto" playsinline></video>
+      <video id="video" muted preload="auto" playsinline></video>
+      <div class="volumeBox" data-for="video" data-key="M"></div>
       <div class="overlay" id="scoreNow"></div>
       <div class="overlay" id="touchNow"></div>
     </div>
@@ -97,7 +98,6 @@
       <span id="playing" role="status"></span>
       <button id="backToList" hidden>Back to the list <kbd>B</kbd></button>
       <select id="speed" aria-label="Speed"><option value="0.25">¼ speed</option><option value="0.5">½ speed</option><option value="1" selected>Normal speed</option><option value="1.5">1½ speed</option><option value="2">2× speed</option></select>
-      <button id="sound" aria-pressed="false">Sound <kbd>M</kbd></button>
       <a id="fixLabels">Fix this rally’s labels</a>
     </div>
     <div class="points" id="points" aria-label="Rallies: green won, grey lost, outlined without a result"></div>
@@ -726,13 +726,8 @@
     drawPlaces();
   }
 
-  function setSound(isOn) {
-    video.muted = !isOn;
-    press(document.getElementById("sound"), isOn);
-  }
-
   const KEYS = {
-    " ": togglePlay, ArrowLeft: () => goAlong(-1), ArrowRight: () => goAlong(1), m: () => setSound(video.muted),
+    " ": togglePlay, ArrowLeft: () => goAlong(-1), ArrowRight: () => goAlong(1), m: () => window.toggleMute(),
     b: () => { if (!isFollowing) playStretch(Math.max(0, playingStretch)); },
     ",": () => { video.currentTime -= NUDGE_SECONDS; }, ".": () => { video.currentTime += NUDGE_SECONDS; },
   };
@@ -744,7 +739,7 @@
     event.preventDefault();
     action();
   });
-  // The original has the sound and the smaller copy doesn't, but not every browser plays every original.
+  // The original looks best, but not every browser plays every original.
   video.addEventListener("error", () => { if (video.getAttribute("src") === "/video") { const at = video.currentTime; video.src = "/proxy"; video.currentTime = at; } });
   video.addEventListener("click", togglePlay);
   video.addEventListener("seeked", showWhere);
@@ -759,7 +754,6 @@
   onPress("next", () => goAlong(1));
   onPress("play", togglePlay);
   onPress("backToList", KEYS.b);
-  onPress("sound", KEYS.m);
   onPress("clear", () => applyFilters(Object.fromEntries(FILTERS.map((name) => [name, null]))));
   onPress("momentsTab", () => showTab("moments"));
   onPress("statsTab", () => showTab("stats"));
@@ -767,15 +761,21 @@
   document.getElementById("timeline").addEventListener("pointerdown", seekFromTimeline);
   document.getElementById("timeline").addEventListener("pointermove", (event) => { if (event.buttons) seekFromTimeline(event); });
 
-  video.src = "/video";
-  setSound(false);
-  load();
+  async function chooseVideo() {
+    // The original, unless only the smaller copy has the sound.
+    const response = await fetch("/api/sound").catch(() => null);
+    const heard = response && response.ok ? (await response.json()).with_sound : [];
+    video.src = heard.includes("/proxy") && !heard.includes("/video") ? "/proxy" : "/video";
+  }
+
+  chooseVideo().then(load);
   requestAnimationFrame(eachFrame);
 </script>
 <script src="/positions.js"></script>
 <script src="/teams.js"></script>
 <script src="/guide.js"></script>
 <script src="/dock.js"></script>
+<script src="/sound.js"></script>
 <script src="/newer_version.js"></script>
 </body>
 </html>

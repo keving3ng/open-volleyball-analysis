@@ -38,7 +38,7 @@ The library finds every `review/` folder under `work/`:
 
 | File | What it holds |
 |---|---|
-| `scrub_proxy.mp4` | 1080p H.264 copy that every analysis step reads |
+| `scrub_proxy.mp4` | 1080p H.264 copy, with sound, that the pages play and every analysis step reads |
 | `source.txt` | path of the original file |
 | `trim.json` | the range of the recording that is a match |
 | `ball_track.csv` | `time,x,y,detected` per frame, 1080p pixel coordinates, `-1` when not seen |
@@ -91,7 +91,7 @@ Rules that follow from this:
 - Every new action gets a keyboard shortcut in the `SHORTCUTS` list in `editor.html` (it drives the `?`
   sheet). Global keys taken: K, Space, arrows, comma, full stop, 0, Home, G, Shift+P, Shift+N, U, C, Q, W,
   E, R, A, S, I, O, L, N, X, Z, Enter, Escape, ?. Also taken: P (Players mode, built), V (Court
-  overlay, built). Reserved by planned tickets: T (Touch mode), Y (Outcome panel). F is fullscreen and M is mute. H is Players: next unnamed; J is Court: find lines in this frame. No free letters are left: add new
+  overlay, built). Reserved by planned tickets: T (Touch mode), Y (Outcome panel). F is fullscreen and M is mute (V in Label rallies, where M moves a touch). H is Players: next unnamed; J is Court: find lines in this frame. No free letters are left: add new
   actions as mode-scoped keys or ask before taking a shifted key.
 - Labelling modes and panels may reuse keys while they are open (the adjust panel reuses Q, W, E, R, S).
   Players mode uses 1-9 and Shift+1-9 (matched by `event.code`). Touch mode uses D, Backspace, comma, full stop, 1-9 and Shift+S/R/E/A/B/D/F; the Outcome panel uses 1, 2,

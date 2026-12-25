@@ -55,6 +55,7 @@ from vball_footage.ending_guess import guess_endings, guess_winners_by_how
 from vball_footage.export import (
     ExportOptions,
     export_file_name,
+    has_audio,
     options_from,
     plan_segments,
     render_export,
@@ -403,7 +404,7 @@ def make_handler(session: EditorSession, port: int) -> type[BaseHTTPRequestHandl
                 self.end_headers()
             elif route.path in ("/rallies", "/check", "/stats", "/people"):
                 self._send_step_page(route)
-            elif route.path in ("/guide.js", "/newer_version.js", "/dock.js", "/teams.js", "/court_camera.js", "/lineup.js", "/positions.js"):
+            elif route.path in ("/guide.js", "/newer_version.js", "/dock.js", "/teams.js", "/court_camera.js", "/lineup.js", "/positions.js", "/sound.js"):
                 self._send_bytes((STATIC_DIR / route.path.removeprefix("/")).read_bytes(), "text/javascript; charset=utf-8")
             elif route.path == "/api/version":
                 self._send_bytes(json.dumps({"version": app_version(), "video": session.current_video_id()}).encode(), "application/json")
@@ -499,6 +500,9 @@ def make_handler(session: EditorSession, port: int) -> type[BaseHTTPRequestHandl
                 fresh = self.path.endswith("?guess=1")
                 start = trim[0] if trim else 0.0
                 self._send_saved([_court_path(files)], lambda: _court_page(files, start, fresh, session))
+            elif self.path == "/api/sound":
+                heard = [path for path, video in (("/video", files.video), ("/proxy", files.proxy)) if has_audio(video)]
+                self._send_bytes(json.dumps({"with_sound": heard}).encode(), "application/json")
             elif self.path == "/video":
                 self._send_video(files.video)
             elif self.path == "/proxy":

@@ -115,7 +115,8 @@
   #trimDialog { width: min(960px, 92vw); box-sizing: border-box; padding: 16px; background: #1b1d21; color: #e8e8e8; border: 1px solid #44484f; border-radius: 10px; }
   #trimDialog::backdrop { background: rgba(0,0,0,0.65); }
   #trimDialog h2 { margin: 0 0 10px; }
-  #trimVideo { position: static; display: block; height: auto; max-height: 58vh; aspect-ratio: 16 / 9; }
+  .trimPicture { position: relative; width: min(100%, calc(58vh * 16 / 9)); margin: 0 auto; aspect-ratio: 16 / 9; }  /* its size from the start, so the bar under it stays put */
+  #trimVideo { position: absolute; inset: 0; width: 100%; height: 100%; }
   .trimBar { position: relative; height: 56px; margin: 14px 12px 8px; background: #22252a; border-radius: 6px; cursor: pointer; touch-action: none; user-select: none; }
   .trimKept { position: absolute; top: 0; bottom: 0; background: rgba(76,175,80,0.28); pointer-events: none; }
   .trimHandle { position: absolute; top: -4px; bottom: -4px; width: 12px; margin-left: -6px; border-radius: 4px; background: #4caf50; cursor: ew-resize; touch-action: none; }
@@ -187,7 +188,7 @@
         <kbd>D</kbd> is Done, when the touches left don't need a name. <kbd>S</kbd> on a missed serve is the whole rally: the server suggested, no other touches, and the point to the other side. Once every touch is named, the rally plays on a loop: pick how it ended.
         When the touches and the next serve agree on who won, that is all, and the next rally starts; otherwise it asks who won.
         To say who won yourself, press <kbd>N</kbd> or <kbd>F</kbd> first.
-        <kbd>Space</kbd> pauses and plays on from the playhead, <kbd>W</kbd> plays the whole rally,
+        <kbd>Space</kbd> pauses and plays on from the playhead, <kbd>W</kbd> plays the whole rally, <kbd>V</kbd> turns the sound off or on,
         <kbd>B</kbd> hides or shows the ball's pink tail: a dot for each place we saw it.
         <kbd>P</kbd> turns on filling in: the rally plays on through the touches we're sure of and names them, with a dashed
         border, and stops at the rest. When a name is wrong, press the right key before the next touch starts.
@@ -211,6 +212,7 @@
     <div class="player">
       <video id="video" src="/proxy" muted preload="auto"></video>
       <canvas class="ballTail" id="ballTail"></canvas>
+      <div class="volumeBox" data-for="video" data-key="V"></div>
       <div class="ballMark" id="ballMark" hidden><span id="ballName"></span><span id="offScreen"></span></div>
     </div>
     <div class="barView" id="barView"><div class="bar" id="bar"><div class="loopBand" id="loopBand" hidden></div><div class="playhead" id="playhead"></div></div></div>
@@ -232,7 +234,10 @@
 </main>
 <dialog id="trimDialog" aria-labelledby="trimTitle">
   <h2 id="trimTitle"></h2>
-  <video id="trimVideo" muted preload="auto"></video>
+  <div class="trimPicture">
+    <video id="trimVideo" muted preload="auto"></video>
+    <div class="volumeBox" data-for="trimVideo" data-key="V"></div>
+  </div>
   <div class="trimBar" id="trimBar">
     <div class="trimKept" id="trimKept"></div>
     <div id="trimTouches"></div>
@@ -1873,6 +1878,7 @@
     else if (key === "c" && cameFromCheck()) { if (!event.repeat) openNextProblem(); }
     else if (key === "y" && cameFromCheck()) { const open = theOneOpened(); if (open && !event.repeat) sayRight(open); }
     else if (key === "e") { if (!event.repeat) openTrim(); }
+    else if (key === "v") { if (!event.repeat) window.toggleMute(); }
     else if (key === "l") { if (!event.repeat) toggleLoop(); }
     else if (key === "-") zoomTo(zoomNow() / ZOOM_STEP);
     else if (key === "=" || key === "+") zoomTo(zoomNow() * ZOOM_STEP);
@@ -2060,6 +2066,7 @@
   trimDialog.addEventListener("cancel", (event) => { if (isSavingTrim) event.preventDefault(); });
   trimDialog.addEventListener("keydown", (event) => {
     if (event.key === " ") { event.preventDefault(); if (!event.repeat) playOrPauseTrim(); }
+    if (event.key.toLowerCase() === "v" && !event.metaKey && !event.ctrlKey && !event.altKey && !event.repeat) window.toggleMute();
     if (event.key === "Enter" && !event.target.closest("#trimCancel, #trimPlay")) { event.preventDefault(); if (!event.repeat) saveTrim(); }
   });
   document.getElementById("trimRally").addEventListener("click", openTrim);
@@ -2077,6 +2084,7 @@
 <script src="/teams.js"></script>
 <script src="/guide.js"></script>
 <script src="/dock.js"></script>
+<script src="/sound.js"></script>
 <script src="/newer_version.js"></script>
 </body>
 </html>

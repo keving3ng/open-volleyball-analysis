@@ -64,6 +64,7 @@
         <video id="video" src="/proxy" muted preload="auto"></video>
         <div class="ring" id="ring" hidden><i></i><span id="ringName"></span></div>
       </div>
+      <div class="volumeBox" data-for="video" data-key="M"></div>
     </div>
     <div class="controls">
       <span id="clipButtons" class="controls"></span>
@@ -317,6 +318,7 @@
     " ": togglePlay,
     s: toggleSlow,
     q: toggleCloser,
+    m: () => window.toggleMute(),
     arrowdown: () => current < doubts.length - 1 && show(current + 1),
     arrowup: () => current > 0 && show(current - 1),
   };
@@ -356,6 +358,7 @@
 <script src="/teams.js"></script>
 <script src="/guide.js"></script>
 <script src="/dock.js"></script>
+<script src="/sound.js"></script>
 <script src="/newer_version.js"></script>
 </body>
 </html>

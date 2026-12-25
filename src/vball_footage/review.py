@@ -52,12 +52,13 @@ def write_spans_json(spans: list[Span], total_seconds: float, out_path: Path,
 
 SCRUB_WIDTH = 1920
 SCRUB_KEYFRAME_SECONDS = 1
+SOUND_ARGUMENTS = ("-c:a", "aac", "-b:a", "128k", "-ac", "2")
 
 
 def render_scrub_proxy(video: Path, out_path: Path) -> None:
-    """Low-resolution copy with frequent keyframes, so the editor can seek smoothly while dragging."""
+    """Low-resolution copy with frequent keyframes, so the editor can seek smoothly while dragging. Keeps the sound, if any."""
     command = ["ffmpeg", "-y", "-loglevel", "error", "-i", str(video),
-               "-vf", f"scale={SCRUB_WIDTH}:-2", "-an",
+               "-vf", f"scale={SCRUB_WIDTH}:-2", *SOUND_ARGUMENTS,
                "-c:v", "libx264", "-preset", "veryfast", "-crf", "28",
                "-g", str(SCRUB_KEYFRAME_SECONDS * 30), "-keyint_min", "30",
                "-movflags", "+faststart", str(out_path)]

@@ -90,6 +90,7 @@ def video(tmp_path_factory: pytest.TempPathFactory) -> Path:
         pytest.skip("ffmpeg is not installed")
     path = tmp_path_factory.mktemp("video") / "scrub_proxy.mp4"
     subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", f"testsrc=size=640x360:rate={FPS}:duration={VIDEO_SECONDS}",
+                    "-f", "lavfi", "-i", f"sine=frequency=440:duration={VIDEO_SECONDS}", "-c:a", "aac",
                     "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-g", "10", "-movflags", "+faststart",
                     str(path)], check=True)
     return path

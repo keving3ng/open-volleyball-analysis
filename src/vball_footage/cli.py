@@ -9,6 +9,7 @@ import json
 import sys
 from pathlib import Path
 
+from vball_footage.add_sound import add_sound_to_library
 from vball_footage.ball import (
     RallySettings,
     read_ball_track,
@@ -95,6 +96,8 @@ def build_parser() -> argparse.ArgumentParser:
                         help="after processing, detect and track people on the play spans")
     parser.add_argument("--names-from", type=Path, metavar="WORK_DIR",
                         help="name the players found in --work-dir from an earlier set of the same day, already named")
+    parser.add_argument("--add-sound", action="store_true",
+                        help="with --library: give videos processed before the editor had sound the sound of their originals")
     parser.add_argument("--port", type=int, default=DEFAULT_PORT, help="port for the trim editor")
     parser.add_argument("--cutter", choices=["ball", "motion"], default="ball",
                         help="how to find rallies: ball tracking (default) or whole-frame motion")
@@ -265,6 +268,10 @@ def _name_from_earlier(review_dir: Path, earlier_dir: Path) -> int:
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
+    if args.library and args.add_sound:
+        for name in add_sound_to_library(args.library.expanduser().resolve()):
+            print(f"sound added: {name}", flush=True)
+        return 0
     if args.library:
         serve(EditorSession(None, FolderLibrary(args.library.expanduser().resolve())), args.port)
         return 0

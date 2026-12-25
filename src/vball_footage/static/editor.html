@@ -436,7 +436,8 @@
 </section>
 <main>
 <div class="player paused" id="player">
-  <video id="video" src="/proxy" preload="auto"></video>
+  <video id="video" src="/proxy" muted preload="auto"></video>
+  <div class="volumeBox" data-for="video" data-key="M"></div>
   <div class="bigIcon" id="bigIcon">&#9654;</div>
   <div class="gapBadge" id="gapBadge">Between clips</div>
   <div class="overlay"><span id="overlayIcon">&#9654;</span><span id="overlayTime">0:00 / 0:00</span></div>
@@ -1930,7 +1931,7 @@
     else if (player.offsetParent === null) return;  // no video on this step
     else if (name === " " || name === "K") togglePlay();
     else if (name === "F") toggleFullscreen();
-    else if (name === "M") video.muted = !video.muted;
+    else if (name === "M") window.toggleMute();
     else return;
     event.preventDefault();
   });
@@ -5807,6 +5808,7 @@
 <script src="/teams.js"></script>
 <script src="/guide.js"></script>
 <script src="/dock.js"></script>
+<script src="/sound.js"></script>
 <script src="/newer_version.js"></script>
 </body>
 </html>

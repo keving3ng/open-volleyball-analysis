@@ -13,6 +13,7 @@
   th { text-align: left; color: #9aa0a6; font-weight: 500; font-size: 13px; padding: 6px 12px 6px 0; border-bottom: 1px solid #3a3d42; }
   td { padding: 7px 12px 7px 0; border-bottom: 1px solid #23262a; font-size: 14px; font-variant-numeric: tabular-nums; vertical-align: top; }
   th.number, td.number { text-align: right; }
+  td.number { white-space: nowrap; }
   .note { color: #9aa0a6; font-size: 13px; line-height: 1.4; margin: 0 0 16px; }
   .totals { display: flex; gap: 28px; margin: 6px 0 22px; }
   .totals div { font-size: 13px; color: #9aa0a6; }
@@ -26,7 +27,10 @@
   #exportForm { background: #1d2024; border: 1px solid #3a3d42; border-radius: 10px; padding: 16px 20px; margin-bottom: 22px; }
   #exportForm h2 { font-size: 16px; margin: 0 0 12px; }
   #exportForm .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
-  #exportStart { background: #2b2e33; color: #e8e8e8; border: 1px solid #555; padding: 6px 12px; border-radius: 4px; font: 14px system-ui, sans-serif; cursor: pointer; }
+  #exportForm .choices { display: flex; flex-wrap: wrap; gap: 0 40px; }
+  #exportForm .hint { max-width: 270px; }
+  #exportStart { background: #8ab4f8; color: #10131a; border: 1px solid #8ab4f8; padding: 6px 16px; border-radius: 6px; font: 600 14px system-ui, sans-serif; cursor: pointer; }
+  #exportStart:hover:enabled { background: #a6c6fa; }
   #exportStart:disabled { opacity: 0.5; cursor: default; }
   #exportChosen { color: #9aa0a6; font-size: 13px; }
   #exportStatus { font-size: 14px; overflow-wrap: anywhere; }
@@ -35,6 +39,17 @@
   .clips { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 4px 16px; list-style: none; margin: 0; padding: 0; font-size: 13px; }
   .clipsCell .note { margin: 0 0 6px; }
   .empty { color: #9aa0a6; padding: 30px 0; }
+  .gameRow:has(.exportGame:not(:checked)) + tr .clips { opacity: 0.5; }  /* these stay out of the export */
+  @media (max-width: 600px) {
+    header { padding: 12px 16px; }
+    main { padding: 16px 16px 32px; }
+    .totals { flex-wrap: wrap; gap: 12px 20px; }
+    #exportForm { padding: 14px 16px; }
+    th, td { padding-right: 8px; font-size: 13px; }
+    th { font-size: 12px; }
+    tr > :last-child { padding-right: 0; }
+    td:not(.number) { overflow-wrap: anywhere; }
+  }
 </style>
 </head>
 <body>
@@ -52,17 +67,19 @@
   </fieldset>
   <form id="exportForm">
     <h2>Export video</h2>
-    <fieldset>
-      <legend>Extra time on each side of every clip</legend>
-      <label><input type="number" id="exportPadding" min="0" max="3" step="0.5" value="0"> s (up to 3)</label>
-      <p class="hint">Clips that then overlap are joined, so the gap between them isn't cut.</p>
-    </fieldset>
-    <fieldset>
-      <legend>Quality and format</legend>
-      <label>Resolution <select id="exportHeight"><option value="1080">1080p</option><option value="720">720p</option><option value="480">480p</option></select></label>
-      <label>Quality <select id="exportQuality"><option value="high">High</option><option value="standard" selected>Standard</option><option value="small">Small file</option></select></label>
-      <label>Format <select id="exportFormat"><option value="mp4">MP4 (H.264)</option><option value="webm">WebM (VP9, slower)</option></select></label>
-    </fieldset>
+    <div class="choices">
+      <fieldset>
+        <legend>Extra time on each side of every clip</legend>
+        <label><input type="number" id="exportPadding" min="0" max="3" step="0.5" value="0"> s (up to 3)</label>
+        <p class="hint">Clips that then overlap are joined, so the gap between them isn't cut.</p>
+      </fieldset>
+      <fieldset>
+        <legend>Quality and format</legend>
+        <label>Resolution <select id="exportHeight"><option value="1080">1080p</option><option value="720">720p</option><option value="480">480p</option></select></label>
+        <label>Quality <select id="exportQuality"><option value="high">High</option><option value="standard" selected>Standard</option><option value="small">Small file</option></select></label>
+        <label>Format <select id="exportFormat"><option value="mp4">MP4 (H.264)</option><option value="webm">WebM (VP9, slower)</option></select></label>
+      </fieldset>
+    </div>
     <div class="actions">
       <button type="submit" id="exportStart">Export</button>
       <span id="exportChosen"></span>

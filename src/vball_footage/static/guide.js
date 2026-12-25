@@ -20,11 +20,11 @@
   const WHAT_TO_DO = {
     court: "Click the top of the net and any four painted spots you can see, then pull any line that is off onto the paint. This is how players are told from spectators. Changes save by themselves.",
     trim: "Cut off the warm-up before the first serve and anything after the last point. Play to each moment and press Match starts here (S) or Match ends here (E), or drag the white handles. Next saves it, and drops clips outside.",
-    clips: "Go through every clip: drag its ends or press Fix start or end (A), then Looks right (L), or Not a clip (X). If a clip has two rallies, go to where the first one ends and press Split here (S). One you play to its end is marked Looks right by itself. We’re least sure of the orange ones. Add any rally that was missed with Add rally (N). Fast-forward between clips (G) shows what’s between them on the way.",
+    clips: "Mark each clip right, or fix it. Add any rally that was missed.",
     find: "The computer looks through the video and follows each player, which takes about as long as the video, sometimes twice that. Press Find players to start.",
-    names: "Name each person once: type a name and press Enter. Press Other team for opponents, and leave repeats and anyone you don’t care about. If a card shows two people, click the pictures of the second one, then Split. Then press Done: that names everyone’s other cards and clips.",
+    names: "Name each person once, then press Done. Leave repeats.",
     guesses: "Click the pictures that aren’t them, then press Enter to name the rest. Not sure? Click it: it stays unnamed or comes back under another player. Opponents and spectators are set aside for good.",
-    rallies: "For each rally, say who touched the ball at each marked moment, then how the rally ended.",
+    rallies: "Say who touched the ball, then how the rally ended.",
     check: "These can’t be right by the rules, or rarely are. Watch each one, then fix it, or say it’s right as it is.",
     stats: "Watch the match: pick a player, a kind of touch or how points ended, and what matches plays one after another.",
   };
@@ -292,7 +292,7 @@
 
   function progressText(step) {
     if (problem) return problem;
-    if (step.name === "rallies" && wereGuessesSkipped) return `No guesses to check, so that step is done. ${step.progress}`;
+    if (step.name === "rallies" && wereGuessesSkipped) return `No guesses to check. ${step.progress}`;
     if (step.name === "names") return `${step.progress}${step.done || canCallFinished(step) ? "" : `, ${NAMED_ENOUGH} needed`}${preparingNext()}`;
     if (step.name === "guesses" && picturesLeft()) return `${picturesLeft()} pictures left. ${step.progress}`;
     if (step.name !== "find") return step.progress;

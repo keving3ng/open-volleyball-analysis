@@ -381,7 +381,7 @@
     <button id="splitClip" title="Two rallies in one clip? Go to where the first one ends, then split it there">Split here</button>
     <button id="newClip" title="Add a clip starting at the playhead, for a rally the cutter missed">Add rally</button>
     <button id="undo" title="Nothing to undo" disabled>Undo</button>
-    <button id="assumeClips" title="Takes every clip still to check as right, except the orange ones we’re not sure of. They are marked as not looked at" hidden><span></span></button>
+    <button id="assumeClips" title="Every clip left except the orange ones" hidden><span></span></button>
   </div>
   <details class="moreTools keysWorkFolded" id="moreClipTools"><summary>More clip tools</summary>
   <div class="row">
@@ -464,7 +464,7 @@
   <svg id="playersLayer" class="playersLayer" viewBox="0 0 1920 1080" hidden></svg>
 </div>
 <div class="row zoomRow clipLook">
-  <span>Drag the white ends of the yellow clip to fix it. Scroll to look along, pinch to zoom.</span>
+  <span>Drag the white ends to fix the clip.</span>
   <button id="zoomOut" title="Show more of the match (or pinch on the timeline)">Zoom out</button>
   <button id="zoomIn" title="Look closer (or pinch on the timeline)">Zoom in</button>
   <button id="zoomFit" title="The whole match at once; press again to go back to the clip">Whole match</button>
@@ -1493,7 +1493,7 @@
     const sure = clipsToAssume();
     if (!sure.length) return;
     for (const span of sure) assumedKeys.add(spanKey(span));
-    saveAll(`${sure.length} ${sure.length === 1 ? "clip" : "clips"} taken as right. Undo (Z) if not.`);
+    saveAll(`${sure.length} ${sure.length === 1 ? "clip" : "clips"} taken as right.`);
     undoGoesTo(selected);
     render();
     if (autoSpans.some(needsCheck) && !needsCheck(autoSpans[selected] || {})) goToNextCheck();
@@ -1671,7 +1671,7 @@
     const sure = clipsToAssume().length;
     const button = document.getElementById("assumeClips");
     button.hidden = sure === 0;
-    button.querySelector("span").textContent = `Take ${sure} sure ${sure === 1 ? "clip" : "clips"} as right`;
+    button.querySelector("span").textContent = `${sure} sure ${sure === 1 ? "clip looks" : "clips look"} right`;
   }
 
   function renderClipText() {

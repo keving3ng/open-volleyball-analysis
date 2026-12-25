@@ -214,9 +214,9 @@ def test_a_rally_that_is_not_a_clip_is_taken_out_and_brought_back_with_its_label
     assert out["spans.json"]["spans"] == _clips(BLOCKED, SHORT)
     assert out["spans.json"]["rejected"] == _clips(LONG)
     assert out["touches.json"]["touches"] == before["touches.json"]["touches"]
-    expect(page.locator("#takenOut")).to_contain_text("Rally 1 taken out")
+    expect(page.locator("#takenOut")).to_contain_text("Rally 1 removed")
     with page.expect_response(lambda response: response.request.method == "PUT" and response.url.endswith("/api/rallies")):
-        page.get_by_role("button", name="Bring it back").click()
+        page.get_by_role("button", name="Undo").click()
     page.wait_for_function("!finishing && rallies.length === 3")
     expect(page.locator("#takenOut")).to_be_hidden()
     after = _saved(match)

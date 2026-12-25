@@ -115,7 +115,7 @@ apart. If it was labelled already, touches stay with the part they are in, and t
 **Looks right**, **Not a clip** (`X`) and **Next to check** skip straight to the next clip. With **Fast-forward between clips** (`G`) on, they play what lies
 between at the speed you pick, to spot a missed rally: `Space` stops, `←` steps back and plays the rest of that gap at normal speed, and
 `L`, `X` or `U` skips the rest of it. The choice is kept for the next videos.
-**Take the sure clips as right** (`Shift+L`) settles every clip left at once, except the orange ones, which stay to check. They are listed
+**Sure clips look right** (`Shift+L`) settles every clip left at once, except the orange ones, which stay to check. They are listed
 as "not looked at" and kept apart from the reviewed ones (`assumed` in `spans.json`), and one `Z` takes them all back.
 A clip played from its start to its end is marked reviewed by itself; `Z` takes that back, and it then stays to check until you mark it. Clips you edit, add or mark reviewed keep their reviewed state in `spans.json`. Select any clip
 by clicking it on the timeline, or with Prev and Next.
@@ -300,7 +300,7 @@ When a rally runs on too long, or starts too early or late, **Edit rally** (`X`)
 touches and result stay, and can't be cut off by mistake; guessed touches outside it are left out. When it is really two rallies, go to
 where the first one ends (`,` and `.` step a little) and press `S` to split it there; each then has its own ends to drag, to cut out the
 time in between. Touches stay with the rally they are in, and the result with the one that has the last named touch. When it isn't a
-rally at all, press `X` again there (**Not a clip**): it leaves the list, and `⌘Z` or **Bring it back** returns it with its labels.
+rally at all, press `X` again there (**Not a clip**): it leaves the list, and `⌘Z` or **Undo** returns it with its labels.
 
 Once every touch is named (or you press `D` for Done), the rally plays on a loop. Press a number for how it ended: kill, ace,
 block, serve error, attack error, other error or not sure. When the touches and the next serve agree on who won, that is all;

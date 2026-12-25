@@ -389,7 +389,7 @@ def one_unsure(page: Page, match: Match) -> Page:
 def test_the_sure_clips_are_taken_as_right_at_once_and_never_as_reviewed(one_unsure: Page, match: Match) -> None:
     before = _spans(match)
     with one_unsure.expect_response("**/api/spans"):
-        one_unsure.get_by_role("button", name="Take 3 sure clips as right").click()
+        one_unsure.get_by_role("button", name="3 sure clips look right").click()
     saved = json.loads((match.review / "spans.json").read_text())
     assert (saved["reviewed"], saved["assumed"]) == ([], before[:3])
     expect(one_unsure.locator("#clipText")).to_contain_text("4 of 4")
@@ -399,7 +399,7 @@ def test_the_sure_clips_are_taken_as_right_at_once_and_never_as_reviewed(one_uns
     expect(one_unsure.locator("#nextStep")).to_be_disabled()
     one_unsure.keyboard.press("l")
     expect(one_unsure.locator("#nextStep")).to_be_enabled(timeout=2000)
-    expect(one_unsure.locator(".guide .left")).to_contain_text("3 taken as right without a look")
+    expect(one_unsure.locator(".guide .left")).to_contain_text("3 not looked at")
 
 
 @pytest.mark.parametrize("is_reloaded", [False, True])

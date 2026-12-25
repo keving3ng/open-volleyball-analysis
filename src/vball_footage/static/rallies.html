@@ -237,7 +237,7 @@
   <div class="right">
     <p id="progress" class="note"></p>
     <h2 id="listTitle">Rallies</h2>
-    <p id="takenOut" class="note" role="status" hidden><span></span> <button id="bringBack">Bring it back</button></p>
+    <p id="takenOut" class="note" role="status" hidden><span></span> <button id="bringBack">Undo</button></p>
     <ol class="rallyList" id="rallyList"></ol>
   </div>
 </main>
@@ -261,7 +261,7 @@
     <span id="trimNote" class="note" role="status"></span>
     <button id="trimPlay">Play or pause <kbd>Space</kbd></button>
     <button id="trimSplit"><span></span> <kbd>S</kbd></button>
-    <button id="notAClip" title="Take this rally out: it isn’t gameplay. Undo brings it back with its labels">Not a clip <kbd>X</kbd></button>
+    <button id="notAClip" title="Remove this rally">Not a clip <kbd>X</kbd></button>
     <button id="trimCancel">Cancel <kbd>Esc</kbd></button>
     <button id="trimSave">Save <kbd>↵</kbd></button>
   </div>
@@ -2081,14 +2081,14 @@
   }
 
   function trimNote(rally, { start, end }) {
-    return `Drag either end. ${(end - start).toFixed(1)} s, was ${(rally.end - rally.start).toFixed(1)} s. Two rallies? Go to where the first ends and split.`;
+    return `${(end - start).toFixed(1)} s, was ${(rally.end - rally.start).toFixed(1)} s.`;
   }
 
   function splitNote() {
     const { rally, parts } = trim;
     const lengths = parts.map(({ start, end }, index) => `Rally ${current + 1 + index}: ${(end - start).toFixed(1)} s.`).join(" ");
     const result = rally.winner ? ` The result goes with rally ${current + 1 + partWithResult(rally, parts)}.` : "";
-    return `Drag the ends to cut out the time in between. ${lengths}${result}`;
+    return `${lengths}${result}`;
   }
 
   function partWithResult(rally, parts) {
@@ -2285,7 +2285,7 @@
   function showTakenOut(number) {
     const note = document.getElementById("takenOut");
     note.hidden = false;
-    note.querySelector("span").textContent = `Rally ${number} taken out: not a clip.`;
+    note.querySelector("span").textContent = `Rally ${number} removed.`;
   }
 
   async function takeOut() {

@@ -163,7 +163,7 @@ def _progress_as_of(review: Path, ball_track: Path | None, changed: frozenset[tu
 
 
 def _checked_text(progress: Progress) -> str:
-    return f"{progress.clips_assumed} taken as right without a look" if progress.clips_assumed else "all checked"
+    return f"{progress.clips_assumed} not looked at" if progress.clips_assumed else "all checked"
 
 
 def steps_for(progress: Progress, finished: set[str]) -> list[Step]:

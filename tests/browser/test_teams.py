@@ -83,6 +83,24 @@ def test_keys_do_nothing_to_the_rally_behind_it(page: Page, match: Match) -> Non
     page.unroute_all(behavior="wait")
 
 
+@pytest.mark.parametrize("move", [False, True])
+def test_keys_do_nothing_behind_it_once_what_had_the_focus_is_gone(page: Page, match: Match, move: bool) -> None:
+    # Bug: drawing the teams took away the button with the focus, and Delete then deleted a touch of the rally behind.
+    before = match.saved_touches()
+    _open(page, match)
+    expect(page.locator(".teams .teamSide.ours")).to_contain_text("Ana")
+    if move:
+        page.get_by_role("button", name="Move to the other team: Ana").click()
+    assert page.evaluate("document.activeElement === document.body")
+    touches = page.evaluate("items.length")
+    page.keyboard.press("Delete")
+    page.keyboard.press("Escape")
+    expect(page.get_by_role("dialog", name="Teams")).to_be_hidden()
+    assert page.evaluate("items.length") == touches
+    assert match.saved_touches() == before
+    page.unroute_all(behavior="wait")
+
+
 def test_the_server_sorts_those_named_when_no_teams_were_saved(match: Match) -> None:
     match.forget("team.json")
     with urlopen(f"{match.address}/edit?video={VIDEO_ID}") as opened:

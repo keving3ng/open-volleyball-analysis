@@ -36,7 +36,9 @@
   const dialog = document.createElement("dialog");
   dialog.className = "teams";
   dialog.setAttribute("aria-label", "Teams");
-  dialog.addEventListener("keydown", (event) => event.stopPropagation());  // the page's own keys must not act behind it
+  // The page's own keys must not act behind it, also when nothing in it has the focus: redrawing takes it from what had it.
+  window.addEventListener("keydown", (event) => { if (dialog.open && !dialog.contains(event.target)) event.stopPropagation(); }, { capture: true });
+  dialog.addEventListener("keydown", (event) => event.stopPropagation());
   let sheet = null;  // as the server sent it
   let sideOf = new Map();  // by name
   let positions = {};

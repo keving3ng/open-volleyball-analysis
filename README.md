@@ -83,7 +83,7 @@ far along each video is. **Find players** runs in the background; on the command
 ### Sound
 
 Every video has a speaker in its corner: click it to mute, or point at it for the volume. The level is kept between
-steps and videos. The key is `M`, and `V` in Label rallies, where `M` moves a touch. Playing faster than 2× is silent.
+steps and videos. The key is `M`, and `V` in Label rallies, where `M` moves a touch. Slow motion is silent, and so is anything faster than 2×.
 Videos processed before the editor had sound get it from their originals with
 `uv run open-volleyball --library work --add-sound`; their pictures and labels stay as they are.
 

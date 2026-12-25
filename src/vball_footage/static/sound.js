@@ -5,6 +5,7 @@
   const KEPT_AS = "volume";
   const FIRST_LEVEL = 0.5;
   const QUIET_LEVEL = 0.5;  // below this the speaker shows one wave
+  const SLOWEST_HEARD = 1;  // sound stretched out in slow motion is irritating
   const FASTEST_HEARD = 2;  // faster than this is only noise
   const SLIDER_KEYS = ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End", "PageUp", "PageDown"];
   const GESTURES = ["pointerup", "keydown", "click"];
@@ -37,9 +38,14 @@
     draw();
   }
 
+  function silentSpeed(video) {
+    if (video.playbackRate < SLOWEST_HEARD) return "Slow";
+    return video.playbackRate > FASTEST_HEARD ? "Fast" : null;
+  }
+
   function isQuiet(video) {
     const isUnwatched = document.hidden && Boolean(window.playsByItself);
-    return !isAllowed || kept.isMuted || isUnwatched || video.playbackRate > FASTEST_HEARD;
+    return !isAllowed || kept.isMuted || isUnwatched || silentSpeed(video) !== null;
   }
 
   function apply() {
@@ -55,8 +61,10 @@
   }
 
   function draw() {
-    const heard = kept.isMuted ? 0 : kept.level;
+    const level = kept.isMuted ? 0 : kept.level;
+    const action = level === 0 ? "Turn the sound on" : "Mute";
     for (const { box, video } of boxes) {
+      const speed = level === 0 ? null : silentSpeed(video);  // silent only for now: the sound is back at normal speed
       const [button, slider] = box.children;
       const isSilent = withSound !== null && video.currentSrc !== "" && !withSound.includes(new URL(video.currentSrc).pathname);
       button.disabled = isSilent;
@@ -66,10 +74,10 @@
         button.setAttribute("aria-label", button.title);
         continue;
       }
-      button.innerHTML = `${speaker(heard)}<kbd>${box.dataset.key}</kbd>`;
-      button.title = `${heard === 0 ? "Turn the sound on" : "Mute"} (key: ${box.dataset.key})`;
-      button.setAttribute("aria-label", heard === 0 ? "Turn the sound on" : "Mute");
-      slider.value = heard;
+      button.innerHTML = `${speaker(speed ? 0 : level)}${speed ? `<span>${speed}</span>` : ""}<kbd>${box.dataset.key}</kbd>`;
+      button.title = `${speed ? `Silent at this speed; the sound is back at normal speed. ${action}` : action} (key: ${box.dataset.key})`;
+      button.setAttribute("aria-label", action);
+      slider.value = level;
     }
     apply();
   }
@@ -105,7 +113,7 @@
     slider.addEventListener("input", () => keep(Number(slider.value), false));
     slider.addEventListener("keydown", (event) => { if (SLIDER_KEYS.includes(event.key)) event.stopPropagation(); });
     giveBackFocus(box, slider);
-    video.addEventListener("ratechange", apply);
+    video.addEventListener("ratechange", draw);
     video.addEventListener("loadedmetadata", draw);
   }
 

@@ -49,6 +49,8 @@ def test_the_level_and_mute_are_kept_on_every_page(page: "Page", match: Match) -
         page.keyboard.press("Shift")
         expect(page.locator("main .volumeBox button").first).to_be_visible()
         page.mouse.click(2, 2)
+        page.evaluate("setInterval(() => { video.playbackRate = 1; })")  # some pages play slowly, which is silent
+        page.wait_for_function("!video.muted")
         assert page.evaluate(STATES) == [False, level], step
     page.locator(".player .volumeBox button").click()
     page.reload()
@@ -64,7 +66,7 @@ def test_a_page_opened_afresh_plays_and_is_heard_from_the_first_key(page: "Page"
     expect(page).to_have_title("plays muted")
     page.wait_for_timeout(1000)
     expect(page).to_have_title("plays muted")
-    page.keyboard.press("b")
+    page.keyboard.press("w")  # the whole rally, at normal speed
     expect(page).to_have_title("plays aloud")
 
 
@@ -78,7 +80,8 @@ def test_labelling_keys_work_after_the_slider(page: "Page", match: Match) -> Non
     page.wait_for_function("!video.seeking")
     page.keyboard.press("m")
     page.wait_for_function("items.some((item) => Math.abs(item.t - 9.5) < 0.1)")
-    assert page.evaluate("video.muted") is False
+    page.keyboard.press("w")  # the whole rally, at normal speed: touches loop slowly, which is silent
+    page.wait_for_function("!video.muted")
     page.keyboard.press("v")
     assert page.evaluate("video.muted") is True
 
@@ -87,7 +90,7 @@ def test_the_trim_windows_own_keys_work_after_the_slider(page: "Page", match: Ma
     _go(page, match, "rallies", "rallies")
     page.wait_for_function("rallies.length > 0")
     page.keyboard.press("e")
-    page.wait_for_function("trimVideo.readyState >= 2 && trimVideo.paused", timeout=10000)
+    page.wait_for_function("trimDialog.open && trimStopAt === null && trimVideo.readyState >= 2 && trimVideo.paused", timeout=10000)
     _drag_to(page, 0.7, "#trimDialog")
     assert page.evaluate("document.activeElement.id") == "trimEnd"
     page.keyboard.press("Space")
@@ -108,12 +111,14 @@ def test_play_and_mute_keys_work_after_the_slider(page: "Page", match: Match, pa
     assert page.evaluate("video.paused") is not was_paused
 
 
-def test_fast_forward_is_silent(page: "Page", match: Match) -> None:
+def test_only_speeds_worth_hearing_are_heard(page: "Page", match: Match) -> None:
     _go(page, match, "stats", "stats")
     page.mouse.click(2, 2)
-    for rate, is_silent in [(2, False), (4, True), (1, False)]:
+    for rate, is_silent, word in [(2, False, ""), (4, True, "Fast"), (1, False, ""), (0.5, True, "Slow"), (1, False, "")]:
         page.evaluate("(rate) => { video.playbackRate = rate; }", rate)
         page.wait_for_function("(isSilent) => video.muted === isSilent", arg=is_silent)
+        expect(page.locator(".volumeBox button")).to_have_text(f"{word}M")
+    assert page.evaluate("video.volume") == 0.5
 
 
 def test_a_video_without_sound_says_so(page: "Page", match: Match) -> None:

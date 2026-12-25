@@ -1,10 +1,12 @@
 """Replays naming a recording rally by rally, to measure how often the guesses are right with only the names given
 by then.
 
-At each rally the stretches not seen before are guessed as the Check guesses page would, then corrected: only after
-that do their names teach the guesses. Truth is the names a person checked one stretch at a time; splits and removed
+At each rally the stretches not seen before are guessed by the editor's Suggester, then corrected: only after that do
+their names teach the guesses. Guesses carried over from other games or a whole-video pass are not replayed. Truth is the names a person checked one stretch at a time; splits and removed
 parts are taken as given, since they decide what the stretches are. Nothing is read from the video: a stretch with no
-saved appearance vector gets no guess.
+saved appearance vector (mostly one too short to be offered for naming) gets no guess and isn't counted as work.
+
+Stretches are taken by id, so this compares ways of guessing names on the same tracks, not one tracker with another.
 """
 
 import json
@@ -54,11 +56,13 @@ class Guess:
     first: str | None
     top: tuple[str, ...]
     is_new_player: bool  # nobody had named them yet, so no guess could be right
+    has_vector: bool = True
+    is_on_court: bool = True
 
 
 def revealed_roster(roster: Roster, seen: set[int]) -> Roster:
     """The roster as it stood once the stretches in `seen` had been checked, and nothing later."""
-    players = [Player(id=player.id, name=player.name, tracks=[t for t in player.tracks if t in seen and is_verified(t, roster)])
+    players = [Player(id=player.id, name=player.name, tracks=[t for t in player.tracks if t in seen and t not in roster.filled and is_verified(t, roster)])
                for player in roster.players]
     return replace(roster, players=players, accepted=[], filled=[], batch_checked=[], drawn=[], not_them=[], joined={},
                    not_named=[t for t in roster.not_named if t in seen], skipped=[t for t in roster.skipped if t in seen],
@@ -93,7 +97,8 @@ def replay(tracks: list[dict], roster: Roster, vectors: dict[int, np.ndarray], r
         named = {player.id for player in known.players if player.tracks}
         for track_id in sorted(new & truth.keys()):
             ranked = tuple(choice.player_id for choice in suggester.ranked(track_id)[:TOP])
-            yield Guess(number, track_id, truth[track_id], assigned.get(track_id), ranked, truth[track_id] not in named)
+            yield Guess(number, track_id, truth[track_id], assigned.get(track_id), ranked, truth[track_id] not in named,
+                        track_id in vectors, on_court is None or track_id in on_court)
         seen |= new
 
 
@@ -115,17 +120,16 @@ def stretch_under_boxes(stretches: list[dict], boxes: list[dict]) -> list[int | 
     return under
 
 
-def identity_switches(boxes: list[dict], under: list[int | None], rallies: list[Span]) -> int:
-    """How often, within a rally, the stretch following a player changes."""
-    switches = 0
+def stretch_changes(boxes: list[dict], under: list[int | None], rallies: list[Span]) -> int:
+    """How many stretches beyond the first it takes to follow each player through each rally."""
+    changes = 0
     for rally in rallies:
-        last: dict[str, int] = {}
-        for box, track_id in sorted(zip(boxes, under, strict=True), key=lambda pair: pair[0]["t"]):
-            if track_id is None or not rally.start <= box["t"] <= rally.end:
-                continue
-            switches += last.get(box["player"], track_id) != track_id
-            last[box["player"]] = track_id
-    return switches
+        followed: dict[str, set[int]] = {}
+        for box, track_id in zip(boxes, under, strict=True):
+            if track_id is not None and rally.start <= box["t"] <= rally.end:
+                followed.setdefault(box["player"], set()).add(track_id)
+        changes += sum(len(stretches) - 1 for stretches in followed.values())
+    return changes
 
 
 def _share(part: int, whole: int) -> str:
@@ -174,23 +178,25 @@ def naming_lines(review: Path) -> list[str]:
 
 def summary(guesses: list[Guess], stretches: list[dict], roster: Roster, truth: dict[int, str], boxes: list[dict],
             rallies: list[Span]) -> list[str]:
-    guessable = [g for g in guesses if not g.is_new_player]
-    guessed_ones = [g for g in guessable if g.first is not None]
-    right = sum(g.first == g.truth for g in guessed_ones)
-    in_top = sum(g.truth in g.top for g in guessed_ones)
-    corrections = sum(g.first != g.truth for g in guesses)
+    offered = [g for g in guesses if g.has_vector]
+    guessable = [g for g in offered if not g.is_new_player]
+    given = [g for g in guessable if g.first is not None]
+    right = sum(g.first == g.truth for g in given)
+    off_court = sum(g.first is None and not g.is_on_court for g in guessable)
+    corrections = sum(g.first != g.truth for g in offered)
     under = stretch_under_boxes(stretches, boxes)
     guessed = {g.track_id for g in guesses if g.first is not None}
     players = set(truth.values())
     unchecked = sum(player_for(s, roster) is not None and int(s["id"]) not in truth for s in stretches)
-    missing = len(guessable) - len(guessed_ones)
     return [
-        (f"naming: where a guess was offered, first right {_share(right, len(guessed_ones))}, in the top {TOP} "
-         f"{_share(in_top, len(guessed_ones))}; no guess for {missing} more; {len(guesses) - len(guessable)} first sights of a player"),
-        (f"naming: {corrections} of {len(guesses)} checked stretches would need naming by hand, "
+        (f"naming: first guess right {_share(right, len(guessable))}, or {_share(right, len(given))} of those given one; "
+         f"right name in the top {TOP} {_share(sum(g.truth in g.top for g in guessable), len(guessable))}"),
+        (f"naming: no guess given for {len(guessable) - len(given)}: {off_court} off court, "
+         f"{len(guessable) - len(given) - off_court} held back (name taken at that moment); "
+         f"{len(offered) - len(guessable)} first sights of a player; {len(guesses) - len(offered)} too short to be offered"),
+        (f"naming: {corrections} of {len(offered)} checked stretches would need naming by hand, "
          f"{corrections / max(1, len(rallies)):.2f} a rally; {unchecked} named stretches never checked one by one"),
         (f"naming: {len(truth) / max(1, len(players)):.1f} checked stretches a player ({len(players)} players), "
-         f"{identity_switches(boxes, under, rallies)} identity switches within rallies"),
-        (f"naming: labelled boxes on a stretch {_share(sum(t is not None for t in under), len(boxes))}, "
-         f"with a guess {_share(sum(t in guessed for t in under), len(boxes))}"),
+         f"{stretch_changes(boxes, under, rallies)} changes of stretch within rallies"),
+        f"naming: labelled boxes with a guess {_share(sum(t in guessed for t in under), len(boxes))}",
     ]

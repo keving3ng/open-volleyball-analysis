@@ -92,7 +92,9 @@ Videos processed before the editor had sound get it from their originals with
 Open the editor again (`--edit-only`). A video already edited down to its rallies is cut at its own edits. **Check clips** goes through every clip in order: **Looks right** (`L`) marks one
 reviewed and moves to the next one left, as does **Next to check** (`U`). Orange ones are those the cutter is least sure of. For a rally
 the cutter missed, put the playhead at its start and press **Add a missed rally here** (`N`), then set the end
-with `O`. Clips you edit, add or mark reviewed keep their reviewed state in `spans.json`. Select any clip
+with `O`. These normally skip straight to the next clip. With **Fast-forward between clips** (`G`) on, they play what lies
+between at the speed you pick, to spot a missed rally: `Space` stops, `←` steps back and plays the rest of that gap at normal speed, and
+`L`, `X` or `U` skips the rest of it. The choice is kept for the next videos. Clips you edit, add or mark reviewed keep their reviewed state in `spans.json`. Select any clip
 by clicking it on the timeline, or with Prev and Next.
 In **Check clips** the timeline shows about a minute, and the thin bar under it the whole match: click that
 bar to go somewhere, or drag it to look along. Drag the picked clip's white ends to fix it; letting go saves.

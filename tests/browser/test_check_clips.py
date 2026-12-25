@@ -3,7 +3,7 @@
 import json
 
 import pytest
-from conftest import VIDEO_ID, Match
+from conftest import VIDEO_ID, Match, open_other_video
 from playwright.sync_api import Locator, Page, expect
 
 
@@ -153,3 +153,89 @@ def test_a_video_with_names_does_not_ask_for_its_clips_again(page: Page, match: 
     _nothing_reviewed(match)
     page.goto(f"{match.address}/edit?video={VIDEO_ID}&step=clips")
     expect(page.locator("#clipListTitle")).to_have_text("Clips (3)")
+
+
+def _fast_forward_from_the_first_clip(page: Page, match: Match) -> None:
+    """All three clips left to check, fast-forward on, and the first one, which ends at 45 s, marked right."""
+    match.forget("roster.json")
+    _nothing_reviewed(match)
+    page.goto(f"{match.address}/edit?video={VIDEO_ID}&step=clips")
+    expect(page.locator("#clipListTitle")).to_contain_text("3 to check")
+    page.keyboard.press("g")
+    page.keyboard.press("l")
+    expect(page.locator("#clipText")).to_contain_text("2 of 3")
+
+
+def test_looks_right_skips_to_the_next_clip_until_fast_forward_is_on(page: Page, match: Match) -> None:
+    match.forget("roster.json")
+    _nothing_reviewed(match)
+    page.goto(f"{match.address}/edit?video={VIDEO_ID}&step=clips")
+    expect(page.locator("#clipListTitle")).to_contain_text("3 to check")
+    page.keyboard.press("l")
+    page.wait_for_function("Math.abs(video.currentTime - autoSpans[1].start) < 0.1")
+    assert page.evaluate("video.paused")
+
+
+def test_looks_right_plays_up_to_the_next_clip_fast_then_normally(page: Page, match: Match) -> None:
+    _fast_forward_from_the_first_clip(page, match)
+    page.wait_for_function("video.playbackRate === 4 && video.currentTime >= 45 && video.currentTime < autoSpans[1].start")
+    assert page.evaluate("video.muted")
+    page.wait_for_function("video.playbackRate === 1 && video.currentTime >= autoSpans[1].start")
+    assert not page.evaluate("video.paused || video.muted")
+
+
+def test_the_clip_being_fast_forwarded_to_stays_picked(page: Page, match: Match) -> None:
+    # Bug: with an earlier seek still under way, the clip just left was picked again.
+    match.forget("roster.json")
+    _nothing_reviewed(match)
+    page.goto(f"{match.address}/edit?video={VIDEO_ID}&step=clips")
+    expect(page.locator("#clipListTitle")).to_contain_text("3 to check")
+    page.keyboard.press("g")
+    page.evaluate("requestSeek(20); document.getElementById('confirmClip').click(); "
+                  "video.dispatchEvent(new Event('timeupdate'))")
+    page.wait_for_function("video.playbackRate === 4 && video.currentTime > 46")
+    assert page.evaluate("selected") == 1
+
+
+def test_not_a_clip_fast_forwards_from_where_that_clip_ended(page: Page, match: Match) -> None:
+    _fast_forward_from_the_first_clip(page, match)
+    page.wait_for_function("video.currentTime >= autoSpans[1].start")
+    page.keyboard.press("x")
+    page.wait_for_function("video.currentTime >= 54 && video.currentTime < 58 && video.playbackRate === 4")
+
+
+@pytest.mark.parametrize("key", ["l", "x", "u"])
+def test_a_clip_on_its_way_is_gone_to_not_judged(page: Page, match: Match, key: str) -> None:
+    _fast_forward_from_the_first_clip(page, match)
+    page.keyboard.press(" ")
+    page.keyboard.press(key)
+    page.wait_for_function("video.currentTime >= autoSpans[1].start - 0.05")
+    expect(page.locator("#clipText")).to_contain_text("2 of 3")
+    expect(page.locator("#clipListTitle")).to_contain_text("2 to check")
+
+
+def test_a_missed_rally_can_be_added_on_the_way(page: Page, match: Match) -> None:
+    _fast_forward_from_the_first_clip(page, match)
+    page.keyboard.press(" ")
+    page.evaluate("requestSeek(46)")
+    page.keyboard.press(",")
+    with page.expect_response("**/api/spans"):
+        page.keyboard.press("n")
+    page.evaluate("requestSeek(46.8)")
+    with page.expect_response("**/api/spans"):
+        page.keyboard.press("o")
+    assert [round(span["end"], 1) for span in _spans(match)] == [45.0, 46.8, 54.0, 62.0]
+    page.keyboard.press(" ")
+    page.wait_for_function("video.currentTime > 47")
+    assert page.evaluate("video.playbackRate") == 1  # what follows it may belong to it
+    page.keyboard.press("l")
+    page.wait_for_function("video.playbackRate === 4 && video.currentTime < autoSpans[2].start")
+    expect(page.locator("#clipText")).to_contain_text("3 of 4")
+
+
+def test_fast_forward_stays_on_for_the_next_video(page: Page, match: Match) -> None:
+    page.goto(f"{match.address}/edit?video={VIDEO_ID}&step=clips")
+    page.keyboard.press("g")
+    open_other_video(match)
+    page.goto(f"{match.address}/edit?video=other&step=clips")
+    expect(page.locator("#ffwdToggle")).to_be_checked()

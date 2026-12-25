@@ -62,5 +62,6 @@ def test_one_video_is_made_from_the_chosen_games_of_different_shapes(tmp_path: P
         time.sleep(0.1)
     output = session.player_export_job.output
     assert output is not None, session.player_export_job.status().message
+    assert session.player_exported == "sam"
     assert output.parent == tmp_path / "player_exports"
     assert _seconds(output) == pytest.approx(4.0, abs=0.3)  # the touched clip, 2 s, from each game

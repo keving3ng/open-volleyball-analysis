@@ -17,7 +17,23 @@
   .totals { display: flex; gap: 28px; margin: 6px 0 22px; }
   .totals div { font-size: 13px; color: #9aa0a6; }
   .totals b { display: block; font-size: 22px; color: #e8e8e8; font-weight: 600; }
-  .touchTimes a { margin-right: 8px; font-size: 13px; }
+  fieldset { border: 0; padding: 0; margin: 0 0 14px; }
+  legend { color: #9aa0a6; font-size: 13px; margin-bottom: 6px; padding: 0; }
+  label { display: inline-flex; align-items: center; gap: 5px; margin: 0 14px 6px 0; font-size: 14px; }
+  select, input[type=number] { background: #15171a; color: #e8e8e8; border: 1px solid #3a3d42; border-radius: 6px; padding: 4px 6px; font: 14px system-ui, sans-serif; }
+  input[type=number] { width: 64px; }
+  .hint { color: #9aa0a6; font-size: 12px; margin: 2px 0 0; }
+  #exportForm { background: #1d2024; border: 1px solid #3a3d42; border-radius: 10px; padding: 16px 20px; margin-bottom: 22px; }
+  #exportForm h2 { font-size: 16px; margin: 0 0 12px; }
+  #exportForm .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+  #exportStart { background: #2b2e33; color: #e8e8e8; border: 1px solid #555; padding: 6px 12px; border-radius: 4px; font: 14px system-ui, sans-serif; cursor: pointer; }
+  #exportStart:disabled { opacity: 0.5; cursor: default; }
+  #exportChosen { color: #9aa0a6; font-size: 13px; }
+  #exportStatus { font-size: 14px; overflow-wrap: anywhere; }
+  #exportStatus a { color: #56c98e; }
+  .gameRow td { border-bottom: 0; }
+  .clips { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 4px 16px; list-style: none; margin: 0; padding: 0; font-size: 13px; }
+  .clipsCell .note { margin: 0 0 6px; }
   .empty { color: #9aa0a6; padding: 30px 0; }
 </style>
 </head>
@@ -28,8 +44,40 @@
   <a href="/">All videos</a>
 </header>
 <main id="main"></main>
+<template id="clipTools">
+  <fieldset id="clipSwitch">
+    <legend>Clips to show and export</legend>
+    <label><input type="radio" name="clipKind" id="clipsTouched" checked> Touched the ball</label>
+    <label><input type="radio" name="clipKind" id="clipsOnCourt"> On court</label>
+  </fieldset>
+  <form id="exportForm">
+    <h2>Export video</h2>
+    <fieldset>
+      <legend>Extra time on each side of every clip</legend>
+      <label><input type="number" id="exportPadding" min="0" max="3" step="0.5" value="0"> s (up to 3)</label>
+      <p class="hint">Clips that then overlap are joined, so the gap between them isn't cut.</p>
+    </fieldset>
+    <fieldset>
+      <legend>Quality and format</legend>
+      <label>Resolution <select id="exportHeight"><option value="1080">1080p</option><option value="720">720p</option><option value="480">480p</option></select></label>
+      <label>Quality <select id="exportQuality"><option value="high">High</option><option value="standard" selected>Standard</option><option value="small">Small file</option></select></label>
+      <label>Format <select id="exportFormat"><option value="mp4">MP4 (H.264)</option><option value="webm">WebM (VP9, slower)</option></select></label>
+    </fieldset>
+    <div class="actions">
+      <button type="submit" id="exportStart">Export</button>
+      <span id="exportChosen"></span>
+      <span id="exportStatus"></span>
+    </div>
+  </form>
+</template>
 <script src="/loading.js"></script>
 <script>
+  const EXPORT_POLL_MS = 1000;
+  const MAX_PADDING = 3;
+  const GAME_COLUMNS = ["Export", "Game", "Time on court", "Rallies", "Touches", "Serves"];
+  const FIRST_NUMBER_COLUMN = 2;
+  let isExporting = false;
+
   // /players lists everyone named in any video; /player?name=… is one person across their games.
   function element(tag, props = {}, children = []) {
     const node = Object.assign(document.createElement(tag), props);
@@ -61,9 +109,60 @@
     ];
   }
 
-  function touchLinks(game) {
-    return element("td", { className: "touchTimes" }, game.touches.map((time) =>
-      element("a", { href: `/edit?video=${encodeURIComponent(game.video_id)}&t=${time}`, textContent: minutes(Math.floor(time)) })));
+  function counted(count, one, many) {
+    return `${count} ${count === 1 ? one : many}`;
+  }
+
+  function isOnCourtShown() {
+    return document.getElementById("clipsOnCourt").checked;
+  }
+
+  function clipsShown(game, onCourt) {
+    return onCourt ? game.clips : game.clips.filter((clip) => clip.touches.length > 0);
+  }
+
+  function clipLink(game, clip) {
+    const touches = clip.touches.length ? counted(clip.touches.length, "touch", "touches") : "no touches labelled";
+    return element("li", {}, [
+      element("a", { href: `/edit?video=${encodeURIComponent(game.video_id)}&t=${clip.start}`, textContent: `Rally ${clip.number}` }),
+      ` · ${minutes(Math.floor(clip.start))} · ${touches}`,
+    ]);
+  }
+
+  function labellingNote(game) {
+    if (game.labelled_rallies >= game.of_rallies) return "";
+    return `Touches labelled in ${game.labelled_rallies} of ${game.of_rallies} rallies.`;
+  }
+
+  function noClipsNote(game, onCourt) {
+    if (game.of_rallies === 0) return "No rallies in this game yet.";
+    if (onCourt) return "Not seen on court in any rally.";
+    if (game.labelled_rallies === 0) return "Not labelled yet.";
+    if (game.labelled_rallies < game.of_rallies) return "No touches in the rallies labelled so far.";
+    return "Never touched the ball.";
+  }
+
+  function clipsOf(game, onCourt) {
+    const clips = clipsShown(game, onCourt);
+    const note = [labellingNote(game), clips.length ? "" : noClipsNote(game, onCourt)].filter(Boolean).join(" ");
+    return [
+      ...(note ? [element("p", { className: "note", textContent: note })] : []),
+      ...(clips.length ? [element("ul", { className: "clips" }, clips.map((clip) => clipLink(game, clip)))] : []),
+    ];
+  }
+
+  function gameRows(game) {
+    const tick = element("input", { type: "checkbox", className: "exportGame", value: game.video_id, checked: true });
+    tick.setAttribute("aria-label", `Export ${game.title}`);
+    return [
+      element("tr", { className: "gameRow" }, [
+        element("td", {}, [tick]),
+        element("td", {}, [element("a", { href: `/edit?video=${encodeURIComponent(game.video_id)}`, textContent: game.title })]),
+        cell(minutes(game.seconds), true), cell(`${game.rallies} of ${game.of_rallies}`, true),
+        cell(game.touches.length, true), cell(game.serves, true),
+      ]),
+      element("tr", {}, [element("td"), element("td", { className: "clipsCell", colSpan: GAME_COLUMNS.length - 1 })]),
+    ];
   }
 
   function showPerson(person) {
@@ -73,16 +172,161 @@
       ["Games", person.games.length], ["Time on court", minutes(person.seconds)], ["Rallies", person.rallies],
       ["Touches", person.touches], ["Serves", person.serves],
     ].map(([label, value]) => element("div", {}, [element("b", { textContent: value }), label])));
-    const rows = person.games.map((game) => element("tr", {}, [
-      element("td", {}, [element("a", { href: `/edit?video=${encodeURIComponent(game.video_id)}`, textContent: game.title })]),
-      cell(minutes(game.seconds), true), cell(`${game.rallies} of ${game.of_rallies}`, true),
-      cell(game.touches.length, true), cell(game.serves, true), touchLinks(game),
-    ]));
-    return [
+    document.getElementById("main").replaceChildren(
       totals,
-      element("table", {}, [headerRow(["Game", "Time on court", "Rallies", "Touches", "Serves", "Touch moments"], 1), ...rows]),
-    ];
+      document.getElementById("clipTools").content.cloneNode(true),
+      element("table", { id: "games" }, [headerRow(GAME_COLUMNS, FIRST_NUMBER_COLUMN), ...person.games.flatMap(gameRows)]),
+    );
+    showClips(person);
+    document.getElementById("clipSwitch").addEventListener("change", () => showClips(person));
+    document.getElementById("games").addEventListener("change", () => showChosen(person));
+    document.getElementById("exportForm").addEventListener("submit", (event) => {
+      event.preventDefault();
+      startExport(person);
+    });
+    showEarlierExport(person);
   }
+
+  function showClips(person) {
+    const cells = document.querySelectorAll(".clipsCell");
+    person.games.forEach((game, index) => cells[index].replaceChildren(...clipsOf(game, isOnCourtShown())));
+    showChosen(person);
+  }
+
+  // ---- Export the clips as one video ----
+  function gamesChosen() {
+    return [...new Set([...document.querySelectorAll(".exportGame:checked")].map((tick) => tick.value))];
+  }
+
+  function showChosen(person) {
+    const chosen = gamesChosen();
+    const clips = person.games.filter((game) => chosen.includes(game.video_id)).flatMap((game) => clipsShown(game, isOnCourtShown()));
+    document.getElementById("exportChosen").textContent = clips.length
+      ? `${counted(clips.length, "clip", "clips")} from the ticked games` : "No clips in the ticked games";
+    document.getElementById("exportStart").disabled = isExporting || clips.length === 0;
+  }
+
+  function setExporting(person, exporting) {
+    isExporting = exporting;
+    showChosen(person);
+  }
+
+  function exportOptions(person) {
+    return {
+      player: person.key,
+      games: gamesChosen(),
+      on_court: isOnCourtShown(),
+      height: Number(document.getElementById("exportHeight").value),
+      quality: document.getElementById("exportQuality").value,
+      format: document.getElementById("exportFormat").value,
+      padding_seconds: Math.min(MAX_PADDING, Math.max(0, Number(document.getElementById("exportPadding").value) || 0)),
+      speed: 4,
+      dead_time: "remove",
+    };
+  }
+
+  function showExportFailed(person, says, actions = []) {
+    setExporting(person, false);
+    showFailed(document.getElementById("exportStatus"), says, actions);
+  }
+
+  // Why the export was not started, or "" when it was.
+  async function askForExport(options) {
+    const response = await fetch("/api/player_export", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(options),
+    }).catch(() => null);
+    if (!response) return "The app didn’t answer";
+    if (!response.ok) return response.statusText || "The app refused it";  // the app's own reason
+    const answer = await response.json().catch(() => null);
+    return answer?.started ? "" : "Another export is running";
+  }
+
+  async function startExport(person) {
+    if (isExporting) return;
+    setExporting(person, true);
+    showWorking(document.getElementById("exportStatus"), "Starting the export…");
+    const refusal = await askForExport(exportOptions(person));
+    if (refusal) {
+      showExportFailed(person, `Not exported. ${refusal}.`);
+      return;
+    }
+    followExport(person);
+  }
+
+  async function readExport() {
+    const response = await fetch("/api/player_export").catch(() => null);
+    return response?.ok ? response.json().catch(() => null) : null;
+  }
+
+  // The app has one player export at a time, for whoever was asked for last: from this tab or any other.
+  function isExportOf(person, status) {
+    return status.player === person.key;
+  }
+
+  async function followExport(person) {
+    setExporting(person, true);
+    const status = await readExport();
+    if (!status) {
+      showExportFailed(person, "The export can’t be followed: the app didn’t answer.", [["Try again", () => followExport(person)]]);
+      return;
+    }
+    if (status.state !== "idle" && !isExportOf(person, status)) {  // idle: a restarted app has nobody's
+      showExportFailed(person, "Another player’s clips were exported since, so this video can’t be downloaded here any more. Export it again.");
+      return;
+    }
+    showExport(person, status);
+  }
+
+  function showExport(person, status) {
+    if (status.state === "running") {
+      setExporting(person, true);
+      showWorking(document.getElementById("exportStatus"), `Exporting… ${Math.round(status.seconds)} s`);
+      setTimeout(() => followExport(person), EXPORT_POLL_MS);
+      return;
+    }
+    if (status.state === "done") {
+      setExporting(person, false);
+      showDownload(person, status);
+      return;
+    }
+    const says = status.state === "failed" ? "The export failed." : "The export was stopped: the app was restarted.";
+    showExportFailed(person, says, [["Try again", () => startExport(person)]]);
+  }
+
+  function showDownload(person, status) {
+    const link = element("a", { href: "/api/player_export/download", textContent: `Download ${status.message.split("/").pop()}` });
+    link.addEventListener("click", (event) => {
+      event.preventDefault();
+      downloadExport(person, status.message, link.href);
+    });
+    document.getElementById("exportStatus").replaceChildren(`Done in ${Math.round(status.seconds)} s · `, link);
+  }
+
+  // The address always gives the last export, which may be another player's by the time the link is pressed.
+  async function downloadExport(person, file, address) {
+    const status = await readExport();
+    if (!status) {
+      showExportFailed(person, "Not downloaded: the app didn’t answer.", [["Try again", () => followExport(person)]]);
+      return;
+    }
+    if (status.state !== "done" || !isExportOf(person, status) || status.message !== file) {
+      showExportFailed(person, "This video can’t be downloaded here any more: another export was started, or the app was restarted. Export it again.");
+      return;
+    }
+    window.location.assign(address);
+  }
+
+  async function showEarlierExport(person) {
+    // One of theirs, started before this page was opened again.
+    const status = await readExport();
+    if (!status || !isExportOf(person, status) || status.state === "idle" || isExporting) return;
+    showExport(person, status);
+  }
+
+  // For newer_version.js, which opens this page again after an update.
+  window.hasWorkInHand = () => isExporting || document.querySelector("#exportStatus a") !== null;
 
   async function load() {
     const main = document.getElementById("main");
@@ -102,7 +346,8 @@
     }
     document.getElementById("allPlayers").hidden = false;
     const person = players.find((candidate) => candidate.key === wanted);
-    main.replaceChildren(...(person ? showPerson(person) : [element("p", { className: "empty", textContent: "Nobody by that name." })]));
+    if (person) showPerson(person);
+    else main.replaceChildren(element("p", { className: "empty", textContent: "Nobody by that name." }));
   }
   load();
 </script>

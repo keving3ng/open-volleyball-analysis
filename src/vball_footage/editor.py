@@ -249,6 +249,7 @@ class EditorSession:
         self._files = files
         self._render_job = RenderJob()
         self.player_export_job = RenderJob()  # its own, so it is never offered as the open match's export
+        self.player_exported = ""  # whose clips that job was last started for
         self.find_players_job = FindPlayersJob(library.root if library is not None else None)
         self.camera_job = CameraJob()
         self._current_id: str | None = None  # not its place in the list, which changes when videos are added or renamed
@@ -452,7 +453,10 @@ def start_player_export(session: EditorSession, payload: dict[str, object], opti
         return None
     out_path = folder / player_file_name(str(person["key"]), used, on_court, options)
     count = sum(len(part.segments) for part in parts)
-    return session.player_export_job.start(out_path, count, lambda partial: render_games(parts, options, partial))
+    started = session.player_export_job.start(out_path, count, lambda partial: render_games(parts, options, partial))
+    if started:
+        session.player_exported = str(person["key"])
+    return started
 
 
 def make_handler(session: EditorSession, port: int) -> type[BaseHTTPRequestHandler]:
@@ -492,7 +496,8 @@ def make_handler(session: EditorSession, port: int) -> type[BaseHTTPRequestHandl
             elif self.path == "/api/players":
                 self._send_bytes(json.dumps({"players": session.players()}).encode(), "application/json")
             elif self.path == "/api/player_export":
-                self._send_bytes(json.dumps(asdict(session.player_export_job.status())).encode(), "application/json")
+                status = asdict(session.player_export_job.status()) | {"player": session.player_exported}
+                self._send_bytes(json.dumps(status).encode(), "application/json")
             elif self.path == "/api/player_export/download":
                 self._send_download(session.player_export_job.output)
             elif self.path == "/api/collections":

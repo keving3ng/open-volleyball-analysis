@@ -124,8 +124,10 @@ uv run open-volleyball path/to/match.mp4 --render-only
 
 **Export…** asks how to treat dead time between clips (remove it, speed it up by 1.5–16×, or keep it),
 how much extra time to add on each side of every clip (up to 3 s; clips that then overlap are joined, so
-that gap isn't cut), and the resolution, quality and format (MP4 or WebM). It uses the original video,
-with its sound, when it can find it, and saves to `review/exports/`; a download link appears when it's done.
+that gap isn't cut), and the resolution, quality and format (MP4 or WebM). **Highlights only** keeps the best
+rallies that fit the minutes you give: longer ones, with more touches and more sends over the net. It uses the
+original video, with its sound, when it can find it, and saves to `review/exports/`; a download link appears when
+it's done.
 
 **Players** (in the video list) shows each named person across every video, with the clips they touched the ball in
 from **Label rallies**. **On court** lists every clip they were seen in as well. Tick the games and export to get one

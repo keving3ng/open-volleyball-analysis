@@ -659,6 +659,12 @@
   <form method="dialog" id="exportForm">
     <h3>Export video</h3>
     <fieldset>
+      <legend>Which clips</legend>
+      <label><input type="checkbox" id="exportHighlights"> Highlights only, up to
+        <input type="number" id="exportMinutes" min="1" max="60" step="1" value="5" required> minutes</label>
+      <p class="hint">Keeps the best rallies that fit, in the order they were played, and removes dead time.</p>
+    </fieldset>
+    <fieldset>
       <legend>Dead time between clips</legend>
       <label><input type="radio" name="deadTime" value="remove" checked> Remove</label>
       <label><input type="radio" name="deadTime" value="speed"> Speed up
@@ -5855,18 +5861,38 @@
   // ---- Export the saved clips as a video ----
   const RENDER_POLL_MS = 1000;
   const MAX_PADDING = 3;
+  const MAX_HIGHLIGHT_MINUTES = 60;
+  const SECONDS_A_MINUTE = 60;
+  const PLAYER_EXPORT_RUNNING = "A player's clips are being exported";  // the server's reason for refusing
   const renderButton = document.getElementById("render");
   const renderStatus = document.getElementById("renderStatus");
   const exportDialog = document.getElementById("exportDialog");
+  const highlightsOnly = document.getElementById("exportHighlights");
+  const deadTimeChoices = [...document.querySelectorAll("input[name=deadTime]")];
+  let deadTimeBeforeHighlights = "remove";
+
+  function chosenDeadTime() {
+    return deadTimeChoices.find((choice) => choice.checked).value;
+  }
+
+  function chooseDeadTime(value) {
+    deadTimeChoices.find((choice) => choice.value === value).checked = true;
+  }
+
+  function highlightMinutes() {
+    if (!highlightsOnly.checked) return 0;
+    return Math.min(MAX_HIGHLIGHT_MINUTES, Math.max(1, Number(document.getElementById("exportMinutes").value)));
+  }
 
   function exportOptions() {
     return {
-      dead_time: document.querySelector("input[name=deadTime]:checked").value,
+      dead_time: chosenDeadTime(),
       speed: Number(document.getElementById("exportSpeed").value),
       padding_seconds: Math.min(MAX_PADDING, Math.max(0, Number(document.getElementById("exportPadding").value) || 0)),
       height: Number(document.getElementById("exportHeight").value),
       quality: document.getElementById("exportQuality").value,
       format: document.getElementById("exportFormat").value,
+      highlight_minutes: highlightMinutes(),
     };
   }
 
@@ -5888,11 +5914,32 @@
     return options.dead_time === "speed" ? kept + (trimmed - kept) / options.speed : kept;
   }
 
+  function minutesText(minutes) {
+    return `${minutes} ${minutes === 1 ? "minute" : "minutes"}`;
+  }
+
+  // Which rallies are the best is worked out by the server, so highlights that can't all fit only have a limit.
+  function estimateText(options) {
+    const seconds = estimateSeconds(options);
+    const minutes = options.highlight_minutes;
+    if (minutes === 0 || seconds <= minutes * SECONDS_A_MINUTE) return `About ${lengthText(seconds)} long`;
+    return `Up to ${minutesText(minutes)} long`;
+  }
+
+  function refusedExportText(response, options) {
+    if (response.status !== 409) return "Those export options aren't valid.";
+    if (response.statusText === PLAYER_EXPORT_RUNNING) return "Not exported: a player's clips are being exported. Try again when that's done.";
+    if (options.highlight_minutes === 0 || autoSpans.length === 0) return "Nothing to export: no saved clips.";
+    return `Nothing to export: no rally fits in ${minutesText(options.highlight_minutes)}.`;
+  }
+
   function renderEstimate() {
     const options = exportOptions();
+    document.getElementById("exportMinutes").disabled = !highlightsOnly.checked;
+    for (const choice of deadTimeChoices) choice.disabled = highlightsOnly.checked && choice.value !== "remove";
     document.getElementById("paddingFields").disabled = options.dead_time === "keep";
     document.getElementById("exportSpeed").disabled = options.dead_time !== "speed";
-    document.getElementById("exportEstimate").textContent = `About ${lengthText(estimateSeconds(options))} long`;
+    document.getElementById("exportEstimate").textContent = estimateText(options);
   }
 
   async function pollRender() {
@@ -5938,16 +5985,21 @@
     writeAddress();
   });
   document.getElementById("exportCancel").addEventListener("click", () => exportDialog.close());
+  highlightsOnly.addEventListener("change", () => {
+    if (highlightsOnly.checked) deadTimeBeforeHighlights = chosenDeadTime();
+    chooseDeadTime(highlightsOnly.checked ? "remove" : deadTimeBeforeHighlights);
+  });
   document.getElementById("exportForm").addEventListener("input", renderEstimate);
   document.getElementById("exportForm").addEventListener("change", renderEstimate);
   document.getElementById("exportForm").addEventListener("submit", async (event) => {
     event.preventDefault();
     exportDialog.close();
     renderButton.disabled = true;
+    const options = exportOptions();
     const response = await fetch("/api/render", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(exportOptions()),
+      body: JSON.stringify(options),
     }).catch(() => null);
     if (!response) {
       renderButton.disabled = false;
@@ -5956,7 +6008,7 @@
     }
     if (!response.ok) {
       renderButton.disabled = false;
-      showSnackbar(response.status === 409 ? "Nothing to export: no saved clips." : "Those export options aren't valid.");
+      showSnackbar(refusedExportText(response, options));
       return;
     }
     pollRender();

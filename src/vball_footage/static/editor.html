@@ -254,10 +254,12 @@
   .guessButtons { display: flex; gap: 10px; }
   #exportDialog h3 { margin: 0 0 12px; font-size: 16px; }
   #exportDialog fieldset { border: 0; padding: 0; margin: 0 0 14px; }
-  #exportDialog legend { color: #9aa0a6; font-size: 13px; margin-bottom: 6px; }
+  #exportDialog legend { color: #9aa0a6; font-size: 13px; margin-bottom: 6px; padding: 0; }
   #exportDialog label { display: inline-flex; align-items: center; gap: 5px; margin: 0 14px 6px 0; font-size: 14px; }
   #exportDialog select, #exportDialog input[type=number] { background: #15171a; color: #e8e8e8; border: 1px solid #3a3d42; border-radius: 6px; padding: 4px 6px; font: 14px system-ui, sans-serif; }
   #exportDialog input[type=number] { width: 64px; }
+  #exportDialog input:disabled { opacity: 0.45; }
+  #exportDialog :is(fieldset:disabled *, label:has(> input[type=radio]:disabled)) { color: #6b7076; }
   #exportDialog .hint { color: #9aa0a6; font-size: 12px; margin: 2px 0 0; }
   #exportDialog .actions { display: flex; justify-content: space-between; align-items: center; margin-top: 6px; }
   #exportEstimate { color: #9aa0a6; font-size: 13px; }
@@ -662,7 +664,7 @@
       <legend>Which clips</legend>
       <label><input type="checkbox" id="exportHighlights"> Highlights only, up to
         <input type="number" id="exportMinutes" min="1" max="60" step="1" value="5" required> minutes</label>
-      <p class="hint">Keeps the best rallies that fit, in the order they were played, and removes dead time.</p>
+      <p class="hint">Keeps the best rallies that fit, in match order, and removes dead time.</p>
     </fieldset>
     <fieldset>
       <legend>Dead time between clips</legend>
@@ -686,7 +688,7 @@
       <span id="exportEstimate"></span>
       <span>
         <button type="button" id="exportCancel">Cancel</button>
-        <button type="submit" id="exportStart">Export</button>
+        <button type="submit" id="exportStart" class="main">Export</button>
       </span>
     </div>
   </form>

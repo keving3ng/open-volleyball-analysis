@@ -40,10 +40,12 @@ def test_every_court_handle_is_in_reach_when_the_court_opens(page: Page, match: 
 
 def test_a_dragged_court_corner_is_saved_without_pressing_anything(page: Page, match: Match) -> None:
     page.goto(f"{match.rallies_page}&step=court")
-    corner = page.locator("#courtLayer circle").first
     expect(page.locator("#courtNote")).to_contain_text("Court saved")
+    # The court is drawn again whenever something the page asked for arrives, before or during a drag.
+    page.evaluate("setInterval(drawCourt, 1)")
     before = json.loads((match.review / "court.json").read_text())["maps"][0]["corners"]
-    place = corner.bounding_box()
+    # Found and measured at once: every redraw replaces the handles, so one looked up first can be gone.
+    place = page.evaluate("document.querySelector('#courtLayer circle').getBoundingClientRect().toJSON()")
     page.mouse.move(place["x"] + place["width"] / 2, place["y"] + place["height"] / 2)
     page.mouse.down()
     page.mouse.move(place["x"] + 40, place["y"] + 30, steps=4)

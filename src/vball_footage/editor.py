@@ -74,9 +74,7 @@ from vball_footage.find_players_job import FindPlayersJob, SearchInLine
 from vball_footage.guide import clips_to_check, finish_step, guide_state, unsure_clips
 from vball_footage.highlights import highlight_clips
 from vball_footage.kept_labels import (
-    follow_outcomes,
-    follow_touch_labels,
-    moved_clips,
+    follow_clips,
     unmatched_outcomes,
     with_unshown_touches,
 )
@@ -1719,18 +1717,16 @@ def _write_shown_touches(files: EditorFiles, touches: TouchLabels) -> None:
 
 
 def _write_moved_clips(files: EditorFiles, payload: dict[str, object]) -> None:
-    """Saves the clips, and takes the labels of any that moved along with them."""
+    """Saves the clips, and takes the labels of any moved, split or joined along with them."""
     review = files.spans_json.parent
     touches_path, outcomes_path = review / TOUCHES_FILE_NAME, review / OUTCOMES_FILE_NAME
     before = _saved_spans(files)
     with all_or_none(files.spans_json, files.trim_json, review / TRIMMED_FILE_NAME, touches_path, outcomes_path):
         _write_clips(files, payload)
-        moved = moved_clips(before, _saved_spans(files))
         outcomes, touches = read_outcomes(outcomes_path), read_touches(touches_path)
-        followed = follow_outcomes(outcomes, before, moved)
+        followed, marks = follow_clips(outcomes, touches, before, _saved_spans(files))
         if followed != outcomes:
             write_outcomes(followed, outcomes_path)
-        marks = follow_touch_labels(touches, moved)
         if marks != touches:
             write_touches(marks, touches_path)
 

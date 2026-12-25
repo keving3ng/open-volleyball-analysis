@@ -24,10 +24,71 @@ def moved_clips(before: list[Clip], after: list[Clip]) -> dict[Clip, Clip]:
         free = [new for new in after if new not in taken and _overlap(old, new) > MOST_OF_A_CLIP * min(old[1] - old[0], new[1] - new[0])]
         if not free:
             continue
-        near = [new for new in free if abs(new[0] - old[0]) <= SAME_CLIP_SECONDS]  # of a split's parts, the one it starts
-        moved[old] = max(near or free, key=lambda new: _overlap(old, new))
+        moved[old] = max(free, key=lambda new: _overlap(old, new))
         taken.add(moved[old])
     return moved
+
+
+def _parts_of(whole: Clip, clips: list[Clip]) -> list[Clip]:
+    """The clips that lie mostly within this one, when there are at least two."""
+    inside = sorted(clip for clip in clips if _overlap(whole, clip) > MOST_OF_A_CLIP * (clip[1] - clip[0]))
+    return inside if len(inside) > 1 else []
+
+
+def follow_clips(outcomes: list[RallyOutcome], labels: TouchLabels, before: list[Clip],
+                 after: list[Clip]) -> tuple[list[RallyOutcome], TouchLabels]:
+    """The labels of clips that were moved, split or joined, at the times those clips have now."""
+    gone, new = [clip for clip in before if clip not in after], [clip for clip in after if clip not in before]
+    splits = {old: parts for old in gone if (parts := _parts_of(old, new))}
+    joins = {whole: parts for whole in new if (parts := _parts_of(whole, gone))}
+    for old, parts in splits.items():
+        outcomes, labels = _split_labels(outcomes, labels, old, parts)
+    for whole, parts in joins.items():
+        outcomes, labels = _join_labels(outcomes, labels, whole, parts)
+    told_before = {*splits, *(part for parts in joins.values() for part in parts)}
+    told_after = {*joins, *(part for parts in splits.values() for part in parts)}
+    others = [clip for clip in before if clip not in told_before]
+    moved = moved_clips(others, [clip for clip in after if clip not in told_after])
+    return follow_outcomes(outcomes, others, moved), follow_touch_labels(labels, moved)
+
+
+def _touched(clip: Clip, labels: TouchLabels) -> bool:
+    return any(clip[0] <= touch.t <= clip[1] for touch in labels.touches)
+
+
+def _split_labels(outcomes: list[RallyOutcome], labels: TouchLabels, old: Clip,
+                  parts: list[Clip]) -> tuple[list[RallyOutcome], TouchLabels]:
+    """The result goes to the part with the last named touch, which is what ended the rally. A part with nothing named in
+    it hasn't been gone through, as Edit rally in Label rallies has it too."""
+    named = [part for part in parts if _touched(part, labels)]
+    ended = named[-1] if named else parts[-1]
+    checked = [mark for start, end in labels.checked
+               for mark in ((named or [ended]) if _starts_at(start, old) else [(start, end)])]
+    unfinished: list[UnfinishedClip] = []
+    for mark in labels.unfinished:
+        if not _starts_at(mark.start, old):
+            unfinished.append(mark)
+            continue
+        left = {part: [time for time in mark.left if part[0] <= time <= part[1]] for part in parts}
+        unfinished += [UnfinishedClip(*part, left[part]) for part in parts if left[part] or part in named]
+    return follow_outcomes(outcomes, [old], {old: ended}), TouchLabels(labels.touches, checked, unfinished)
+
+
+def _join_labels(outcomes: list[RallyOutcome], labels: TouchLabels, whole: Clip,
+                 parts: list[Clip]) -> tuple[list[RallyOutcome], TouchLabels]:
+    """Undoing a split gives the labels back as they were. When more than one part has a result, the first is shown."""
+    def is_in_a_part(start: float) -> bool:
+        return any(_starts_at(start, part) for part in parts)
+
+    with_result = next((part for part in parts if label_for(part, outcomes) is not None), parts[0])
+    begun = [mark for mark in labels.unfinished if is_in_a_part(mark.start)]
+    is_checked = not begun and any(is_in_a_part(start) for start, _ in labels.checked)
+    checked = [mark for mark in labels.checked if not is_in_a_part(mark[0])] + [whole] * is_checked
+    unfinished = [mark for mark in labels.unfinished if mark not in begun]
+    if begun:
+        unfinished.append(UnfinishedClip(*whole, sorted(time for mark in begun for time in mark.left)))
+    return (follow_outcomes(outcomes, [with_result], {with_result: whole}),
+            TouchLabels(labels.touches, sorted(checked), sorted(unfinished, key=lambda mark: mark.start)))
 
 
 def _starts_at(start: float, clip: Clip) -> bool:

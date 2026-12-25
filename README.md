@@ -106,8 +106,10 @@ Videos processed before the editor had sound get it from their originals with
 
 Open the editor again (`--edit-only`). A video already edited down to its rallies is cut at its own edits. **Check clips** goes through every clip in order: **Looks right** (`L`) marks one
 reviewed and moves to the next one left, as does **Next to check** (`U`). Orange ones are those the cutter is least sure of. For a rally
-the cutter missed, put the playhead at its start and press **Add a missed rally here** (`N`), then set the end
-with `O`. **Looks right**, **Not a clip** (`X`) and **Next to check** skip straight to the next clip. With **Fast-forward between clips** (`G`) on, they play what lies
+the cutter missed, put the playhead at its start and press **Add rally** (`N`), then set the end
+with `O`. When a clip is really two rallies, go to where the first one ends and press **Split here** (`S`), then drag the ends in between
+apart. If it was labelled already, touches stay with the part they are in, and the result with the part that has the last named touch.
+**Looks right**, **Not a clip** (`X`) and **Next to check** skip straight to the next clip. With **Fast-forward between clips** (`G`) on, they play what lies
 between at the speed you pick, to spot a missed rally: `Space` stops, `←` steps back and plays the rest of that gap at normal speed, and
 `L`, `X` or `U` skips the rest of it. The choice is kept for the next videos.
 A clip played from its start to its end is marked reviewed by itself; `Z` takes that back, and it then stays to check until you mark it. Clips you edit, add or mark reviewed keep their reviewed state in `spans.json`. Select any clip

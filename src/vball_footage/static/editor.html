@@ -376,7 +376,8 @@
     <button id="confirmClip" class="main" title="Mark this clip reviewed and correct, then go to the next clip to check">Looks right</button>
     <button id="rejectClip" title="Remove it from the cut: not gameplay">Not a clip</button>
     <button id="openAdjust" title="Zoom the timeline in on this clip, to drag its start and end">Fix start or end</button>
-    <button id="newClip" title="Add a clip starting at the playhead, for a rally the cutter missed">Add a missed rally here</button>
+    <button id="splitClip" title="Two rallies in one clip? Go to where the first one ends, then split it there">Split here</button>
+    <button id="newClip" title="Add a clip starting at the playhead, for a rally the cutter missed">Add rally</button>
     <button id="undo" title="Nothing to undo" disabled>Undo</button>
   </div>
   <details class="moreTools keysWorkFolded" id="moreClipTools"><summary>More clip tools</summary>
@@ -385,7 +386,6 @@
     <button id="nextClip">Next &#9654;</button>
     <button id="nextCheck" title="Jump to the next clip you haven't checked yet">Next to check</button>
     <button id="playClip">Play clip</button>
-    <button id="splitClip" title="Cut the clip in two at the playhead">Split</button>
   </div>
   <div class="row"><span class="group"><span class="label">Start</span>
     <button id="extendStart" title="Start the clip 1 s earlier">+1 s</button>
@@ -720,6 +720,8 @@
   let adjustBackup = null;
   const clipHandles = { start: document.getElementById("clipHandleStart"), end: document.getElementById("clipHandleEnd") };
   const MIN_CLIP_SECONDS = 0.5;
+  const MIN_SPLIT_SECONDS = 2;  // labels belong to the clip that starts within 1.5 s of theirs, so no two may start closer than that
+  const SPLIT_GAP_SECONDS = 0.001;  // a touch right at the split must be in one of the two only
   const ADJUST_MIN_PAD = 5;
   const ADJUST_MAX_PAD = 10;
   const FRAME_SECONDS = 1 / 29.97;
@@ -1668,26 +1670,26 @@
 
   // Split the clip under the playhead (or the selected clip) into two at the playhead.
   function splitAtPlayhead() {
-    const at = video.currentTime;
+    const at = Math.round(video.currentTime / SPLIT_GAP_SECONDS) * SPLIT_GAP_SECONDS;
     const index = autoSpans.findIndex((span) => at > span.start && at < span.end);
     if (index < 0) {
-      showSnackbar("Move the playhead inside a clip to split it.");
+      showSnackbar("Go to where the first rally ends, inside a clip, then split.");
       return;
     }
     const span = autoSpans[index];
-    if (at - span.start < MIN_CLIP_SECONDS || span.end - at < MIN_CLIP_SECONDS) {
-      showSnackbar("Too close to the clip's edge to split here.");
+    if (at - span.start < MIN_SPLIT_SECONDS || span.end - at < MIN_SPLIT_SECONDS) {
+      showSnackbar(`Too close to the clip's edge to split here. Each part needs at least ${MIN_SPLIT_SECONDS} seconds.`);
       return;
     }
     if (adjusting) {
       adjustBackup = null; // keep edge edits made in the panel
       closeAdjustWithoutMessage();
     }
-    autoSpans.splice(index, 1, { start: span.start, end: at }, { start: at, end: span.end });
+    autoSpans.splice(index, 1, { start: span.start, end: at }, { start: at + SPLIT_GAP_SECONDS, end: span.end });
     selected = index;
     video.pause();
     render();
-    saveAll(`Clip ${index + 1} split into clips ${index + 1} and ${index + 2}. Saved.`);
+    saveAll(`Clip ${index + 1} split into clips ${index + 1} and ${index + 2}. Saved. Drag their ends to cut out the time in between.`);
   }
 
   const REVIEW_SECONDS = 2;

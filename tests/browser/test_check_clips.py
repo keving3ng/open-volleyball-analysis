@@ -305,3 +305,40 @@ def test_watching_a_finished_match_saves_nothing(clips: Page, match: Match) -> N
     clips.keyboard.press(" ")
     clips.wait_for_function("video.currentTime > 62.5")
     assert (match.review / "spans.json").read_text() == before
+
+
+def _seek(page: Page, time: float) -> None:
+    page.evaluate("async (time) => { video.pause(); video.currentTime = time;"
+                  " while (video.seeking) await new Promise((next) => setTimeout(next, 10)); }", time)
+
+
+def test_a_clip_splits_at_the_playhead_with_its_labels_and_undo_joins_it_again(clips: Page, match: Match) -> None:
+    whole = _spans(match)[0]
+    touches = {"touches": [{"t": time, "player": "p1"} for time in (6.0, 20.0, 40.0)], "checked": [whole], "unfinished": []}
+    results = {"rallies": [{**whole, "winner": "near", "how": "kill"}]}
+    paths = (match.review / "touches.json", match.review / "rally_outcomes.json")
+    for path, labels in zip(paths, (touches, results), strict=True):
+        path.write_text(json.dumps(labels))
+    _seek(clips, 20.0)
+    with clips.expect_response("**/api/spans"):
+        clips.get_by_role("button", name="Split here").click()
+    first, second, *_ = _spans(match)
+    assert (first["start"], first["end"], second["end"]) == (whole["start"], pytest.approx(20.0), whole["end"])
+    assert first["end"] < second["start"] < first["end"] + 0.01  # the touch at 20 s is in one of them only
+    saved_touches, saved_results = (json.loads(path.read_text()) for path in paths)
+    assert (saved_touches["touches"], saved_touches["checked"]) == (touches["touches"], [first, second])
+    assert saved_results == {"rallies": [{**second, "winner": "near", "how": "kill"}]}
+    with clips.expect_response("**/api/spans"):
+        clips.keyboard.press("z")
+    assert _spans(match)[0] == whole
+    assert [json.loads(path.read_text()) for path in paths] == [touches, results]
+
+
+@pytest.mark.parametrize("time", [6.5, 43.5, 47.0])
+def test_a_split_near_an_end_or_between_clips_is_refused(clips: Page, match: Match, time: float) -> None:
+    # Two clips starting within 1.5 seconds of each other would share their labels.
+    before = _spans(match)
+    _seek(clips, time)
+    clips.keyboard.press("s")
+    expect(clips.locator("#snackbar")).to_contain_text("split")
+    assert _spans(match) == before

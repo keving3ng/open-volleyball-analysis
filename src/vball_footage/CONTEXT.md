@@ -48,6 +48,7 @@ Each line is the start of the module's own docstring. `tests/test_agent_docs.py`
 
 - `court.py`: Map image points to court positions, and a first guess at the court for a person to correct.
 - `court_frame.py`: Find a moment with as few people in view as possible, so the court lines are easy to see when a person fits the court.
+- `empty_court.py`: The court with nobody on it, for fitting it: people stand on the lines, but not on the same spot all match.
 - `court_lines.py`: Find long painted lines on the floor, to show as guides and to snap court corners to while fitting.
 - `known_gym.py`: The court of a video nobody has fitted yet, from another video filmed from the same spot, where a person did fit it.
 - `camera_file.py`: A camera worked out from the lines painted on the floor, for videos where the near corners are out of the picture.

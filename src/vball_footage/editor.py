@@ -59,6 +59,7 @@ from vball_footage.court_frame import FRAME_FILE_NAME, court_frame
 from vball_footage.court_heat import court_heat
 from vball_footage.court_lines import FloorLine, find_floor_lines
 from vball_footage.dead_time import Span
+from vball_footage.empty_court import empty_court
 from vball_footage.ending_guess import guess_endings, guess_winners_by_how
 from vball_footage.export import (
     ExportOptions,
@@ -517,6 +518,8 @@ def make_handler(session: EditorSession, port: int) -> type[BaseHTTPRequestHandl
                 self._send_bytes(json.dumps({"path": path}).encode(), "application/json")
             elif self.path == "/api/outcomes":
                 self._send_saved([files.spans_json.parent / OUTCOMES_FILE_NAME], lambda: _outcomes_page(files))
+            elif self.path.startswith("/api/court/empty"):
+                self._send_empty_court(files, parse_qs(urlsplit(self.path).query).get("t", [""])[0])
             elif self.path == "/api/court/frame":
                 self._send_bytes(json.dumps(_court_frame(files)).encode(), "application/json")
             elif self.path in ("/api/court", "/api/court?guess=1"):
@@ -990,6 +993,17 @@ def make_handler(session: EditorSession, port: int) -> type[BaseHTTPRequestHandl
             payload = [{"start": list(line.start), "end": list(line.end), "support": line.support} for line in lines]
             self._send_bytes(json.dumps({"time": time, "lines": payload}).encode(), "application/json")
 
+        def _send_empty_court(self, files: EditorFiles, time_text: str) -> None:
+            if self._is_for_another_video():
+                self.send_error(409, "Another video is open")
+                return
+            time = _float_or_none(time_text)
+            picture = _empty_court(files, time) if time is not None else None
+            if picture is None:
+                self.send_error(404, "No picture without people there")
+                return
+            self._send_bytes(picture, "image/jpeg")
+
         def _edit_library_video(self, video_id: str) -> None:
             """/edit?video=<id> opens that video, so a reload or a saved link comes back to it. A bare /edit
             moves to the open video's link; an unknown id, or a switch refused mid-render, goes home."""
@@ -1423,10 +1437,21 @@ def court_lines_at(video: Path, time: float) -> list[FloorLine]:
 
 
 def _court_frame(files: EditorFiles) -> dict[str, object]:
-    saved = json.loads(files.spans_json.read_text()) if files.spans_json.exists() else {"spans": []}
-    spans = [(float(span["start"]), float(span["end"])) for span in saved.get("spans", [])]
     cache = files.spans_json.parent / FRAME_FILE_NAME
-    return court_frame(files.proxy, read_trim(files.trim_json), spans, cache)
+    return court_frame(files.proxy, read_trim(files.trim_json), _rallies_so_far(files), cache)
+
+
+def _rallies_so_far(files: EditorFiles) -> list[tuple[float, float]]:
+    """When each clip starts and ends; none before the video is cut."""
+    saved = json.loads(files.spans_json.read_text()) if files.spans_json.exists() else {"spans": []}
+    return [(float(span["start"]), float(span["end"])) for span in saved.get("spans", [])]
+
+
+def _empty_court(files: EditorFiles, time: float) -> bytes | None:
+    """The court without people. The camera moved where we saw it move, and where a person said so by fitting it again."""
+    fits = [(court.valid_from, court.valid_from) for court in read_court_maps(_court_path(files)) or [] if court.valid_from > 0]
+    moves = sorted([*camera_moves(files.proxy, files.spans_json.parent), *fits])
+    return empty_court(files.proxy, time, read_trim(files.trim_json), _rallies_so_far(files), moves)
 
 
 def _float_or_none(text: str) -> float | None:

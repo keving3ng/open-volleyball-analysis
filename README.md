@@ -138,6 +138,10 @@ right together with the others turns red, and a click puts it where they say.
 A video filmed from the same spot as one you fitted before starts with that court, turned to match: look, and press Next.
 **Start over** places the court again from the net, and keeps the old one until you finish.
 
+If people stand on the lines, press **Hide people** (`H`). It puts many moments of the match together, so nearly everyone
+disappears and the floor shows. Place and drag on it as usual. **Show people**, `H` again or moving in the video goes
+back to the normal picture. Anyone who stays in one place all match, such as a referee, stays in the picture.
+
 The court sticks to painted lines close to where you drag (hold Alt to place it freely); **Find lines in this frame**
 (`J`), under **More**, shows all of them. Changes save by themselves. The court is taken to be 18 by 9 m unless you fill in
 its size, also under **More**.

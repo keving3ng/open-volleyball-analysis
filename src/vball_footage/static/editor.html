@@ -425,6 +425,7 @@
   <button id="noAttackLines" hidden title="Ask for the corners, and where the sidelines pass under the net, instead">No 3 m lines here</button>
   <button id="courtEnough" hidden title="Stop here: the rest is worked out, and you can pull its lines onto the paint">That’s all I can see</button>
   <button id="courtCancel" hidden title="Stop, and keep the court as it was (Esc)">Keep the court as it was</button>
+  <button id="hidePeople" title="Put many moments of the match together, so that the lines show where people were standing"><span>Hide people</span></button>
   <button id="goToMove" hidden>Go to where the camera moved</button>
   <button id="courtSave" hidden>Save court</button>
   <button id="undoCourt" title="Nothing to undo" disabled>Undo</button>
@@ -2001,6 +2002,7 @@
     { id: "nextClip", keys: ["Shift+N"], badge: "\u21e7N", label: "Next clip" },
     { id: "nextCheck", keys: ["U"], badge: "U", label: "Next clip to check" },
     { id: "courtLines", keys: ["J"], badge: "J", label: "Court: find the painted lines in this frame" },
+    { id: "hidePeople", keys: ["H"], badge: "H", label: "Court: hide the people, or show them again" },
     { id: "courtCancel", keys: ["Escape"], badge: "Esc", label: "Court: keep it as it was" },
     { id: "playClip", keys: ["C"], badge: "C", label: "Play the clip" },
     { id: "extendStart", keys: ["Q"], badge: "Q", label: "Start 1 s earlier" },
@@ -2110,6 +2112,7 @@
   const MIN_CROSSING_SINE = 0.17;  // lines closer than about 10 degrees are treated as parallel
   const VIEW_PAD = 20;  // room around the picture for the handles at its edge, in frame pixels
   let courtFrameShown = false;
+  let emptyCourt = null;  // the court without people, while it is shown: its picture, and the moment it was asked for at
   const stageWait = document.getElementById("stageWait");
   const reopenedAtMoment = Number(new URLSearchParams(window.location.search).get("t")) > 0;  // stay there, on its own fit
   const courtBar = document.getElementById("courtBar");
@@ -2404,11 +2407,12 @@
   }
 
   function drawCourtStill() {
-    // The frame the video is paused on, drawn once, so the court is fitted on a picture that can't move.
+    // The frame the video is paused on, or the court without people, drawn once, so the court is fitted on a picture
+    // that can't move.
     if (!courtShown || !video.videoWidth) return;
     courtStill.width = video.videoWidth;
     courtStill.height = video.videoHeight;
-    courtStill.getContext("2d").drawImage(video, 0, 0, video.videoWidth, video.videoHeight);
+    courtStill.getContext("2d").drawImage(emptyCourt?.picture ?? video, 0, 0, video.videoWidth, video.videoHeight);
     magnifySelected();
   }
 
@@ -3170,7 +3174,7 @@
 
   function floorLinesOutOfDate() {
     // Lines from another moment can be in the wrong place, once the camera has moved.
-    document.getElementById("courtTime").textContent = clock(video.currentTime);
+    showCourtTime();
     if (!courtShown) return;
     floorLines = [];
     lineCrossings = [];
@@ -3471,6 +3475,7 @@
       clearCourtStage();
       if (viewSearch) courtFrameShown = false;  // looked for again next time
       endViewSearch();
+      showPeople();
       stageWait.replaceChildren();
     }
     document.getElementById("courtToggle").classList.toggle("on", courtShown);
@@ -3540,6 +3545,61 @@
 
   video.addEventListener("seeked", () => {
     if (viewSearch && Math.abs(video.currentTime - viewSearch.time) > SAME_MOMENT_SECONDS) endViewSearch();
+  });
+
+  // ---- The court without people: many moments of the match put together, in place of the frame the video is paused on.
+  // Only asked for by hand, and only until somebody moves in the video. Points are placed on it just the same.
+  const LESS_THAN_A_FRAME = 0.005;  // seconds
+  let peopleSearch = null;  // while it is being made: the moment it is for
+
+  function showCourtTime() {
+    document.getElementById("courtTime").textContent = emptyCourt ? "People hidden" : clock(video.currentTime);
+  }
+
+  function endPeopleSearch() {
+    if (!peopleSearch) return;
+    peopleSearch = null;
+    stageWait.replaceChildren();
+  }
+
+  function showEmptyCourt(shown) {
+    emptyCourt = shown;
+    document.querySelector("#hidePeople span").textContent = emptyCourt ? "Show people" : "Hide people";
+    showCourtTime();
+    drawCourtStill();
+  }
+
+  function showPeople() {
+    endPeopleSearch();
+    if (emptyCourt) showEmptyCourt(null);
+  }
+
+  async function hidePeople() {
+    endViewSearch();
+    const search = { time: video.currentTime };
+    peopleSearch = search;
+    showWorking(stageWait, "Taking the people out of the picture…",
+      { detail: "You can carry on meanwhile.", actions: [["Cancel", endPeopleSearch]] });
+    const videoId = document.documentElement.dataset.video;
+    const headers = videoId ? { "X-Video": encodeURIComponent(videoId) } : {};
+    const response = await fetch(`/api/court/empty?t=${search.time.toFixed(2)}`, { headers }).catch(() => null);
+    const picture = response?.ok ? await response.blob().then(createImageBitmap).catch(() => null) : null;
+    if (peopleSearch !== search) return;  // stopped, or moved on in the video
+    if (!picture) {
+      showFailed(stageWait, "Couldn’t take the people out of the picture here. You can carry on with this one.",
+        [["Try again", hidePeople], ["Close", endPeopleSearch]]);
+      return;
+    }
+    endPeopleSearch();
+    showEmptyCourt({ picture, time: search.time });
+  }
+
+  document.getElementById("hidePeople").addEventListener("click", () => {
+    if (emptyCourt || peopleSearch) showPeople(); else hidePeople();
+  });
+  video.addEventListener("seeked", () => {
+    const since = emptyCourt ?? peopleSearch;
+    if (since && Math.abs(video.currentTime - since.time) > LESS_THAN_A_FRAME) showPeople();
   });
 
   document.getElementById("courtToggle").addEventListener("click", toggleCourt);

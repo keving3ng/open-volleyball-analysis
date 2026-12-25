@@ -27,6 +27,9 @@
   .lineup .ours span { background: #81c995; }
   .lineup .theirs { border-color: #f0a35e; }
   .lineup .theirs span { background: #f0a35e; }
+  .lineup .person.isGuess { border-style: dashed; }
+  .lineup .person.isGuess span { font-style: italic; opacity: 0.85; }
+  .lineup .row input.isGuess, .card .line input.isGuess { font-style: italic; color: #ffdc8c; }
   .lineup .person[aria-pressed="true"] { border-color: #ffdc3c; border-width: 4px; z-index: 1; }
   .lineup .person[aria-pressed="true"] span { background: #ffdc3c; }
   .lineup .closeUpPlace { height: 200px; margin-bottom: 12px; display: flex; align-items: center; justify-content: center; }
@@ -91,7 +94,7 @@
     <button type="button" id="lineupNext"></button>
     <button type="button" id="lineupKeep" class="picked" hidden></button>
     <button type="button" id="lineupAside" hidden></button>
-    <span class="note">Click a person, type their name, press Enter. Position is optional, and fills itself in once only one kind is left on a team. <span id="lineupNote"></span></span>
+    <span class="note">Click a person, type their name, press Enter. Position is optional, and fills itself in once only one kind is left on a team. <span id="lineupGuesses" hidden>Names in italics with a “?” are guesses: Enter if right, or type who it is. </span><span id="lineupNote"></span></span>
   </div>
   <div class="who">
     <div class="picture" id="lineupPicture"><img alt="Both teams at the start of a rally"></div>
@@ -296,6 +299,7 @@
   let opponents = new Set();  // those on the other team known by name
   let positions = {};  // by name: "setter", "outside" and so on, for those whose position was said
   let knowsBoth = false;  // everyone gets a name, not only the person's own team
+  let runTeam = [];  // your team in the game of this run that the guesses come from
   let newcomers = [];  // on the team, but in no other game: nothing to know them by
 
   function drawTeam() {
@@ -680,8 +684,9 @@
     positions = state.positions || {};
     knowsBoth = Boolean(state.knows_both);
     newcomers = state.newcomers || [];
+    runTeam = state.run_team || [];
     drawTeam();
-    document.getElementById("team").open = !state.team && state.named === 0;
+    document.getElementById("team").open = !state.team && state.named === 0 && !(state.cards || []).some((card) => card.from_other_games);
     if (!state.ready) {
       document.getElementById("progress").textContent = "This video needs its players tracked again before people can be grouped.";
       return false;

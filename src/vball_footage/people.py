@@ -255,6 +255,17 @@ def cards_left(clips: list[Clip], name_of: dict[int, str]) -> list[Card]:
     return left
 
 
+def cards_by_guess(clips: list[Clip], guesses: dict[int, str]) -> list[Card]:
+    """One card per person guessed, the most seen first, with every clip guessed to be them."""
+    groups: dict[str, list[Clip]] = defaultdict(list)
+    for clip in _from_average(clips):
+        if clip.track in guesses:
+            groups[guesses[clip.track]].append(clip)
+    cards = [Card(sorted(group, key=lambda clip: -len(clip.times)), _size(group) * SAMPLE_SECONDS, _shirt_hue(group), name)
+             for name, group in groups.items()]
+    return sorted((card for card in cards if card.seconds >= MIN_LEFT_SECONDS), key=lambda card: -card.seconds)
+
+
 def _pictured(clips: list[Clip]) -> list[Clip]:
     """The longest clip, then each time the one least like those picked: a second person on the card shows."""
     steady = [clip for clip in clips if len(clip.times) >= MIN_SEED_SAMPLES] or clips

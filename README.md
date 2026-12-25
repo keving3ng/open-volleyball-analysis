@@ -153,7 +153,9 @@ card in the same bright shirt. If a card shows two people, click the other perso
 taken out gets a guess from the people named so far. Names used before are finished as you type.
 Once everyone in one game of a run has a name (six a side, or your six when the other team is set aside), only the
 people at that run are offered, in all its games; anyone new can still be typed. Games are the same run when their titles
-share a date and name, such as "2026-08-18 · Tuesday run Game 1" and "2026-08-18 · Tuesday run Game 2". A
+share a date and name, such as "2026-08-18 · Tuesday run Game 1" and "2026-08-18 · Tuesday run Game 2".
+The run's other games then start with a guess for each person, in italics with a "?" on the picture. Nothing is saved until you
+press Enter on it. If a card has someone else's pictures on it, click those and press **Split** first. A
 card that is mostly someone you've already named offers their name; press Enter if it's right. The pictured clips
 count as checked; the rest are accepted guesses. Clips that aren't clearly anyone are left unnamed. Fit the court
 first, so spectators get no card.

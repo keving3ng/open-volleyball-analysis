@@ -193,3 +193,18 @@ def test_knowing_both_teams_is_kept_and_leaves_no_way_to_call_someone_a_stranger
     expect(page.locator("#lineupTheirsTitle")).to_have_text("Far side team")
     expect(page.locator("#lineupSides")).to_be_hidden()
     expect(page.locator(".card").first.get_by_role("button", name="Other team")).to_be_hidden()
+
+
+def test_guesses_from_the_runs_other_game_show_as_guesses_and_are_saved_only_by_enter(page: Page, match: Match) -> None:
+    cards = [_card(1) | {"name": "Bo Chen", "from_other_games": True}, _card(2) | {"name": "Ana Lima", "from_other_games": True}]
+    people = [_person(1, 200, "near"), _person(2, 600, "far"), _person(9, 900, "near") | {"guess": "Cy Dunn"}]
+    saved = _open(page, match, {"t": 5.0, "people": people}, knows_both=True, cards=cards, run_team=["Ana Lima"])
+    expect(page.locator("#lineupOursTitle")).to_have_text("Far side team")  # where Ana, on your team in the other game, stands
+    expect(page.locator(".lineup .person.isGuess")).to_have_text(["Bo Chen?", "Ana Lima?", "Cy Dunn?"])
+    assert saved == []
+    page.get_by_label("Name of person 1").click()
+    with page.expect_response("**/api/people/team"):
+        page.keyboard.press("Enter")
+    assert [answer["name"] for answer in saved] == ["Bo Chen"]
+    expect(page.locator(".lineup .person.isGuess")).to_have_text(["Ana Lima?", "Cy Dunn?"])
+    assert _sheet(match) == {"team": [], "opponents": ["Bo Chen"], "positions": {}, "knows_both": True}

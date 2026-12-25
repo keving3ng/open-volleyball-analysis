@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from vball_footage.run_names import names_to_offer, run_of
+from vball_footage.run_names import named_game, names_to_offer, run_of
 from vball_footage.two_teams import TeamSheet, write_sheet
 
 OURS = ["Ana", "Bo", "Cy", "Di", "Eli", "Flo"]
@@ -69,3 +69,11 @@ def test_an_earlier_game_of_the_run_says_who_is_there(tmp_path: Path, sheet: Tea
 def test_someone_new_in_one_game_is_offered_in_the_others(tmp_path: Path) -> None:
     late = _game(tmp_path / "two", ["Zed"])
     assert names_to_offer(_game(tmp_path / "one", [*OURS, *THEIRS], BOTH), [late], EVERYWHERE).names == EVERYWHERE
+
+
+def test_the_last_game_with_both_teams_named_is_learned_from_before_any_with_only_ours(tmp_path: Path) -> None:
+    ours = _game(tmp_path / "ours", OURS, None, (7,))
+    both = [_game(tmp_path / name, [*OURS, *THEIRS], BOTH) for name in ("first", "second")]
+    started = _game(tmp_path / "started", OURS[:2], BOTH)
+    found = [named_game(run) for run in ([*both, ours, started], [ours, started], [started])]
+    assert [game and (game.review, game.is_both_teams) for game in found] == [(both[1], True), (ours, False), None]

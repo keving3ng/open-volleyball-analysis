@@ -18,16 +18,22 @@
     return person.answered ?? person.name ?? cardWith(person)?.answer?.name ?? null;
   }
 
+  function guessFor(person) {
+    // Who their card looks like, or their clip in this picture: only a guess until Enter.
+    return nameOf(person) ? null : cardWith(person)?.name || person.guess || null;
+  }
+
   const needsName = (person) => !nameOf(person) && (knowsBoth || isMine(person));
 
   function sideFrom(still) {
     // From whoever is known already; the near side until then.
-    let near = 0;
+    let near = 0, guessedNear = 0;
     for (const person of still.people) {
       const isOurs = team.has(nameOf(person)), isTheirs = opponents.has(nameOf(person));
       if (isOurs || isTheirs) near += isOurs === (person.side === "near") ? 1 : -1;
+      if (guessFor(person) && runTeam.length) guessedNear += runTeam.includes(guessFor(person)) === (person.side === "near") ? 1 : -1;
     }
-    return near < 0 ? "far" : "near";
+    return (near || guessedNear) < 0 ? "far" : "near";
   }
 
   function cardOf(person) {
@@ -67,7 +73,8 @@
     button.style.height = `${100 * (bottom - top) / PICTURE_HEIGHT}%`;
     button.setAttribute("aria-pressed", String(person === picked));
     button.setAttribute("aria-label", nameOf(person) || `Person ${index + 1}`);
-    const label = Object.assign(document.createElement("span"), { textContent: nameOf(person) || index + 1 });
+    const label = Object.assign(document.createElement("span"), { textContent: nameOf(person) || (guessFor(person) ? `${guessFor(person)}?` : index + 1) });
+    button.classList.toggle("isGuess", Boolean(guessFor(person)));
     button.append(label);
     button.addEventListener("click", () => pick(person));
     return button;
@@ -92,7 +99,12 @@
     const row = Object.assign(document.createElement("div"), { className: "row" });
     row.append(Object.assign(document.createElement("span"), { className: "number", textContent: index + 1 }));
     const input = Object.assign(document.createElement("input"), { maxLength: 60, autocomplete: "off", placeholder: "Name",
-      value: nameOf(person) || cardOf(person).name || "", readOnly: Boolean(person.name) });  // named before the page opened: changed on the next step
+      value: nameOf(person) || guessFor(person) || "", readOnly: Boolean(person.name) });  // named before the page opened: changed on the next step
+    const guess = guessFor(person);
+    if (guess) input.title = "A guess: press Enter if it's right, or type who it is";
+    const showGuess = () => input.classList.toggle("isGuess", guess !== null && input.value === guess);
+    showGuess();
+    input.addEventListener("input", showGuess);
     input.addEventListener("focus", () => markPicked(person));
     input.addEventListener("keydown", (event) => {
       if (event.key !== "Enter" || event.isComposing) return;
@@ -135,6 +147,7 @@
         .filter(([person]) => isMine(person) === isOurs).map(([person, index]) => rowFor(person, index, follows)));
     }
     drawChoices(people);
+    document.getElementById("lineupGuesses").hidden = !people.some(guessFor);
     const keep = document.getElementById("lineupKeep"), unsaid = withoutTeam();
     keep.hidden = unsaid === 0;
     keep.textContent = `These teams are right (${unsaid} not on a team yet)`;
@@ -198,7 +211,7 @@
     if (!name) return;
     const card = cardOf(person);
     card.element.querySelector("input").value = name;
-    const isSaved = await saveAnswer(card, { name });
+    const isSaved = await saveAnswer(card, card.isFromOtherGames ? { name, pictured: [person.track] } : { name });  // only the picture they were seen in counts as checked
     if (!namesUsed.includes(name)) namesUsed.push(name);
     if (!isSaved) {
       person.answered = null;

@@ -75,6 +75,7 @@ from vball_footage.people import (
     Card,
     Clip,
     card_json,
+    cards_by_guess,
     cards_left,
     clips_from,
     person_picture,
@@ -122,7 +123,8 @@ from vball_footage.roster import (
     write_named_boxes,
     write_roster,
 )
-from vball_footage.run_names import names_to_offer, run_of
+from vball_footage.run_guesses import guess_from_game, seen_from_sides
+from vball_footage.run_names import NamedGame, named_game, names_to_offer, run_of
 from vball_footage.shirts import (
     SHIRT_COLOURS_FILE_NAME,
     ShirtMatch,
@@ -161,6 +163,7 @@ from vball_footage.two_teams import (
     write_sheet,
 )
 from vball_footage.whole_file import version_of
+from vball_footage.whole_video import Guess, sure_names
 
 STATIC_DIR = Path(__file__).parent / "static"
 VERSION_HEADER = "X-Version"  # which version of the labels a page changed: see version_of
@@ -243,10 +246,13 @@ class EditorSession:
 
     def names_offered(self, files: EditorFiles) -> dict[str, object]:
         """Whose names to offer in this video's name boxes."""
+        return asdict(names_to_offer(files.spans_json.parent, self.run_with(files), known_names(self.roster_paths())))
+
+    def run_with(self, files: EditorFiles) -> list[Path]:
+        """The review folders of the other games of this video's run."""
         titles = {review: name for _, name, review in self._reviews()}
         review = files.spans_json.parent
-        run = [other for other, title in titles.items() if other != review and run_of(title) == run_of(titles.get(review, ""))]
-        return asdict(names_to_offer(review, run, known_names([folder / ROSTER_FILE_NAME for folder in titles])))
+        return [other for other, title in titles.items() if other != review and run_of(title) == run_of(titles.get(review, ""))]
 
     @property
     def has_library(self) -> bool:
@@ -441,11 +447,11 @@ def make_handler(session: EditorSession, port: int) -> type[BaseHTTPRequestHandl
             elif self.path == "/api/teams":
                 self._send_bytes(json.dumps(_teams_page(files)).encode(), "application/json")
             elif self.path == "/api/people/stills":
-                self._send_bytes(json.dumps({"stills": _lineup(files)}).encode(), "application/json")
+                self._send_bytes(json.dumps({"stills": _lineup(files, session.run_with(files))}).encode(), "application/json")
             elif self.path.startswith("/api/people/still?"):
                 self._send_still(files, parse_qs(urlsplit(self.path).query).get("t", [""])[0])
             elif self.path == "/api/people":
-                self._send_saved([files.spans_json.parent / ROSTER_FILE_NAME], lambda: _people_state(files, session.roster_paths())
+                self._send_saved([files.spans_json.parent / ROSTER_FILE_NAME], lambda: _people_state(files, session.roster_paths(), session.run_with(files))
                                  | session.names_offered(files) | {"video": session.id_of(files)})
             elif self.path == "/api/roster":
                 path = files.spans_json.parent / ROSTER_FILE_NAME
@@ -1146,27 +1152,35 @@ def _people_found(files: EditorFiles) -> _PeopleFound | None:
     return _PeopleFound([clip for clip in clips if clip.track in on_court], name_of, aside)
 
 
-def _people_state(files: EditorFiles, rosters: list[Path]) -> dict[str, object]:
+def _people_state(files: EditorFiles, rosters: list[Path], run: list[Path] | None = None) -> dict[str, object]:
     """Cards for everyone on court not named or set aside yet; not ready until tracked with looks saved."""
     review = files.spans_json.parent
     sheet = read_sheet(review)
-    ticked = sheet.everyone if sheet else []
+    earlier = named_game(run or [])
+    from_run = earlier.names if earlier and not earlier.is_both_teams else []  # their looks tell teammates from strangers
+    ticked = list(dict.fromkeys([*(sheet.everyone if sheet else []), *from_run]))
     sides = {"team": sheet.team if sheet else None, "opponents": sheet.opponents if sheet else [],
-             "positions": sheet.positions if sheet else {}, "knows_both": sheet.knows_both if sheet else False}
+             "positions": sheet.positions if sheet else {}, "knows_both": sheet.knows_both if sheet else bool(earlier and earlier.is_both_teams),
+             "run_team": earlier.sheet.team if earlier and earlier.sheet else []}
     found = _people_found(files)
     if found is None:
         return {"ready": False, "cards": [], "named": 0, "filled": 0, "newcomers": []} | sides
-    cards = cards_left([clip for clip in found.clips if clip.track not in found.aside], found.names)
+    clips = [clip for clip in found.clips if clip.track not in found.aside]
+    guesses = sure_names(_run_guesses(found, review, earlier))
+    cards = [] if guesses else cards_left(clips, found.names)
     known = known_looks([path.parent for path in rosters if path.parent != review]) if ticked else {}
+    if from_run and earlier:
+        known |= known_looks([earlier.review])  # the same day and clothes say more than every other game together
     looks = {name: known[name] for name in ticked if name in known}
-    return {"ready": True, "cards": [card_json(card) | _team_guess(card, review, looks) for card in cards],
+    return {"ready": True, "cards": [card_json(card) | {"from_other_games": True} for card in cards_by_guess(clips, guesses)]
+                                    + [card_json(card) | _team_guess(card, review, looks) for card in cards],
             "named": len(set(found.names.values())),
             "filled": len(still_filled(read_roster(review / ROSTER_FILE_NAME))),
             "newcomers": [name for name in ticked if name not in known]} | sides
 
 
-def _lineup(files: EditorFiles) -> list[dict[str, object]]:
-    """Stills with both teams in them, and who is named already. Empty until players are found and the court is fitted."""
+def _lineup(files: EditorFiles, run: list[Path] | None = None) -> list[dict[str, object]]:
+    """Stills with both teams in them, and who is named already or looks like someone from the run's other games. Empty until players are found and the court is fitted."""
     review = files.spans_json.parent
     maps = read_court_maps(review / COURT_FILE_NAME)
     found = _people_found(files) if maps else None
@@ -1177,7 +1191,9 @@ def _lineup(files: EditorFiles) -> list[dict[str, object]]:
     not_playing = {*roster.not_person, *roster.not_player}
     players = [stretch for stretch in stretches_of(tracks, roster) if int(stretch["id"]) not in not_playing]
     spans = _spans_from(json.loads(files.spans_json.read_text()), "spans")
-    return [{"t": still.t, "people": [asdict(person) | {"name": found.names.get(person.track)} for person in still.people]}
+    guesses = {track: guess.who for track, guess in _run_guesses(found, review, named_game(run or [])).items()}
+    return [{"t": still.t, "people": [asdict(person) | {"name": found.names.get(person.track), "guess": guesses.get(person.track)}
+                                      for person in still.people]}
             for still in lineup_stills(players, spans, maps)]
 
 
@@ -1188,6 +1204,16 @@ def _team_guess(card: Card, review: Path, team: dict[str, np.ndarray]) -> dict[s
     if guess is None:
         return {}
     return {"name": guess.name, "from_other_games": True} if guess.name else {"is_stranger": True}
+
+
+def _run_guesses(found: _PeopleFound, review: Path, earlier: NamedGame | None) -> dict[int, Guess]:
+    """Who the clips without a name show, going by a game of the same run where both teams are named."""
+    game = seen_from_sides(review) if earlier and earlier.is_both_teams else None
+    named = seen_from_sides(earlier.review) if earlier and game else None
+    if game is None or named is None:
+        return {}
+    clips = tuple(clip for clip in found.clips if clip.track not in found.aside)
+    return guess_from_game(clips, frozenset(found.names.items()), game, named)
 
 
 def _roster_page(files: EditorFiles) -> dict[str, object]:

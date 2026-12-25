@@ -61,6 +61,24 @@ def _game_in(review: Path) -> _Game:
     return _Game(known_names([path]), read_sheet(review), bool(read_roster(path).other_team))
 
 
+@dataclass(frozen=True)
+class NamedGame:
+    """A game of the run to know its other games' people from."""
+
+    review: Path
+    names: list[str]
+    sheet: TeamSheet | None
+    is_both_teams: bool  # or only the person's own team
+
+
+def named_game(run: Iterable[Path]) -> NamedGame | None:
+    """The last of these games where everybody has a name, or failing that everybody on the person's own team."""
+    games = [(review, _game_in(review)) for review in run]
+    both = [NamedGame(review, game.named, game.sheet, is_both_teams=True) for review, game in games if game.is_everyone_named]
+    ours = [NamedGame(review, game.named, game.sheet, is_both_teams=False) for review, game in games if game.is_own_team_named]
+    return (both or ours or [None])[-1]
+
+
 def names_to_offer(review: Path, run: Iterable[Path], everywhere: list[str]) -> NamesOffered:
     """`review` is the open video's folder, `run` those of its run's other games, `everywhere` every name in the library."""
     game = _game_in(review)

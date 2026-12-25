@@ -290,6 +290,13 @@ rally to fix its touches, or say it is right as it is.
 **Player stats** shows, from the names given so far, each player's time seen during rallies, how many rallies
 they appear in, and where their feet were on the fitted court (near end at the bottom). Nothing new to label.
 
+### Counting button use
+
+Off unless you ask for it. Start the app with `OPEN_VOLLEYBALL_COUNT_BUTTONS=1` and open `/buttons` (linked from the video
+list) to see, step by step, how often each button was clicked or its key pressed, and how long it was on screen, least used
+first. The counts stay on this computer, in `button_use.json` in the library folder. Nothing typed, no player names and no
+button wording that could hold one is recorded. Delete the file to start again.
+
 ### Scoring against hand labels
 
 Put rallies in `work/review/labels.csv` (`start_seconds,end_seconds,note`, original video clock) and use

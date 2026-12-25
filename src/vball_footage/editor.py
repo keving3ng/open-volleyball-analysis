@@ -27,6 +27,14 @@ from vball_footage.ball_spots import SPOTS_FILE_NAME
 from vball_footage.block_jumps import BlockFinder
 from vball_footage.body_outline import Outliner
 from vball_footage.body_poses import POSES_FILE_NAME, read_body_poses
+from vball_footage.button_report import button_labels, report_page
+from vball_footage.button_use import (
+    USE_FILE_NAME,
+    add_uses,
+    is_counting,
+    read_uses,
+    uses_from,
+)
 from vball_footage.camera_file import CAMERA_FILE_NAME, read_camera
 from vball_footage.camera_moves import camera_moves
 from vball_footage.camera_solver import CameraJob, use_found_camera
@@ -268,6 +276,10 @@ class EditorSession:
     def has_library(self) -> bool:
         return self._library is not None
 
+    @property
+    def library_root(self) -> Path | None:
+        return self._library.root if self._library is not None else None
+
     def library_state(self) -> dict[str, object]:
         if self._library is None:
             return {"library": False, "current": None, "videos": [], "processing": []}
@@ -416,6 +428,8 @@ def make_handler(session: EditorSession, port: int) -> type[BaseHTTPRequestHandl
                 self._send_step_page(route)
             elif route.path in ("/loading.js", "/guide.js", "/newer_version.js", "/dock.js", "/teams.js", "/court_camera.js", "/lineup.js", "/positions.js", "/sound.js"):
                 self._send_bytes((STATIC_DIR / route.path.removeprefix("/")).read_bytes(), "text/javascript; charset=utf-8")
+            elif route.path in ("/button_use.js", "/buttons") and self._use_path() is not None:
+                self._send_button_use(route.path)
             elif route.path == "/api/version":
                 self._send_bytes(json.dumps({"version": app_version(), "video": session.current_video_id()}).encode(), "application/json")
             elif route.path in ("/", "/edit"):  # the editor keeps its view in the query string
@@ -568,6 +582,9 @@ def make_handler(session: EditorSession, port: int) -> type[BaseHTTPRequestHandl
             """POST /api/render renders the clips as last saved; POST /api/open switches library video."""
             if not self._host_allowed() or not self._origin_allowed():
                 self.send_error(403)
+                return
+            if self.path == "/api/button_use":  # from any page, about no video in particular
+                self._count_buttons()
                 return
             if self.path == "/api/open":
                 self._open_video()
@@ -732,6 +749,31 @@ def make_handler(session: EditorSession, port: int) -> type[BaseHTTPRequestHandl
                 self.send_error(409, "Cannot open that video now")
                 return
             self._send_bytes(b'{"opened": true}', "application/json")
+
+        def _use_path(self) -> Path | None:
+            """Where button use is counted, or None when it isn't."""
+            root = session.library_root
+            return root / USE_FILE_NAME if root is not None and is_counting() else None
+
+        def _send_button_use(self, asked: str) -> None:
+            path = self._use_path()
+            if path is None or asked == "/button_use.js":
+                self._send_bytes((STATIC_DIR / "button_use.js").read_bytes(), "text/javascript; charset=utf-8")
+                return
+            page = report_page(*read_uses(path), button_labels(STATIC_DIR))
+            self._send_bytes(page.encode(), "text/html; charset=utf-8")
+
+        def _count_buttons(self) -> None:
+            path = self._use_path()
+            if path is None:
+                self.send_error(404)
+                return
+            uses = uses_from(self._read_json()) if self._is_json() else None
+            if uses is None:
+                self.send_error(400)
+                return
+            add_uses(path, uses)
+            self._send_bytes(b"{}", "application/json")
 
         def _read_payload(self) -> dict[str, object] | None:
             length = int(self.headers.get("Content-Length", "0"))
@@ -979,6 +1021,8 @@ def make_handler(session: EditorSession, port: int) -> type[BaseHTTPRequestHandl
         def _send_page(self, name: str, about_video: str = "") -> None:
             version = app_version()  # first: an update landing in between must make this page out of date
             page = (STATIC_DIR / name).read_text().replace("<html ", f'<html data-version="{version}" {about_video}', 1)
+            if self._use_path() is not None:  # ahead of the page's own scripts, to hear keys before they do
+                page = page.replace("<title>", '<script src="/button_use.js"></script><title>', 1)
             self._send_bytes(page.encode(), "text/html; charset=utf-8")
 
         def _is_for_another_video(self) -> bool:

@@ -54,6 +54,8 @@ The library finds every `review/` folder under `work/`:
 | `ground_truth_<labeller>_<date>.json` | a frozen copy of hand-corrected `spans.json`, never edited again |
 | `title.txt` | library title, `N · name`; N is the labelling order |
 
+`work/button_use.json` counts how often each button is used, only with `OPEN_VOLLEYBALL_COUNT_BUTTONS` set (`button_use.py`).
+
 `work/benchmark.json` lists the labelled videos the scoring command reads (format in `benchmark.py`).
 New label files follow the same rule as ground truth: a dated file beside the clips, frozen once used for scoring.
 

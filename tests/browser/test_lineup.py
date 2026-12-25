@@ -238,3 +238,15 @@ def test_with_just_my_team_a_second_click_only_takes_someone_off_it(page: Page, 
     name.click()
     expect(name).to_have_text("Ana Lima")
     expect(name).to_have_attribute("aria-pressed", "false")
+
+
+def test_emptying_a_name_box_takes_the_name_off(page: Page, match: Match) -> None:
+    saved = _open(page, match, FIRST)
+    _name(page, "Ana Lima")
+    box = page.get_by_label("Name of person 1")
+    box.fill("")
+    with page.expect_response("**/api/people/team"):
+        box.press("Enter")
+    assert "name" not in saved[-1] and saved[-1]["tracks"] == [1, 11]
+    expect(box).to_have_value("")
+    assert _sheet(match)["team"] == []

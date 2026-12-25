@@ -217,8 +217,24 @@
       person.answered = name;
       putOnSide(name, isMine(person));
     }
+    const isTakenOff = !name && Boolean(person.answered) && person.input.value === "";
+    if (isTakenOff) {
+      team.delete(person.answered);
+      opponents.delete(person.answered);
+      delete positions[person.answered];
+      person.answered = null;
+      person.draft = "";
+    }
     draw();
     if (next) pick(next);
+    if (isTakenOff) {
+      const card = cardOf(person);
+      card.element.querySelector("input").value = "";
+      if (!await saveAnswer(card, {})) return;
+      draw();
+      await saveSides();
+      return;
+    }
     if (!name) return;
     const card = cardOf(person);
     card.element.querySelector("input").value = name;

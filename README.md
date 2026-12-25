@@ -136,7 +136,8 @@ from **Label rallies**. **On court** lists every clip they were seen in as well.
 video of that player's clips, saved to `player_exports/` in the library folder.
 
 Running the full process again re-cuts the clips and replaces hand edits. Press `?` in the editor for
-every keyboard shortcut.
+every keyboard shortcut. Undo for clips, names and touches still works after a reload, in the same tab, as long as
+nothing else has changed them since.
 
 ### Working out the camera (optional)
 
@@ -186,7 +187,8 @@ side's boxes, with anything typed in them. Name anyone you know there, and say w
 once only one kind of position is left on a team of six (two outsides, two middles, a setter, an opposite), the rest
 show it in italics until you choose otherwise.
 Below it, the page shows one card per person, most seen first, each with pictures from their most different clips.
-Type a name and press Enter, and every clip on the card gets it. **Other team** sets a card aside with every other
+Type a name and press Enter, and every clip on the card gets it.
+Empty the box and press Enter to take it off again. **Other team** sets a card aside with every other
 card in the same bright shirt. If a card shows two people, click the other person's pictures and press **Split**: whoever was
 taken out gets a guess from the people named so far. Names used before are finished as you type.
 Once everyone in one game of a run has a name (six a side, or your six when the other team is set aside), only the

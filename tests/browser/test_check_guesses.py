@@ -164,3 +164,26 @@ def test_the_bigger_view_shows_boxes_at_once_and_the_outline_when_it_is_ready(gu
     guesses.wait_for_timeout(200)
     held[0].fulfill(body=PIXEL, content_type="image/svg+xml")
     expect(picture).not_to_have_attribute("src", re.compile("quick=1"))
+
+
+def test_cleared_names_can_be_brought_back_after_a_reload(guesses: Page, match: Match) -> None:
+    _open(guesses, match)
+    before = _roster(match)["players"]
+    guesses.on("dialog", lambda dialog: dialog.accept())
+    guesses.locator("#rosterBar summary").click()
+    with guesses.expect_response("**/api/roster"):
+        guesses.click("#clearNames")
+    assert not _roster(match)["players"]
+    guesses.reload()
+    expect(guesses.locator("#undoNames")).to_be_enabled()
+    with guesses.expect_response(lambda response: response.request.method == "PUT" and "/api/roster" in response.url):
+        guesses.click("#undoNames")
+    assert _roster(match)["players"] == before
+
+
+def test_with_every_name_cleared_it_says_to_name_someone_not_that_all_is_checked(guesses: Page, match: Match) -> None:
+    _open(guesses, match)
+    guesses.on("dialog", lambda dialog: dialog.accept())
+    guesses.locator("#rosterBar summary").click()
+    guesses.click("#clearNames")
+    expect(guesses.locator("#reviewTitle")).to_contain_text("Nobody is named yet")

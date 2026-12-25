@@ -344,6 +344,7 @@
     showWorking(title, "Getting the rallies ready…");
     if (!await readRallies()) { showFailed(title, "The rallies could not be loaded.", [["Try again", load]]); return; }
     drawHowButtons();
+    bringBackUndo();
     if (!rallies.length) { document.getElementById("touchTitle").textContent = "No rallies: check the clips first"; return; }
     const firstOpen = rallies.findIndex((rally) => !isDone(rally));
     const address = new URLSearchParams(window.location.search);
@@ -628,7 +629,7 @@
     showBallMark(false);
     showTitle(unnamed
       ? `${unnamed} unnamed ${unnamed === 1 ? "touch" : "touches"} will be left out. Click one on the timeline to name it.`
-      : "Touches named. Press T at any that was missed.");
+      : "Touches named. Press A at any that was missed.");
     drawResult();
     slideTo("resultStep");
     loopRallyFrom(item && !rally.checked ? item.t : rally.start);
@@ -758,7 +759,10 @@
       const saved = Boolean(response && response.ok);
       savesLeft -= 1;
       notSaved = (response && WHY_NOT_SAVED[response.status]) || EDITOR_GONE;
-      if (saved) await keepVersions(response);
+      if (saved) {
+        await keepVersions(response);
+        keepUndo();
+      }
       return saved;
     });
     return lastSave;
@@ -905,7 +909,7 @@
     const item = items[focus];
     drawServeError();
     if (!item) {
-      showTitle("No touches found in this rally: add any with T, then press D");
+      showTitle("No touches found in this rally: add any with A, then press D");
       drawTouchers({ choices: [] });
       return;
     }
@@ -1801,6 +1805,38 @@
   const redoSteps = [];
   window.canUndo = () => undoSteps.length > 0;
   let undoWhenFinished = false;  // pressed while a finished rally was still being saved
+
+  const KEPT_UNDO_KEY = `undo-rallies-${document.documentElement.dataset.video}`;
+  const KEPT_UNDO_PATHS = ["/api/touches", "/api/outcomes"];
+  let isUndoBroughtBack = false;
+
+  function keepUndo() {
+    if (!isUndoBroughtBack) return;
+    const kept = (steps) => steps.slice(steps.findLastIndex((step) => step.from) + 1).map(({ rally, labels, ...step }) => {
+      const { touches, left = null, checked, winner = null, how = null } = labels;
+      return { ...step, start: rally.start, end: rally.end, labels: { touches, left, checked, winner, how } };
+    });
+    const whole = { versions: KEPT_UNDO_PATHS.map((path) => versions[path]), undo: kept(undoSteps), redo: kept(redoSteps) };
+    try {
+      sessionStorage.setItem(KEPT_UNDO_KEY, JSON.stringify(whole));
+    } catch (error) {
+      if (error.name !== "QuotaExceededError") throw error;
+      sessionStorage.removeItem(KEPT_UNDO_KEY);
+    }
+  }
+
+  function bringBackUndo() {
+    if (isUndoBroughtBack) return;
+    isUndoBroughtBack = true;
+    const kept = JSON.parse(sessionStorage.getItem(KEPT_UNDO_KEY) || "null");
+    if (!kept || KEPT_UNDO_PATHS.some((path, index) => versions[path] !== kept.versions[index])) return;
+    for (const [steps, saved] of [[undoSteps, kept.undo], [redoSteps, kept.redo]]) {
+      const found = saved.map(({ start, end, ...step }) => ({ ...step, rally: rallyAt({ start, end }) }));
+      steps.push(...found.slice(found.findLastIndex((step) => !step.rally) + 1));
+    }
+  }
+
+  window.addEventListener("pagehide", () => { if (!savesLeft && !isUnsaved) keepUndo(); });
 
   function labelsNow() {
     const rally = rallies[current];

@@ -112,3 +112,37 @@ def test_a_new_change_forgets_what_was_undone(rally: Page) -> None:
     changed = _labels(rally)
     _press(rally, "ControlOrMeta+Shift+z")
     assert _labels(rally) == changed
+
+
+def test_a_removed_touch_can_still_be_taken_back_after_a_reload(rally: Page) -> None:
+    rally.evaluate("focusOn(2)")
+    before = _labels(rally)["players"]
+    _press(rally, "1")
+    named = _labels(rally)["players"]
+    _press(rally, "Delete")
+    rally.reload()
+    rally.wait_for_function("items.length > 0 && video.readyState >= 2")
+    _press(rally, "ControlOrMeta+z")
+    assert _labels(rally)["players"] == named
+    _press(rally, "ControlOrMeta+z")
+    assert _labels(rally)["players"] == before
+
+
+def test_undo_kept_over_a_reload_leaves_labels_changed_elsewhere_alone(rally: Page, match: Match) -> None:
+    _press(rally, "1")
+    path = match.review / "touches.json"
+    changed = json.loads(path.read_text())
+    changed["touches"][0]["player"] = "p2"
+    rally.goto("about:blank")
+    path.write_text(json.dumps(changed))
+    rally.goto(match.rallies_page)
+    rally.wait_for_url("**/rallies?*step=rallies*")
+    rally.wait_for_function("items.length > 0 && video.readyState >= 2")
+    _press(rally, "ControlOrMeta+z")
+    assert json.loads(path.read_text()) == changed
+
+
+def test_the_words_for_adding_a_touch_name_its_key(rally: Page) -> None:
+    for _ in range(rally.evaluate("items.length")):
+        _press(rally, "1")
+    expect(rally.locator("#touchTitle")).to_contain_text("Press A at any that was missed")

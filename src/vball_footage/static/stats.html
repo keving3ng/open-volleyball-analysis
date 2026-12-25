@@ -464,7 +464,7 @@
       const { rally, touch } = moment;
       const score = rally.score?.join("–") || "";
       const cells = touch ? [`Rally ${rally.number}`, touchText(touch), `${clock(touch.t)} · ${score}`]
-        : [`Rally ${rally.number}`, resultText(rally), `${clock(rally.start)} · ${rally.touches.length ? `${rally.touches.length} touches · ` : ""}${score}`];
+        : [`Rally ${rally.number}`, resultText(rally), `${clock(rally.start)} · ${rally.touches.length ? `${rally.touches.length} ${rally.touches.length === 1 ? "touch" : "touches"} · ` : ""}${score}`];
       const row = element("button", {}, cells.map((text, index) => element("span", { className: ["where", "", "result"][index], textContent: text })));
       row.addEventListener("click", () => { row.blur(); playStretch(moment.stretch, true, moment.start); });
       return element("li", {}, [row]);

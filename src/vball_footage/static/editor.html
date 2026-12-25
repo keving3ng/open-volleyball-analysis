@@ -1171,6 +1171,40 @@
 
   // Clip edits: every save first records the state as it was at the previous save.
   const undoHistory = [];
+
+  const KEPT_UNDO_KEY = `undo-editor-${document.documentElement.dataset.video}`;
+  const keptUndo = JSON.parse(sessionStorage.getItem(KEPT_UNDO_KEY) || "null");
+  const broughtBack = new Set();
+  if (keptUndo) undoOrder.push(...keptUndo.order);
+
+  function bringBackUndo(path, history) {
+    if (broughtBack.has(path)) return;
+    broughtBack.add(path);
+    const kept = keptUndo?.histories[path];
+    if (kept && kept.version === versions[path]) history.unshift(...kept.steps);
+    renderUndo();
+  }
+
+  function keepUndo() {
+    const histories = {};
+    for (const [path, history] of [["/api/spans", undoHistory], ["/api/roster", rosterHistory]]) {
+      if (broughtBack.has(path)) histories[path] = { version: versions[path], steps: [...history] };
+      else if (keptUndo?.histories[path]) histories[path] = keptUndo.histories[path];
+    }
+    for (;;) {
+      try {
+        sessionStorage.setItem(KEPT_UNDO_KEY, JSON.stringify({ order: undoOrder, histories }));
+        return;
+      } catch (error) {
+        if (error.name !== "QuotaExceededError") throw error;
+        const longest = Object.values(histories).sort((first, second) => second.steps.length - first.steps.length)[0];
+        if (!longest?.steps.length) { sessionStorage.removeItem(KEPT_UNDO_KEY); return; }
+        longest.steps = longest.steps.slice(Math.ceil(longest.steps.length / 2));
+      }
+    }
+  }
+
+  window.addEventListener("pagehide", keepUndo);
   const MAX_UNDO = 100;
   let lastSaved = null;
 
@@ -1193,6 +1227,10 @@
       button.disabled = !undoOrder.length && !placing?.answers.length && !(placing && !courtMap.isNew);
       button.title = undoOrder.length ? `Undo the last change (${undoOrder.length} left). Cmd/Ctrl+Z` : "Nothing to undo";
     }
+  }
+
+  function undoGoesTo(clip) {
+    if (undoHistory.length) undoHistory[undoHistory.length - 1].selected = clip;
   }
 
   async function saveAll(successMessage, recordUndo = true) {
@@ -1233,7 +1271,10 @@
     // Null when the server didn't answer.
     const headers = { "Content-Type": "application/json", ...(versions[path] ? { "X-Version": versions[path] } : {}) };
     const response = await fetch(path, { method: "PUT", headers, body, ...options }).catch(() => null);
-    if (response?.ok) versions[path] = response.headers.get("X-Version");
+    if (response?.ok) {
+      versions[path] = response.headers.get("X-Version");
+      keepUndo();
+    }
     return response;
   }
 
@@ -1433,6 +1474,7 @@
     if (!reviewedKeys.has(key)) {
       reviewedKeys.add(key);
       saveAll(`Clip ${selected + 1} marked reviewed.`);
+      undoGoesTo(selected);
     }
     goToNextCheck();
   }
@@ -1770,6 +1812,7 @@
     if (selected >= 0) requestSeek(autoSpans[selected].start);
     showSelectedClip();
     saveAll(`Clip ${number} marked not a clip. Undo brings it back.`);
+    undoGoesTo(number - 1);
     if (!autoSpans.length) return;
     selected -= 1;  // the clip after the one taken out can itself be next to check
     if (autoSpans.some(needsCheck)) selectNextCheck(span.end);
@@ -4091,9 +4134,10 @@
     reviewSkipped.clear();
     document.getElementById("reviewTiles").replaceChildren();
     document.getElementById("guessDialog").classList.add("nobodyLeft");
-    document.getElementById("reviewTitle").textContent = left
-      ? "You've been through everyone. Pick a player on the right to go through the pictures you left."
-      : "Nothing left to check. Go on with the button at the top.";
+    let says = "Nothing left to check. Go on with the button at the top.";
+    if (left) says = "You've been through everyone. Pick a player on the right to go through the pictures you left.";
+    else if (!roster.players.length) says = "Nobody is named yet. Name someone in Name everyone, then check the guesses here.";
+    document.getElementById("reviewTitle").textContent = says;
   }
 
   async function acceptRally(preferredPlayerId = null) {
@@ -4732,11 +4776,12 @@
   }
 
   function clearNames() {
-    if (!confirm("Remove every name, skip and split in this video? Undo can bring them back until you reload.")) return;
+    if (!confirm("Remove every name, skip and split in this video? Undo can bring them back until you close this tab.")) return;
     roster = { players: [], splits: [], not_named: [], skipped: [], accepted: [], mixed: [], not_person: [], not_player: [], removed: [], bad_boxes: [], not_them: [], joined: {}, batch_checked: [], drawn: [], other_team: [], filled: [] };
     clearSelection();
     if (playerTracks) rebuildTracks();  // splits may have changed
-    saveRoster();
+    const saved = saveRoster();
+    if (onGuessPage()) saved.then(() => acceptRally());
     showSnackbar("All names cleared. Undo brings them back.");
   }
 
@@ -5683,6 +5728,7 @@
     roster.other_team = roster.other_team || [];
     roster.filled = roster.filled || [];
     savedRoster = JSON.stringify(roster);
+    bringBackUndo("/api/roster", rosterHistory);
     await refreshKnownNames();
     if (playerTracks) rebuildTracks();
     return true;
@@ -6037,6 +6083,7 @@
       end: typeof data.trim_end === "number" ? data.trim_end : duration,
     };
     lastSaved = snapshot("");  // what the first undo goes back to, so only once everything is loaded
+    bringBackUndo("/api/spans", undoHistory);
     showPanel(false);
     const savedTime = Number(new URLSearchParams(window.location.search).get("t"));
     if (autoSpans.length && !(savedTime > 0)) selectClip(0, true);

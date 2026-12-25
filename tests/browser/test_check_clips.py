@@ -342,3 +342,32 @@ def test_a_split_near_an_end_or_between_clips_is_refused(clips: Page, match: Mat
     clips.keyboard.press("s")
     expect(clips.locator("#snackbar")).to_contain_text("split")
     assert _spans(match) == before
+
+
+@pytest.mark.parametrize("key", ["l", "x"])
+def test_undo_goes_back_to_the_clip_that_was_answered(match: Match, page: Page, key: str) -> None:
+    _nothing_reviewed(match)
+    match.forget("roster.json")
+    (match.review / "guide.json").write_text(json.dumps({"finished": ["trim"]}))
+    page.goto(f"{match.address}/edit?video={VIDEO_ID}&step=clips")
+    expect(page.locator("#clipText")).to_contain_text("1 of 3")
+    page.locator("#ffwdToggle").uncheck()
+    with page.expect_response("**/api/spans"):
+        page.keyboard.press("l")
+    expect(page.locator("#clipText")).to_contain_text("2 of 3")
+    with page.expect_response("**/api/spans"):
+        page.keyboard.press(key)
+    with page.expect_response("**/api/spans"):
+        page.keyboard.press("z")
+    expect(page.locator("#clipText")).to_contain_text("2 of 3")
+
+
+def test_a_clip_marked_not_a_clip_can_still_be_brought_back_after_a_reload(clips: Page, match: Match) -> None:
+    before = _spans(match)
+    with clips.expect_response("**/api/spans"):
+        clips.keyboard.press("x")
+    clips.reload()
+    expect(clips.locator("#undo")).to_be_enabled()
+    with clips.expect_response("**/api/spans"):
+        clips.keyboard.press("z")
+    assert _spans(match) == before

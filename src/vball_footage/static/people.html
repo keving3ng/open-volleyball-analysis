@@ -552,7 +552,12 @@
   }
 
   async function nameCard(card, typed) {
-    if (!typed) { focusNext(card); return; }
+    if (!typed) {
+      const isTakenOff = Boolean(card.answer?.name);
+      focusNext(card);
+      if (isTakenOff && await saveAnswer(card, {})) guessAgain();
+      return;
+    }
     const name = spelled(typed);
     card.element.querySelector("input").value = name;
     card.entered = name;

@@ -164,3 +164,7 @@ def test_a_video_where_nobody_was_found_near_the_ball_still_opens(page: Page, ma
     write_colours(nobody, np.zeros((0, PARTS, 3)), match.review / "clothing_colours.npz")
     _open(page, match)
     expect(page.locator("#moments li")).to_have_count(3)
+
+
+def test_a_rally_of_one_touch_says_touch(view: Page) -> None:
+    expect(view.locator("#moments li").nth(2)).to_contain_text("1 touch ·")

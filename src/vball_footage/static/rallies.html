@@ -1331,11 +1331,26 @@
     drawTouch();
   }
 
+  function isFillable(item) {
+    const index = items.indexOf(item);
+    const isSoon = index > 0 && item.t - items[index - 1].t < FILL_GAP_SECONDS;
+    return isSureOf(item) && !isSoon && !ballDisagrees(item);
+  }
+
+  function carryFrom(index) {
+    // A touch before these was named or taken out, so work out again what was filled in from there, in order. At the
+    // first one no longer sure, ask: naming it carries on. Names a person gave are never changed.
+    for (const item of items.slice(index)) {
+      if (item.player !== undefined || item.expected === undefined) continue;
+      if (!isFillable(item)) { item.expected = undefined; return; }
+      item.expected = guessesFor(item)[0];
+    }
+  }
+
   function startPassing() {
     const item = items[focus];
     const wasPassing = isPassing;
-    const isSoon = focus > 0 && item.t - items[focus - 1].t < FILL_GAP_SECONDS;
-    isPassing = isFilling && !cameFromCheck() && isOpen(item) && isSureOf(item) && !isSoon && !ballDisagrees(item);
+    isPassing = isFilling && !cameFromCheck() && isOpen(item) && isFillable(item);
     if (isPassing && !wasPassing) requestAnimationFrame(watchTouchPass);
     showLoop();
   }
@@ -1615,6 +1630,7 @@
     if (!item) return;
     rememberStep();
     item.player = playerId;
+    carryFrom(focus + 1);
     save();
     moveOn();  // without waiting for the save: the next key is for the next touch
   }
@@ -1624,6 +1640,7 @@
     if (!items[focus]) return;
     rememberStep();
     items.splice(focus, 1);
+    carryFrom(focus);
     save();
     const next = items.findIndex(isOpen);
     focusOn(next >= 0 ? next : focus);

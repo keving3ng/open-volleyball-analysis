@@ -259,7 +259,9 @@ there, or `A` to add a new one. The timeline gives every second the same room, s
 scrolls; pinch it, or press `-` and `=`, to zoom.
 
 **Fill in sure touches** (`P`) is quicker. The rally plays on through the touches we're sure of, fills in their names with a
-dashed border, and stops at the rest. When a name is wrong, press the right key before the next touch starts. On four labelled
+dashed border, and stops at the rest. When a name is wrong, press the right key before the next touch starts. If you go
+back and change or remove an earlier touch, the names filled in after it are worked out again, and it asks where it is no
+longer sure; names you gave stay, and one undo puts everything back. On four labelled
 games this would take 43% fewer key presses, with 93% of the names filled in right, so watch as it plays. Leave it off for a
 game you mean to test the guesses on.
 With `OPEN_VOLLEYBALL_NET_SIDE` set (see `net_side.py`), it also stops where the ball's flight puts a touch on the other

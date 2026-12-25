@@ -171,12 +171,13 @@ from vball_footage.two_teams import (
     sheet_from,
     write_sheet,
 )
-from vball_footage.whole_file import all_or_none, version_of
+from vball_footage.whole_file import all_or_none, version_of, write_whole
 from vball_footage.whole_video import Guess, sure_names
 
 STATIC_DIR = Path(__file__).parent / "static"
 VERSION_HEADER = "X-Version"  # which version of the labels a page changed: see version_of
 STALE = 412
+TRIMMED_FILE_NAME = "trimmed_clips.json"  # what the trim dropped or cut, so widening it brings them back
 VIDEO_HEADER = "X-Video"  # the id of the video a page is saving for
 CHUNK_BYTES = 1024 * 1024
 RANGE_PATTERN = re.compile(r"bytes=(\d*)-(\d*)")
@@ -1041,7 +1042,15 @@ def _valid_payload(payload: object) -> bool:
     reviewed = payload.get("reviewed", [])
     if not isinstance(spans, list) or not isinstance(rejected, list) or not isinstance(reviewed, list):
         return False
+    trimmed = payload.get("trimmed", [])
+    if not isinstance(trimmed, list) or not all(_valid_trimmed(clip) for clip in trimmed):
+        return False
     return all(_valid_span(span) for span in spans + rejected + reviewed)
+
+
+def _valid_trimmed(clip: object) -> bool:
+    """A clip the trim dropped ("now" is null) or cut ("now" is what is left of it)."""
+    return _valid_span(clip) and (clip.get("now") is None or _valid_span(clip["now"]))
 
 
 def _valid_span(span: object) -> bool:
@@ -1537,6 +1546,13 @@ def _write_clips(files: EditorFiles, payload: dict[str, object]) -> None:
     write_trim_json(duration, float(payload["trim_start"]), float(payload["trim_end"]), files.trim_json)
     write_spans_json(_spans_from(payload, "spans"), duration, files.spans_json,
                      rejected=_spans_from(payload, "rejected"), reviewed=_spans_from(payload, "reviewed"))
+    if "trimmed" in payload:
+        write_whole(files.spans_json.parent / TRIMMED_FILE_NAME, json.dumps(payload["trimmed"]) + "\n")
+
+
+def _read_trimmed(review: Path) -> list[dict[str, object]]:
+    path = review / TRIMMED_FILE_NAME
+    return json.loads(path.read_text()) if path.exists() else []
 
 
 def _write_shown_outcomes(files: EditorFiles, outcomes: list[RallyOutcome]) -> None:
@@ -1555,7 +1571,7 @@ def _write_moved_clips(files: EditorFiles, payload: dict[str, object]) -> None:
     review = files.spans_json.parent
     touches_path, outcomes_path = review / TOUCHES_FILE_NAME, review / OUTCOMES_FILE_NAME
     before = _saved_spans(files)
-    with all_or_none(files.spans_json, files.trim_json, touches_path, outcomes_path):
+    with all_or_none(files.spans_json, files.trim_json, review / TRIMMED_FILE_NAME, touches_path, outcomes_path):
         _write_clips(files, payload)
         moved = moved_clips(before, _saved_spans(files))
         outcomes, touches = read_outcomes(outcomes_path), read_touches(touches_path)
@@ -1614,6 +1630,7 @@ def _read_state(files: EditorFiles) -> str:
         "trim_end": trim[1],
         "spans": spans,
         "rejected": saved.get("rejected", []),
+        "trimmed": _read_trimmed(files.spans_json.parent),
         "reviewed": saved.get("reviewed", []),
         "check": clips_to_check(files.spans_json.parent, files.ball_track, saved),
         "unsure": unsure_clips(files.ball_track, spans, saved.get("reviewed", [])),

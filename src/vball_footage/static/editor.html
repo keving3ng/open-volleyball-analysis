@@ -699,6 +699,7 @@
   let activeTrim = "start";
   let selected = -1;
   let rejectedSpans = [];
+  let trimmedClips = [];  // what the trim dropped or cut: {start, end} as it was, and `now` as cut, null when dropped
   let adjusting = false;
   let adjustBackup = null;
   const clipHandles = { start: document.getElementById("clipHandleStart"), end: document.getElementById("clipHandleEnd") };
@@ -1162,6 +1163,7 @@
       spans: autoSpans.map((span) => ({ ...span })),
       rejected: rejectedSpans.map((span) => ({ ...span })),
       reviewed: [...reviewedKeys],
+      trimmed: [...trimmedClips],
       selected: selected,
     };
   }
@@ -1187,7 +1189,7 @@
     const reviewed = autoSpans.filter((span) => reviewedKeys.has(spanKey(span)));
     const body = JSON.stringify({
       duration: duration, trim_start: trim.start, trim_end: trim.end, spans: autoSpans, rejected: rejectedSpans,
-      reviewed: reviewed,
+      reviewed: reviewed, trimmed: trimmedClips,
     });
     clipsSaving = clipsSaving.then(() => sendClips(body));
     const isSaved = await clipsSaving;
@@ -1280,8 +1282,12 @@
     // Clips wholly outside the trim go to "not a clip"; ones crossing its ends are cut at them.
     const outside = autoSpans.filter((span) => span.end <= trim.start || span.start >= trim.end);
     rejectedSpans.push(...outside);
-    autoSpans = autoSpans.filter((span) => !outside.includes(span))
-      .map((span) => ({ ...span, start: Math.max(span.start, trim.start), end: Math.min(span.end, trim.end) }));
+    trimmedClips.push(...outside.map(({ start, end }) => ({ start, end, now: null })));
+    autoSpans = autoSpans.filter((span) => !outside.includes(span)).map((span) => {
+      const now = { start: Math.max(span.start, trim.start), end: Math.min(span.end, trim.end) };
+      if (now.start !== span.start || now.end !== span.end) trimmedClips.push({ start: span.start, end: span.end, now });
+      return { ...span, ...now };
+    });
     selected = Math.min(selected, autoSpans.length - 1);
     render();
     return outside.length;
@@ -1294,23 +1300,28 @@
     const response = await fetch("/api/outcomes").catch(() => null);
     const labelled = response?.ok ? (await response.json()).rallies.filter((rally) => rally.winner) : [];
     const count = touched.filter((span) => labelled.some((rally) => rally.start === span.start && rally.end === span.end)).length;
-    return !count || confirm(`This trim drops or shortens ${count} ${count === 1 ? "rally that has a result" : "rallies that have results"}. Results are kept, and widening the trim brings dropped clips back. Trim anyway?`);
+    return !count || confirm(`This trim drops or shortens ${count} ${count === 1 ? "rally that has a result" : "rallies that have results"}. Results are kept, and widening the trim brings the clips back. Trim anyway?`);
   }
 
-  function bringBackTrimmedClips() {
-    // Clips the saved trim had left out altogether come back once the trim takes them in again.
-    const before = lastSaved?.trim;
-    if (!before) return 0;
-    const back = rejectedSpans.filter((span) => (span.end <= before.start || span.start >= before.end) && span.start >= trim.start && span.end <= trim.end);
-    rejectedSpans = rejectedSpans.filter((span) => !back.includes(span));
-    autoSpans = [...autoSpans, ...back].sort((first, second) => first.start - second.start);
-    render();
-    return back.length;
+  function undoTrimCuts() {
+    // Every clip the trim dropped or cut is as it was again, for the new trim to apply afresh. One edited, or
+    // brought back by hand, since then is left as the person has it; so is one marked "not a clip" by hand.
+    for (const { start, end, now } of trimmedClips) {
+      const list = now ? autoSpans : rejectedSpans;
+      const at = list.findIndex((span) => spanKey(span) === spanKey(now || { start, end }));
+      if (at < 0) continue;
+      list.splice(at, 1);
+      autoSpans.push({ start, end });
+    }
+    trimmedClips = [];
+    autoSpans.sort((first, second) => first.start - second.start);
   }
 
   async function saveTrim() {
     if (!await isTrimAgreed()) return false;
-    const back = bringBackTrimmedClips();
+    const before = autoSpans.length;
+    undoTrimCuts();
+    const back = Math.max(0, autoSpans.length - before);
     const dropped = dropClipsOutsideTrim();
     const note = [dropped && `${dropped} clip${dropped === 1 ? "" : "s"} outside it dropped.`, back && `${back} brought back.`].filter(Boolean);
     return saveAll(["Saved trim.", ...note].join(" "));
@@ -1757,6 +1768,7 @@
     trim = { ...previous.trim };
     autoSpans = previous.spans;
     rejectedSpans = previous.rejected;
+    trimmedClips = previous.trimmed;
     reviewedKeys = new Set(previous.reviewed);
     if (previous.watched) leftToCheck.add(previous.watched);
     const wasSelected = previous.selected >= 0 ? previous.selected : selected;  // nothing is selected as the page opens
@@ -5810,6 +5822,7 @@
     duration = data.duration;
     autoSpans = data.spans;
     rejectedSpans = data.rejected || [];
+    trimmedClips = data.trimmed || [];
     checkKeys = new Set((data.check || []).map(spanKey));
     unsureKeys = new Set((data.unsure || []).map(spanKey));
     playWindows = data.play || [];

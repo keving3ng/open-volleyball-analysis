@@ -83,11 +83,43 @@ def test_trimming_over_labelled_rallies_asks_and_widening_brings_them_back(page:
     assert _saved(match, "rally_outcomes.json")["rallies"] == RESULTS
 
 
-@pytest.mark.parametrize("key", ["2", "r"])
-def test_a_key_on_a_finished_rally_leaves_its_ending(page: "Page", match: Match, key: str) -> None:
+@pytest.mark.parametrize("keys", [["2", "3"], ["r"]])
+def test_keys_on_a_finished_rally_leave_its_ending(page: "Page", match: Match, keys: list[str]) -> None:
     _label(match)
     page.goto(f"{match.rallies_page.replace('/edit?', '/rallies?')}&rally=1")
     page.wait_for_function("rallies.length === 3 && items.length > 0")
-    page.keyboard.press(key)
+    for key in keys:
+        page.keyboard.press(key)
     page.wait_for_function("savesLeft === 0")
     assert page.evaluate("[current, rallies[0].winner, rallies[0].how]") == [0, "near", "kill"]
+
+
+@pytest.mark.parametrize("keys", [["r"], ["d", "r"]])
+def test_r_in_a_rally_opened_from_final_check_keeps_its_result(page: "Page", match: Match, keys: list[str]) -> None:
+    _label(match)
+    page.goto(f"{match.rallies_page.replace('/edit?', '/rallies?')}&rally=1&from=check")
+    page.wait_for_function("rallies.length === 3 && items.length > 0")
+    for key in keys:
+        page.keyboard.press(key)
+    page.wait_for_function("savesLeft === 0")
+    assert page.evaluate("[current, rallies[0].winner, rallies[0].how]") == [0, "near", "kill"]
+
+
+def test_widening_the_trim_restores_a_cut_clip_but_not_a_rejected_one(page: "Page", match: Match) -> None:
+    _label(match)
+    false_clip = {"start": 64.0, "end": 66.0}
+    saved = _saved(match, "spans.json")
+    (match.review / "spans.json").write_text(json.dumps(saved | {"rejected": [false_clip]}))
+    page.on("dialog", lambda dialog: dialog.accept())
+    page.goto(f"{match.rallies_page}&step=trim")
+    page.wait_for_function("duration > 0 && inTrimMode && autoSpans.length === 3")
+    page.evaluate("trim.start = 20; trim.end = 63")
+    assert page.evaluate("saveTrimForGuide()")
+    page.reload()
+    page.wait_for_function("duration > 0 && inTrimMode && autoSpans.length === 3")
+    page.evaluate("trim.start = 0; trim.end = 70")
+    assert page.evaluate("saveTrimForGuide()")
+    spans = _saved(match, "spans.json")
+    assert [(span["start"], span["end"]) for span in spans["spans"]] == [LONG, BLOCKED, SHORT]
+    assert spans["rejected"] == [false_clip]
+    assert _saved(match, "rally_outcomes.json")["rallies"] == RESULTS

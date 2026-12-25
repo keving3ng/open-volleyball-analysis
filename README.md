@@ -275,6 +275,9 @@ A finished rally opens on its touches, so number keys name players there; press 
 Winners are saved to `review/rally_outcomes.json`, matched to clips by their start. Touches go to `review/touches.json`,
 with the rallies gone through to the end, so the proposals can be scored (found, missed, wrong) and tuned on them.
 
+Results stay with their rallies when clip edges or the trim move. A trim that would drop or cut a rally with a result asks
+first, and widening it again brings those clips back.
+
 ### Final check
 
 Once every rally is labelled, **Final check** lists what the rules of volleyball don't allow, or rarely do: too many

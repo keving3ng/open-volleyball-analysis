@@ -227,7 +227,10 @@
   .reviewTile.bad .reviewBad { background: #ffdc3c; color: #000; border-color: #ffdc3c; }
   .reviewTile .reviewOther { overflow-wrap: anywhere; }
   .reviewTile.other img { opacity: 0.35; outline: 3px solid #42a5f5; }
-  .reviewTile .reviewWho { width: 100%; box-sizing: border-box; grid-column: 1 / -1; background: #111; color: #fff; border: 1px solid #555; border-radius: 5px; padding: 5px 6px; font: inherit; font-size: 12px; }
+  .reviewTile .reviewWho { width: 100%; box-sizing: border-box; background: #111; color: #fff; border: 1px solid #555; border-radius: 5px; padding: 5px 6px; font: inherit; font-size: 12px; }
+  .reviewUnder .nameBox { grid-column: 1 / -1; }
+  .reviewUnder .nameMatches { right: auto; min-width: 100%; width: max-content; max-width: 240px; cursor: default; }
+  .reviewUnder .nameMatches li { font-size: 13px; padding: 4px 8px; }
   .reviewTile.other .reviewWho.isAnswer { border-color: #42a5f5; }
   .reviewTile.unsure img { outline: 3px solid #ffb74d; }
   .reviewTile.unsure .reviewWho { border-color: #ffb74d; }
@@ -4207,13 +4210,17 @@
   function whoBox(tile) {
     // Whoever it is, typed: named that on Enter, whatever the guesses say.
     const input = Object.assign(document.createElement("input"), { className: "reviewWho", placeholder: "Or type who it is", maxLength: 60, autocomplete: "off" });
-    input.setAttribute("list", "playerNames");
     input.setAttribute("aria-label", "Who it is");
+    const list = Object.assign(document.createElement("ul"), { className: "nameMatches", hidden: true });
+    const pickName = attachNameMatches(input, list);
+    const box = Object.assign(document.createElement("div"), { className: "nameBox" });
+    box.append(input, list);
+    let isAsTyped = false;  // the list was closed with Esc: a new name that starts like a known one
     const answer = () => {
       const typed = input.value.trim();
       const alike = realNames().filter((name) => name.toLowerCase().startsWith(typed.toLowerCase()));
       const isWhole = alike.some((name) => name.toLowerCase() === typed.toLowerCase());
-      if (typed && alike.length === 1 && !isWhole) input.value = alike[0];
+      if (typed && alike.length === 1 && !isWhole && !isAsTyped) input.value = alike[0];
       const name = input.value.trim();
       const wasAnswer = Boolean(tile.dataset.typed);
       tile.dataset.typed = name;
@@ -4221,16 +4228,23 @@
       if (name) markTile(tile, "other", true);
       else if (wasAnswer) markTile(tile, "other", false);
     };
-    input.addEventListener("click", (event) => event.stopPropagation());
+    box.addEventListener("click", (event) => event.stopPropagation());
+    input.addEventListener("input", () => { isAsTyped = false; });
     input.addEventListener("change", answer);
     input.addEventListener("keydown", (event) => {
-      if (event.key !== "Enter" || event.isComposing) return;
+      if (event.isComposing) return;
+      if (pickName(event)) {
+        isAsTyped = event.key === "Escape";
+        event.stopPropagation();
+        return;
+      }
+      if (event.key !== "Enter") return;
       event.preventDefault();
       event.stopPropagation();  // this one takes the name; the next confirms the page
       answer();
       document.getElementById("guessCommit").focus({ preventScroll: true });
     });
-    return input;
+    return box;
   }
 
   const TILE_MARKS = ["other", "notThem", "bad", "opponent", "watching", "unsure"];
@@ -4917,7 +4931,7 @@
   }
 
   const MAX_NAME_MATCHES = 8;
-  let nameMatchIndex = -1;
+  let nameMatchIndex = 0;
 
   async function refreshKnownNames() {
     const response = await fetch("/api/known_names").catch(() => null);
@@ -4948,7 +4962,8 @@
     const text = typed.trim().toLowerCase();
     if (!text) return [];
     const options = nameOptions();
-    const starts = options.filter((option) => option.words.startsWith(text));
+    const starts = options.filter((option) => option.words.startsWith(text))
+      .sort((first, second) => Number(second.words === text) - Number(first.words === text));
     const words = options.filter((option) => !starts.includes(option)
       && option.words.split(/\s+/).some((word) => word.startsWith(text)));
     return [...starts, ...words].slice(0, MAX_NAME_MATCHES);
@@ -4957,20 +4972,21 @@
   function showNameMatches(input, list) {
     const options = matchingNames(input.value);
     const exact = options.length === 1 && options[0].label.toLowerCase() === input.value.trim().toLowerCase();
-    nameMatchIndex = -1;
+    nameMatchIndex = 0;  // the first is what Enter takes
     list.hidden = !options.length || exact;
     list.replaceChildren(...options.map((option) => {
       const item = document.createElement("li");
       item.textContent = option.label;
-      // mousedown, not click: click comes after the box loses focus and the list hides.
+      item.addEventListener("mousedown", (event) => event.preventDefault());  // keeps the box in focus, so the list stays
       // A click takes the name and submits it, as Enter would; Tab only fills the box.
-      item.addEventListener("mousedown", (event) => {
-        event.preventDefault();
+      item.addEventListener("click", () => {
         useNameMatch(input, list, option.label);
         input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
       });
       return item;
     }));
+    list.children[nameMatchIndex]?.classList.add("active");
+    list.scrollIntoView({ block: "nearest" });
   }
 
   function useNameMatch(input, list, name) {
@@ -5001,11 +5017,11 @@
     }
     if (event.key === "Tab") {
       event.preventDefault();
-      useNameMatch(input, list, items[Math.max(0, nameMatchIndex)].textContent);
+      useNameMatch(input, list, items[nameMatchIndex].textContent);
       return true;
     }
     if (event.key === "Enter") {
-      useNameMatch(input, list, items[Math.max(0, nameMatchIndex)].textContent);
+      useNameMatch(input, list, items[nameMatchIndex].textContent);
       return false;  // the box's own Enter handler then names with it
     }
     if (event.key === "Escape") { event.preventDefault(); list.hidden = true; return true; }
@@ -5414,7 +5430,7 @@
   document.getElementById("reviewZoom").addEventListener("click", closeReviewZoom);
   // A clicked button on a picture would keep the focus, and Enter would press it again instead of confirming.
   document.getElementById("reviewTiles").addEventListener("click", (event) => {
-    const isTypingBox = event.target.matches(".reviewWho");  // it keeps the focus, to be typed in
+    const isTypingBox = event.target.closest(".nameBox");  // it keeps the focus, to be typed in
     if (event.detail > 0 && !isTypingBox) document.getElementById("guessCommit").focus({ preventScroll: true });  // by mouse, not by key
   }, { capture: true });
   document.addEventListener("keydown", (event) => {

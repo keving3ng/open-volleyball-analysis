@@ -173,7 +173,8 @@ last card, does the same and opens Check guesses, as soon as the name guesses ar
 **Check guesses** shows one player's photo beside everyone left to name whose likeliest guess is them, across the
 whole video, least sure first. Click the ones that are someone else (Shift+click takes out a run), **Bad box** where the
 box misses the person, **Other team** or **Not playing** to set someone aside for good, or "or …" when it's the next
-likeliest player instead; Enter names the rest. ⤢ shows that stretch bigger, at six moments. Those you took out come
+likeliest player instead. Or type who it is: names you already use are offered as you type (arrows and Enter pick one, Esc keeps
+what you typed). Enter names the rest. ⤢ shows that stretch bigger, at six moments. Those you took out come
 back under their next guess, and that player is never guessed for them again.
 
 Anyone who stays across the net from your team during a rally, or off the court, isn't asked about at all. That needs a fitted court, and

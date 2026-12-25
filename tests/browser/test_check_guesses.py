@@ -47,6 +47,52 @@ def test_typing_who_it_is_names_them_that(guesses: Page, match: Match) -> None:
     assert _clips_of(match, "Somebody New") == [track]
 
 
+def test_the_box_finishes_a_known_name_below_the_picture(guesses: Page, match: Match) -> None:
+    _save_players(match.review, ["Quinn Known", "Quincy Known"])
+    track = _open(guesses, match)
+    tile = guesses.locator("#reviewTiles .reviewTile").first
+    tile.locator(".reviewWho").click()
+    guesses.keyboard.type("qui")
+    offered = tile.locator(".nameMatches li")
+    expect(offered).to_have_text(["Quinn Known", "Quincy Known"])
+    picture, names = tile.locator("img").bounding_box(), tile.locator(".nameMatches").bounding_box()
+    assert picture and names and names["y"] >= picture["y"] + picture["height"]
+    guesses.keyboard.press("ArrowDown")
+    guesses.keyboard.press("Enter")
+    expect(tile.locator(".reviewWho")).to_have_value("Quincy Known")
+    expect(guesses.locator("#guessCommit")).to_be_focused()
+    _confirm(guesses)
+    assert _clips_of(match, "Quincy Known") == [track]
+
+
+def test_a_name_clicked_in_the_list_is_the_answer(guesses: Page, match: Match) -> None:
+    _save_players(match.review, ["Quinn Known", "Quincy Known"])
+    track = _open(guesses, match)
+    tile = guesses.locator("#reviewTiles .reviewTile").first
+    tile.locator(".reviewWho").click()
+    guesses.keyboard.type("known")
+    tile.locator(".nameMatches li", has_text="Quincy").click()
+    expect(tile).to_have_class(re.compile(r"\bother\b"))
+    _confirm(guesses)
+    assert _clips_of(match, "Quincy Known") == [track]
+
+
+@pytest.mark.parametrize(("typed", "keys", "saved"), [
+    ("quin", ["Enter"], "Quinn Known"),
+    ("quin", ["Escape", "Enter"], "quin"),  # a new name that starts like a known one
+    ("sam", ["Enter"], "Sam"),  # someone whose whole name another's starts with
+])
+def test_enter_takes_the_first_name_unless_the_list_was_closed(guesses: Page, match: Match, typed: str, keys: list[str], saved: str) -> None:
+    _save_players(match.review, ["Quinn Known", "Samir Known", "Sam"])
+    track = _open(guesses, match)
+    guesses.locator(".reviewWho").first.click()
+    guesses.keyboard.type(typed)
+    for key in keys:
+        guesses.keyboard.press(key)
+    _confirm(guesses)
+    assert _clips_of(match, saved) == [track]
+
+
 def _save_players(review: Path, names: list[str]) -> None:
     roster = json.loads((review / "roster.json").read_text())
     named = {player["name"] for player in roster["players"]}

@@ -65,3 +65,10 @@ def test_one_video_is_made_from_the_chosen_games_of_different_shapes(tmp_path: P
     assert session.player_exported == "sam"
     assert output.parent == tmp_path / "player_exports"
     assert _seconds(output) == pytest.approx(4.0, abs=0.3)  # the touched clip, 2 s, from each game
+
+    assert start_player_export(session, {"player": "sam", "games": ["tall"], "on_court": True}, options)
+    while session.player_export_job.status().state == "running":
+        time.sleep(0.1)
+    on_court = session.player_export_job.output
+    assert on_court is not None, session.player_export_job.status().message
+    assert _seconds(on_court) == pytest.approx(3.0, abs=0.3)  # seen in the 1 s clip, touched in the 2 s one

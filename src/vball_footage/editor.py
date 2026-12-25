@@ -72,6 +72,7 @@ from vball_footage.export import (
 from vball_footage.fill_names import names_to_fill
 from vball_footage.find_players_job import FindPlayersJob, SearchInLine
 from vball_footage.guide import clips_to_check, finish_step, guide_state, unsure_clips
+from vball_footage.highlights import highlight_clips
 from vball_footage.kept_labels import (
     follow_outcomes,
     follow_touch_labels,
@@ -421,6 +422,10 @@ def start_export(files: EditorFiles, job: RenderJob, options: ExportOptions) -> 
     if not clips and options.dead_time != "keep":
         return None
     trim = read_trim(files.trim_json) or (0.0, files.duration)
+    if options.highlight_minutes:
+        clips = highlight_clips(files.spans_json.parent, files.ball_track, clips, trim, options)
+        if not clips:
+            return None
     segments = plan_segments(clips, trim, options)
     out_path = files.spans_json.parent / EXPORTS_DIR_NAME / export_file_name(options)
     return job.start(out_path, len(clips), lambda partial: render_export(files.video, segments, options, partial))

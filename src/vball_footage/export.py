@@ -13,6 +13,7 @@ DEAD_TIME_MODES = ("remove", "speed", "keep")
 MIN_SPEED = 1.5
 MAX_SPEED = 16.0
 MAX_PADDING_SECONDS = 3.0
+MAX_HIGHLIGHT_MINUTES = 60.0
 MIN_SEGMENT_SECONDS = 0.1
 MAX_ATEMPO_STEP = 2.0
 X264_CRF = {"high": 18, "standard": 23, "small": 28}
@@ -30,6 +31,7 @@ class ExportOptions:
     dead_time: str = "remove"
     speed: float = 4.0
     padding_seconds: float = 0.0
+    highlight_minutes: float = 0.0  # 0: every clip; else only the best rallies, to at most this long
 
 
 @dataclass(frozen=True)
@@ -58,8 +60,13 @@ def options_from(payload: object) -> ExportOptions | None:
         return None
     if not MIN_SPEED <= speed <= MAX_SPEED or not 0 <= padding <= MAX_PADDING_SECONDS:
         return None
+    highlights = _number(payload.get("highlight_minutes", 0))
+    if highlights is None or not 0 <= highlights <= MAX_HIGHLIGHT_MINUTES:
+        return None
+    if highlights and payload["dead_time"] != "remove":
+        return None
     return ExportOptions(int(height), str(payload["quality"]), str(payload["format"]),
-                         str(payload["dead_time"]), speed, padding)
+                         str(payload["dead_time"]), speed, padding, highlights)
 
 
 def padded_clips(clips: list[Span], trim: tuple[float, float], padding: float) -> list[Span]:
@@ -94,7 +101,8 @@ def output_seconds(segments: list[Segment]) -> float:
 def export_file_name(options: ExportOptions) -> str:
     dead = f"dead-{options.speed:g}x" if options.dead_time == "speed" else f"dead-{options.dead_time}"
     padding = f"_pad-{options.padding_seconds:g}s" if options.padding_seconds and options.dead_time != "keep" else ""
-    return f"export_{dead}{padding}_{options.height}p_{options.quality}.{options.format}"
+    best = f"_highlights-{options.highlight_minutes:g}min" if options.highlight_minutes else ""
+    return f"export_{dead}{padding}{best}_{options.height}p_{options.quality}.{options.format}"
 
 
 def has_audio(video: Path) -> bool:

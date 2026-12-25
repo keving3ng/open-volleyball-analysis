@@ -28,3 +28,20 @@ def test_the_same_name_in_two_videos_is_one_person_with_both_games(tmp_path: Pat
 def test_placeholder_names_are_not_people(tmp_path: Path) -> None:
     _video(tmp_path / "a", {"p1": "K"}, [])
     assert players_across([LibraryVideo("A", "Game A", tmp_path / "a")]) == []
+
+
+def test_clips_are_those_touched_or_seen_in_and_say_which_touches_were_theirs(tmp_path: Path) -> None:
+    review = tmp_path / "a"
+    _video(review, {"p1": "Sam", "p2": "Ada"}, [(1.0, "p1"), (21.0, "p2"), (35.0, "p2")])
+    spans = [{"start": 0.0, "end": 10.0}, {"start": 20.0, "end": 30.0}]
+    (review / "spans.json").write_text(json.dumps({"spans": spans}))
+    (review / "touches.json").write_text(json.dumps({
+        "touches": [{"t": 1.0, "player": "p1"}, {"t": 21.0, "player": "p2"}, {"t": 35.0, "player": "p2"}],
+        "checked": [{"start": 0.3, "end": 10.0}]}))
+    people = players_across([LibraryVideo("A", "Game A", review)])
+    games = {person["key"]: person["games"][0] for person in people}
+    assert games["sam"]["clips"] == [{"number": 1, "start": 0.0, "end": 10.0, "touches": [1.0]}]
+    # Seen in rally 1 without touching it; rally 2 has a touch but no sighting. The touch at 35 s is in no clip.
+    assert games["ada"]["clips"] == [{"number": 1, "start": 0.0, "end": 10.0, "touches": []},
+                                     {"number": 2, "start": 20.0, "end": 30.0, "touches": [21.0]}]
+    assert games["ada"]["labelled_rallies"] == 1

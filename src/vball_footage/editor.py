@@ -96,6 +96,13 @@ from vball_footage.people import (
     clips_from,
     person_picture,
 )
+from vball_footage.player_export import (
+    EXPORTS_FOLDER,
+    GamePart,
+    game_part,
+    player_file_name,
+    render_games,
+)
 from vball_footage.player_pages import LibraryVideo, players_across
 from vball_footage.player_stats import player_stats
 from vball_footage.player_suggest import Suggester, on_court_tracks, split_touched
@@ -241,6 +248,7 @@ class EditorSession:
         self._library = library
         self._files = files
         self._render_job = RenderJob()
+        self.player_export_job = RenderJob()  # its own, so it is never offered as the open match's export
         self.find_players_job = FindPlayersJob(library.root if library is not None else None)
         self.camera_job = CameraJob()
         self._current_id: str | None = None  # not its place in the list, which changes when videos are added or renamed
@@ -343,11 +351,21 @@ class EditorSession:
 
     def players(self) -> list[dict[str, object]]:
         """Every named person across the library's videos (or the open video alone), with their games."""
+        return players_across([LibraryVideo(video_id or "", name, review) for video_id, name, review in self._reviews()])
+
+    def files_of_videos(self) -> dict[str, EditorFiles]:
+        """Every library video's files by id, or the open video's alone under the empty id."""
         if self._library is None:
-            return players_across([LibraryVideo("", "This video", self._files.spans_json.parent)]) if self._files else []
-        videos = [LibraryVideo(str(video["id"]), str(video["name"]), self._library.files_for(index).spans_json.parent)
-                  for index, video in enumerate(self._library.listing())]
-        return players_across(videos)
+            return {"": self._files} if self._files else {}
+        return {str(video["id"]): self._library.files_for(index) for index, video in enumerate(self._library.listing())}
+
+    def player_exports_dir(self) -> Path | None:
+        if self._library is not None:
+            return self._library.root / EXPORTS_FOLDER
+        return self._files.spans_json.parent / EXPORTS_DIR_NAME if self._files else None
+
+    def rendering(self) -> bool:
+        return any(job.status().state == "running" for job in (self._render_job, self.player_export_job))
 
     def other_videos(self) -> list[FittedVideo]:
         """The rest of the library, whose courts may do for this video."""
@@ -407,6 +425,36 @@ def start_export(files: EditorFiles, job: RenderJob, options: ExportOptions) -> 
     return job.start(out_path, len(clips), lambda partial: render_export(files.video, segments, options, partial))
 
 
+def start_player_export(session: EditorSession, payload: dict[str, object], options: ExportOptions) -> bool | None:
+    """Start exporting one player's clips from the chosen games. None when they have no clips there.
+    The name and games are looked up in our own list, so nothing from the page is used as a path."""
+    person = next((person for person in session.players() if person["key"] == payload.get("player")), None)
+    chosen = payload.get("games")
+    on_court = payload.get("on_court") is True
+    folder = session.player_exports_dir()
+    if person is None or folder is None or not isinstance(chosen, list):
+        return None
+    files_of = session.files_of_videos()
+    parts: list[GamePart] = []
+    used: list[str] = []
+    for video_id, files in files_of.items():
+        games = [game for game in person["games"] if game["video_id"] == video_id and video_id in chosen]
+        clips = sorted({(clip["start"], clip["end"]) for game in games for clip in game["clips"]
+                        if on_court or clip["touches"]})
+        if not clips or not files.video.is_file():
+            continue
+        trim = read_trim(files.trim_json) or (0.0, files.duration)
+        part = game_part(files.video, [Span(start, end) for start, end in clips], trim, options)
+        if part is not None:
+            parts.append(part)
+            used.append(video_id)
+    if not parts:
+        return None
+    out_path = folder / player_file_name(str(person["key"]), used, on_court, options)
+    count = sum(len(part.segments) for part in parts)
+    return session.player_export_job.start(out_path, count, lambda partial: render_games(parts, options, partial))
+
+
 def make_handler(session: EditorSession, port: int) -> type[BaseHTTPRequestHandler]:
     allowed_hosts = {f"127.0.0.1:{port}", f"localhost:{port}"}
     allowed_origins = {f"http://127.0.0.1:{port}", f"http://localhost:{port}"}
@@ -443,6 +491,10 @@ def make_handler(session: EditorSession, port: int) -> type[BaseHTTPRequestHandl
                 self._send_page("players.html")
             elif self.path == "/api/players":
                 self._send_bytes(json.dumps({"players": session.players()}).encode(), "application/json")
+            elif self.path == "/api/player_export":
+                self._send_bytes(json.dumps(asdict(session.player_export_job.status())).encode(), "application/json")
+            elif self.path == "/api/player_export/download":
+                self._send_download(session.player_export_job.output)
             elif self.path == "/api/collections":
                 self._send_bytes(json.dumps(session.collections()).encode(), "application/json")
             elif self.path == "/api/library":
@@ -601,6 +653,9 @@ def make_handler(session: EditorSession, port: int) -> type[BaseHTTPRequestHandl
             if self.path == "/api/find_players/leave":  # from any page, about any video
                 self._leave_search_line()
                 return
+            if self.path == "/api/player_export":  # from the players page, about any videos
+                self._export_player()
+                return
             files = session.files
             if self._is_for_another_video():
                 self.send_error(409, "Another video is open")
@@ -624,7 +679,25 @@ def make_handler(session: EditorSession, port: int) -> type[BaseHTTPRequestHandl
             if options is None:
                 self.send_error(400, "Bad export options")
                 return
+            if session.player_export_job.status().state == "running":
+                self.send_error(409, "A player's clips are being exported")
+                return
             started = start_export(files, session.render_job, options)
+            if started is None:
+                self.send_error(409, "No clips to export")
+                return
+            self._send_bytes(json.dumps({"started": started}).encode(), "application/json")
+
+        def _export_player(self) -> None:
+            payload = self._read_json() if self._is_json() else None
+            options = options_from(payload) if payload is not None else None
+            if not isinstance(payload, dict) or options is None:
+                self.send_error(400, "Bad export options")
+                return
+            if session.rendering():
+                self.send_error(409, "Another export is running")
+                return
+            started = start_player_export(session, payload, replace(options, dead_time="remove"))
             if started is None:
                 self.send_error(409, "No clips to export")
                 return

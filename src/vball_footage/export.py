@@ -133,7 +133,7 @@ def filter_graph(segments: list[Segment], height: int, audio: bool) -> str:
     return ";".join(parts)
 
 
-def _codec_arguments(options: ExportOptions, audio: bool) -> list[str]:
+def codec_arguments(options: ExportOptions, audio: bool) -> list[str]:
     if options.format == "webm":
         video = ["-c:v", "libvpx-vp9", "-crf", str(VP9_CRF[options.quality]), "-b:v", "0",
                  "-row-mt", "1", "-cpu-used", VP9_CPU_USED]
@@ -150,7 +150,7 @@ def export_command(video: Path, segments: list[Segment], options: ExportOptions,
     maps = ["-map", "[v]"] + (["-map", "[a]"] if audio else [])
     return (["ffmpeg", "-y", "-loglevel", "error", "-i", str(video),
              "-filter_complex", filter_graph(segments, options.height, audio)]
-            + maps + _codec_arguments(options, audio) + ["-f", options.format, str(out_path)])
+            + maps + codec_arguments(options, audio) + ["-f", options.format, str(out_path)])
 
 
 def render_export(video: Path, segments: list[Segment], options: ExportOptions, out_path: Path) -> None:

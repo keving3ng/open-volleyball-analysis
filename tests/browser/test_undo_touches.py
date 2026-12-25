@@ -40,7 +40,7 @@ def _seek(page: Page, time: float) -> None:
 
 def _add(page: Page) -> None:
     _seek(page, 20.5)
-    _press(page, "t")
+    _press(page, "a")
 
 
 def _move(page: Page) -> None:

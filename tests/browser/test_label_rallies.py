@@ -86,7 +86,7 @@ def _settle(page: Page) -> None:
 def test_add_touch_only_ever_adds(rally: Page, away: float) -> None:
     before = _times(rally)
     _seek(rally, before[2] + away)
-    _press_and_save(rally, "t")
+    _press_and_save(rally, "a")
     after = _times(rally)
     assert len(after) == len(before) + 1
     assert set(before) <= set(after)
@@ -98,7 +98,7 @@ def test_a_touch_can_be_added_at_the_very_start_and_end_of_a_rally(rally: Page) 
     for time in BLOCKED:
         count = len(_times(rally))
         _seek(rally, time)
-        _press_and_save(rally, "t")
+        _press_and_save(rally, "a")
         assert len(_times(rally)) == count + 1
     kept = _times(rally)
     _reload(rally)
@@ -218,7 +218,7 @@ def test_touches_taken_out_moved_or_added_stay_so_after_a_reload(rally: Page) ->
     _seek(rally, 14.0)
     _press_and_save(rally, "m")
     _seek(rally, 25.0)
-    _press_and_save(rally, "t")
+    _press_and_save(rally, "a")
     changed = _times(rally)
     assert changed == [before[0], before[2], 14.0, before[3], 25.0, *before[4:]]  # the moved guess leaves one behind
     _reload(rally)
@@ -662,7 +662,7 @@ def test_touches_close_together_stack_and_can_each_be_picked(rally: Page) -> Non
     rally.evaluate("focusOn(3)")
     _press_and_save(rally, "1")
     _seek(rally, time)
-    _press_and_save(rally, "t")
+    _press_and_save(rally, "a")
     _press_and_save(rally, "o")
     rally.evaluate("focusOn(3)")
     _settle(rally)

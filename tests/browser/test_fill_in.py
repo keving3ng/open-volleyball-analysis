@@ -115,7 +115,7 @@ def test_a_touch_added_while_playing_on_loops_until_it_is_named(rally: Page) -> 
     _guess(rally, [SURE, SURE])
     _fill(rally)
     rally.wait_for_function("lastPassed === items[0]", timeout=WAIT_MS)
-    rally.keyboard.press("t")
+    rally.keyboard.press("a")
     rally.wait_for_function("savesLeft === 0 && !isPassing && focus === 1 && items.length === 3")
     expect(rally.locator("#loopToggle")).to_contain_text("Looping touch 2")
     rally.keyboard.press("2")

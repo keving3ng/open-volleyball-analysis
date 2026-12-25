@@ -27,7 +27,7 @@ def _open_trim(page: "Page", match: Match, rally: int) -> None:
     page.wait_for_url("**/rallies?*step=rallies*")
     page.wait_for_function("rallies.length > 0 && video.readyState >= 2")
     page.evaluate("(index) => showRally(index)", rally - 1)  # a finished one isn't opened by itself
-    page.keyboard.press("e")
+    page.keyboard.press("x")
     expect(page.locator("#trimDialog")).to_be_visible()
 
 

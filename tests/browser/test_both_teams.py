@@ -50,6 +50,45 @@ def test_with_no_opponent_named_there_is_one_list(page: Page, match: Match) -> N
     expect(page.locator("#otherTeam")).to_have_text("Other team O")
 
 
+def test_the_first_team_has_the_number_keys_and_the_second_the_row_below(page: Page, both: Match) -> None:
+    page.goto(both.rallies_page)
+    expect(page.locator("#choices button kbd")).to_have_text(["1", "2"])
+    expect(page.locator("#theirChoices button kbd")).to_have_text(["Q"])
+    page.keyboard.press("2")
+    page.keyboard.press("q")
+    page.keyboard.press("3")  # nobody has these
+    page.keyboard.press("w")
+    assert page.evaluate("items.slice(0, 3).map(({ player }) => player ?? '')") == ["p2", "p3", ""]
+
+
+def test_substitutes_carry_on_along_their_teams_row(page: Page, both: Match) -> None:
+    page.goto(both.rallies_page)
+    expect(page.locator("#theirChoices button")).to_have_count(1)
+    page.evaluate("""() => {
+        const ids = (side, count) => Array.from({ length: count }, (_, index) => `${side}${index}`);
+        opponents = new Set(ids("their", 9));
+        team = [...ids("our", 10), ...opponents];
+        for (const id of team) players[id] = id;
+        drawTouch();
+    }""")
+    keys = "(buttons) => buttons.map((button) => button.querySelector('kbd')?.textContent ?? '')"
+    assert page.locator("#choices button").evaluate_all(keys) == [*"123456789", ""]
+    assert page.locator("#theirChoices button").evaluate_all(keys) == [*"QWERTYUI", ""]
+
+
+def test_r_is_a_player_until_the_ending_is_being_picked(page: Page, both: Match) -> None:
+    page.goto(both.rallies_page)
+    expect(page.locator("#theirChoices button")).to_have_count(1)
+    page.evaluate("() => { opponents = new Set(['x', 'y', 'z', 'p3']); team = ['p1', 'p2', ...opponents]; drawTouch(); }")
+    page.keyboard.press("r")
+    assert page.evaluate("items[0].player") == "p3"
+    page.keyboard.press("d")
+    page.keyboard.press("q")  # a player's key does nothing by now
+    assert page.evaluate("choosingResult && current === 0")
+    page.keyboard.press("r")
+    page.wait_for_function("rallies[0].how === 'replayed' && current === 1")
+
+
 TABLES = 2  # attack and setting, then serve, receive and defence
 
 

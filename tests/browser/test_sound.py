@@ -66,7 +66,7 @@ def test_a_page_opened_afresh_plays_and_is_heard_from_the_first_key(page: "Page"
     expect(page).to_have_title("plays muted")
     page.wait_for_timeout(1000)
     expect(page).to_have_title("plays muted")
-    page.keyboard.press("w")  # the whole rally, at normal speed
+    page.keyboard.press("g")  # the whole rally, at normal speed
     expect(page).to_have_title("plays aloud")
 
 
@@ -80,7 +80,7 @@ def test_labelling_keys_work_after_the_slider(page: "Page", match: Match) -> Non
     page.wait_for_function("!video.seeking")
     page.keyboard.press("m")
     page.wait_for_function("items.some((item) => Math.abs(item.t - 9.5) < 0.1)")
-    page.keyboard.press("w")  # the whole rally, at normal speed: touches loop slowly, which is silent
+    page.keyboard.press("g")  # the whole rally, at normal speed: touches loop slowly, which is silent
     page.wait_for_function("!video.muted")
     page.keyboard.press("v")
     assert page.evaluate("video.muted") is True
@@ -89,7 +89,7 @@ def test_labelling_keys_work_after_the_slider(page: "Page", match: Match) -> Non
 def test_the_trim_windows_own_keys_work_after_the_slider(page: "Page", match: Match) -> None:
     _go(page, match, "rallies", "rallies")
     page.wait_for_function("rallies.length > 0")
-    page.keyboard.press("e")
+    page.keyboard.press("x")
     page.wait_for_function("trimDialog.open && trimStopAt === null && trimVideo.readyState >= 2 && trimVideo.paused", timeout=10000)
     _drag_to(page, 0.7, "#trimDialog")
     assert page.evaluate("document.activeElement.id") == "trimEnd"

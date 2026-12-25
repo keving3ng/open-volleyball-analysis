@@ -244,10 +244,10 @@ Outputs go in `work/review/`: `spans.csv` and `spans.json` (rallies), `kept_span
 timeline are touches found from the ball's path: the serve (its first sighting, a purple square) and every sharp bend
 in its flight, which gravity alone can't make (the top of an arc bends slowly and is left out). Each plays slowly
 around its moment. With a fitted court, the ball's fall between touches tells how far away it was, so someone standing in front isn't taken for the player behind. The guess shows on the ball itself, with how often guesses like it have been right: in a yellow box it can be trusted.
-Press Enter to take the suggested player, marked ↵, or a player's number to name it, `O` for the other team, `0` when you can't tell who, or `X`
-when it wasn't a touch. Drag a ring along the timeline to move its touch. Or step
+Press Enter to take the suggested player, marked ↵, or the key on a player's button: `1` to `6` for the first team listed, `Q` `W` `E` `R` `T` `Y`
+for the second, and on along the same row for substitutes. `O` is the other team, and Delete is for when it wasn't a touch. Drag a ring along the timeline to move its touch. Or step
 the playhead with `,` and `.`, a twentieth of a second at a time, and press `M` to move the outlined touch
-there, or `T` to add a new one. The timeline gives every second the same room, so a long rally
+there, or `A` to add a new one. The timeline gives every second the same room, so a long rally
 scrolls; pinch it, or press `-` and `=`, to zoom.
 
 **Fill in sure touches** (`P`) is quicker. The rally plays on through the touches we're sure of, fills in their names with a
@@ -255,7 +255,7 @@ dashed border, and stops at the rest. When a name is wrong, press the right key 
 games this would take 43% fewer key presses, with 93% of the names filled in right, so watch as it plays. Leave it off for a
 game you mean to test the guesses on.
 
-When a rally runs on too long, or starts too early or late, **Edit rally** (`E`) opens it with an end to drag on either side. Its named
+When a rally runs on too long, or starts too early or late, **Edit rally** (`X`) opens it with an end to drag on either side. Its named
 touches and result stay, and can't be cut off by mistake; guessed touches outside it are left out. When it is really two rallies, go to
 where the first one ends (`,` and `.` step a little) and press `S` to split it there; each then has its own ends to drag, to cut out the
 time in between. Touches stay with the rally they are in, and the result with the one that has the last named touch.

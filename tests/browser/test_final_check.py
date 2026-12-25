@@ -193,11 +193,11 @@ def test_every_problem_is_answered_without_going_back_to_the_list(check: Page, m
     note = check.locator("#fixText")
     expect(note).to_contain_text(problems[0])
     for left, problem in reversed(list(enumerate(reversed(problems[1:]), start=1))):
-        _answer(check, "y")
+        _answer(check, "k")
         expect(note).to_have_text(f"To fix ({left} left). {problem}")
         rally = int(problem.split(":")[0].removeprefix("Rally ")) - 1
         assert check.evaluate("current") == rally
-    _answer(check, "y")
+    _answer(check, "k")
     check.wait_for_url("**/check?*step=check*")
     expect(check.locator("#title")).to_have_text("All looked at")
 

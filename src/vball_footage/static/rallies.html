@@ -159,7 +159,7 @@
         <button id="later" title="Move the playhead on a twentieth of a second">Later <kbd>.</kbd></button>
         <button id="touchEarlier" title="Move the selected touch, the outlined one, back a twentieth of a second">Touch earlier <kbd>⇧ ,</kbd></button>
         <button id="touchLater" title="Move the selected touch, the outlined one, on a twentieth of a second">Touch later <kbd>⇧ .</kbd></button>
-        <button id="addTouch" title="Add a new touch at the playhead">Add touch <kbd>T</kbd></button>
+        <button id="addTouch" title="Add a new touch at the playhead">Add touch <kbd>A</kbd></button>
         <button id="moveTouch" title="Move the selected touch, the outlined one, to the playhead">Move here <kbd>M</kbd></button>
         <button id="serveError" title="The serve missed: name who served, leave out the other touches, and give the other side the point">Serve error <kbd>S</kbd></button>
         <button id="touchesDone" title="Go on to who won; touches still unnamed are left out">Done <kbd>D</kbd></button>
@@ -192,15 +192,16 @@
         <kbd>D</kbd> is Done, when the touches left don't need a name. <kbd>S</kbd> on a missed serve is the whole rally: the server suggested, no other touches, and the point to the other side. Once every touch is named, the rally plays on a loop: pick how it ended.
         When the touches and the next serve agree on who won, that is all, and the next rally starts; otherwise it asks who won.
         To say who won yourself, press <kbd>N</kbd> or <kbd>F</kbd> first.
-        <kbd>Space</kbd> pauses and plays on from the playhead, <kbd>W</kbd> plays the whole rally, <kbd>V</kbd> turns the sound off or on,
+        <kbd>Space</kbd> pauses and plays on from the playhead, <kbd>G</kbd> plays the whole rally, <kbd>V</kbd> turns the sound off or on,
         <kbd>B</kbd> hides or shows the ball's pink tail: a dot for each place we saw it.
         <kbd>P</kbd> turns on filling in: the rally plays on through the touches we're sure of and names them, with a dashed
         border, and stops at the rest. When a name is wrong, press the right key before the next touch starts.
         Drag a touch along the timeline to move it, or hold <kbd>Shift</kbd> and press <kbd>,</kbd> or <kbd>.</kbd> to move it a little; or go to the moment with <kbd>,</kbd> and <kbd>.</kbd> and press
-        <kbd>M</kbd> to move the outlined touch there, or <kbd>T</kbd> to add a new one. A guess moved far with <kbd>M</kbd> leaves a ring where it was: <kbd>Delete</kbd> removes it.
+        <kbd>M</kbd> to move the outlined touch there, or <kbd>A</kbd> to add a new one. A guess moved far with <kbd>M</kbd> leaves a ring where it was: <kbd>Delete</kbd> removes it.
         <kbd>⌘Z</kbd> or <kbd>Ctrl Z</kbd> undoes your last change, to a touch, a result or where a rally starts, ends or splits, even in a rally you've finished; add <kbd>Shift</kbd> to redo it.
         Scroll the timeline to look along a long rally; pinch it, or press <kbd>-</kbd> and <kbd>=</kbd>, to zoom.
-        <kbd>E</kbd> opens the rally to move where it starts or ends. If it is really two, go to where the first one ends and press <kbd>S</kbd> there to split it.
+        <kbd>X</kbd> opens the rally to move where it starts or ends. If it is really two, go to where the first one ends and press <kbd>S</kbd> there to split it.
+        Players on the first team listed are <kbd>1</kbd> to <kbd>6</kbd>, and on the second <kbd>Q</kbd> <kbd>W</kbd> <kbd>E</kbd> <kbd>R</kbd> <kbd>T</kbd> <kbd>Y</kbd>; substitutes carry on along the same row.
         <kbd>←</kbd> <kbd>→</kbd> move between touches, <kbd>[</kbd> <kbd>]</kbd> between rallies.
       </p>
     </details>
@@ -228,7 +229,7 @@
       <button id="zoomOut" title="Show more of the rally">Zoom out <kbd>-</kbd></button>
       <button id="zoomIn" title="Spread the touches out (or pinch on the timeline)">Zoom in <kbd>=</kbd></button>
       <button id="zoomFit" title="The whole rally at once; press again for the usual zoom">Whole rally</button>
-      <button id="trimRally" title="Move where this rally starts or ends, or split it in two">Edit rally <kbd>E</kbd></button>
+      <button id="trimRally" title="Move where this rally starts or ends, or split it in two">Edit rally <kbd>X</kbd></button>
     </div>
   </div>
   <div class="right">
@@ -268,7 +269,8 @@
   const TOUCH_SECONDS = 0.25;
   const SLOW_RATE = 0.5;
   const SERVE_AFTER_SECONDS = 3.5;
-  const KEYED_PLAYERS = 9;  // players 1 to 9 have a number key
+  const OUR_KEYS = "123456789";  // six on court, then the subs
+  const THEIR_KEYS = "qwertyui";  // O is someone on their team without a name
   const NUDGE_SECONDS = 0.05;
   const SAME_TOUCH_SECONDS = 0.35;  // a proposal this close to a named touch is that touch
   const video = document.getElementById("video");
@@ -451,7 +453,7 @@
       const other = current === doubt.rally ? doubt.clips[0].rally : doubt.rally;
       answers.push(fixButton(`Look at rally ${other + 1}`, () => { showRally(other); showFix(); }));
     }
-    answers.push(fixButton("Right as it is <kbd>Y</kbd>", () => sayRight(doubt)));
+    answers.push(fixButton("Right as it is <kbd>K</kbd>", () => sayRight(doubt)));
     document.getElementById("fixAnswers").replaceChildren(...answers);
   }
 
@@ -1017,6 +1019,16 @@
     label.textContent = isNamed ? nameOf(item.player) : isOver ? "Rally over? ↵" : suggested ? `${nameOf(suggested)}${percent}${isSure && !isPassing ? " ↵" : ""}` : "";
   }
 
+  function ourPlayers() {
+    return team.filter((playerId) => !opponents.has(playerId));
+  }
+
+  function keyOf(playerId) {
+    const isOpponent = opponents.has(playerId);
+    const teammates = isOpponent ? team.filter((each) => opponents.has(each)) : ourPlayers();
+    return (isOpponent ? THEIR_KEYS : OUR_KEYS)[teammates.indexOf(playerId)];
+  }
+
   function drawTouchers(item) {
     drawCheck();
     document.getElementById("toucher").classList.toggle("empty", !items.length);
@@ -1024,10 +1036,11 @@
     const isOver = isLikelyOver(item);
     document.getElementById("touchesDone").classList.toggle("guess", isOver);
     const guesses = isOver ? [] : guessesFor(item);
-    const buttons = team.map((playerId, index) => {
+    const buttons = team.map((playerId) => {
       const button = document.createElement("button");
       button.append(Object.assign(document.createElement("span"), { className: "label", textContent: nameOf(playerId) }));
-      if (index < KEYED_PLAYERS) button.append(Object.assign(document.createElement("kbd"), { textContent: index + 1 }));
+      const key = keyOf(playerId);
+      if (key) button.append(Object.assign(document.createElement("kbd"), { textContent: key.toUpperCase() }));
       button.classList.toggle("guess", guesses[0] === playerId);
       button.classList.toggle("nearby", guesses.slice(1).includes(playerId));
       button.classList.toggle("picked", item.player === playerId);
@@ -1036,7 +1049,7 @@
       button.addEventListener("click", () => name(playerId));
       return button;
     });
-    const ours = team.filter((playerId) => !opponents.has(playerId)).length;
+    const ours = ourPlayers().length;
     document.getElementById("choices").replaceChildren(...buttons.slice(0, ours));
     document.getElementById("theirChoices").replaceChildren(...buttons.slice(ours));
     for (const id of ["ourTitle", "theirTitle", "theirChoices"]) document.getElementById(id).hidden = opponents.size === 0;
@@ -1882,7 +1895,7 @@
   document.getElementById("replayed").addEventListener("click", markReplayed);
   document.getElementById("otherTeam").addEventListener("click", () => name(OTHER_TEAM));
 
-  const CHANGING_KEYS = /^([1-9otmdnfrs]|enter|backspace|delete)$/;  // held down, these must not go on to change the next touch
+  const CHANGING_KEYS = /^([1-9qwertyuioamdnfsk]|enter|backspace|delete)$/;  // held down, these must not go on to change the next touch
 
   document.addEventListener("keydown", (event) => {
     if (dragging || trimDialog.open) return;
@@ -1898,30 +1911,32 @@
     const item = items[focus];
     if (!rallies.length || (event.repeat && CHANGING_KEYS.test(key))) return;
     if (event.target.closest("button, summary") && [" ", "enter"].includes(key)) event.target.blur();
+    const playerWithKey = team.find((playerId) => keyOf(playerId) === key);
     if (choosingResult && /^[1-9]$/.test(key)) { if (howList[Number(key) - 1]) pickHow(howList[Number(key) - 1]); }
     else if (choosingResult && ["o", "<", ">", "backspace", "delete"].includes(key)) return;  // these change a touch: pick one first
     else if (key === "n") pickWinner("near");
     else if (key === "f") pickWinner("far");
-    else if (key === "r") markReplayed();
-    else if (/^[1-9]$/.test(key) && item && team[Number(key) - 1]) name(team[Number(key) - 1]);
+    else if (choosingResult && key === "r") markReplayed();
+    else if (choosingResult && THEIR_KEYS.includes(key)) return;
+    else if (item && playerWithKey) name(playerWithKey);
     else if (key === "o" && item && !knowsBoth) name(OTHER_TEAM);
     else if (key === "backspace" || key === "delete") removeTouch();
     else if (event.shiftKey && event.code === "Comma") nudgeTouch(-NUDGE_SECONDS);
     else if (event.shiftKey && event.code === "Period") nudgeTouch(NUDGE_SECONDS);
     else if (key === ",") step(-NUDGE_SECONDS);
     else if (key === ".") step(NUDGE_SECONDS);
-    else if (key === "t") addTouch();
+    else if (key === "a") addTouch();
     else if (key === "m") moveTouch();
     else if (key === "d") { if (!choosingResult) chooseResult(); }
     else if (key === "s") serveError();
     else if (key === "enter") enter();
     else if (key === " ") playOrPause();
-    else if (key === "w") playWhole();
+    else if (key === "g") playWhole();
     else if (key === "b") toggleTail();
     else if (key === "p") { if (!event.repeat) toggleFilling(); }
     else if (key === "c" && cameFromCheck()) { if (!event.repeat) openNextProblem(); }
-    else if (key === "y" && cameFromCheck()) { const open = theOneOpened(); if (open && !event.repeat) sayRight(open); }
-    else if (key === "e") { if (!event.repeat) openTrim(); }
+    else if (key === "k" && cameFromCheck()) { const open = theOneOpened(); if (open && !event.repeat) sayRight(open); }
+    else if (key === "x") { if (!event.repeat) openTrim(); }
     else if (key === "v") { if (!event.repeat) window.toggleMute(); }
     else if (key === "l") { if (!event.repeat) toggleLoop(); }
     else if (key === "-") zoomTo(zoomNow() / ZOOM_STEP);

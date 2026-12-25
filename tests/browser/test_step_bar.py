@@ -490,3 +490,74 @@ def test_every_page_says_which_video_it_is_and_leads_back(page: Page, match: Mat
     page.goto(f"{match.address}/{step}video={VIDEO_ID}")
     expect(page.locator(".guide .videoName")).not_to_be_empty()
     expect(page.get_by_role("link", name="← Videos")).to_have_count(1)
+
+
+def test_the_key_for_next_goes_on_only_from_a_finished_step(page: Page, match: Match) -> None:
+    match.forget("roster.json")
+    _finished(match, "trim")
+    path = match.review / "spans.json"
+    saved = json.loads(path.read_text())
+    path.write_text(json.dumps(saved | {"reviewed": saved["spans"][1:]}))
+    page.goto(f"{match.address}/edit?video={VIDEO_ID}&step=clips")
+    expect(page.locator("#clipListTitle")).to_contain_text("1 to check")
+    page.keyboard.press("ControlOrMeta+Enter")
+    expect(page.locator(".guide .left")).to_have_text("Finish “Check clips” first")
+    page.keyboard.press("l")
+    expect(page.locator("#nextStep")).to_be_enabled(timeout=2000)
+    page.keyboard.press("ControlOrMeta+Enter")
+    page.wait_for_url("**/people?*step=names*")
+
+
+def test_the_key_for_next_saves_a_name_still_being_typed(page: Page, match: Match) -> None:
+    asked = []
+
+    def people(route: Route) -> None:
+        if route.request.method == "PUT":
+            asked.append(route.request.post_data_json["name"])
+            route.fulfill(json={"named": 1})
+        else:
+            route.fulfill(json=_one_unnamed_card())
+
+    page.route("**/api/people", people)
+    page.goto(f"{match.address}/people?video={VIDEO_ID}&step=names")
+    page.wait_for_function("window.nobodyLeftToName && cards.length === 1")
+    page.locator("#cards input").first.fill("Dee Falk")
+    expect(page.locator("#nextStep")).to_be_enabled()
+    page.keyboard.press("ControlOrMeta+Enter")
+    page.wait_for_url("**step=guesses**", wait_until="commit")
+    assert asked == ["Dee Falk"]
+    page.unroute_all(behavior="wait")
+
+
+def test_naming_opens_by_itself_when_the_players_are_found(page: Page, match: Match) -> None:
+    found = (match.review / "person_detections.npz").read_bytes()
+    match.forget("person_detections.npz")
+    page.goto(f"{match.address}/edit?video={VIDEO_ID}&step=find")
+    expect(page.get_by_role("button", name="Find players", exact=True)).to_be_visible()
+    (match.review / "person_detections.npz").write_bytes(found)
+    page.wait_for_url("**/people?*step=names*")
+
+
+def test_check_guesses_with_nothing_to_check_goes_on_and_can_still_be_opened(page: Page, match: Match) -> None:
+    _finished(match, "trim", "clips", "names")
+    tracks = json.loads((match.review / "tracks.json").read_text())
+    tracks["tracks"] = tracks["tracks"][:3]
+    (match.review / "tracks.json").write_text(json.dumps(tracks))
+    page.route("**/api/suggestions*", lambda route: route.fulfill(json={"ready": True, "choices": {}, "assign": {}}))
+    page.goto(f"{match.address}/edit?video={VIDEO_ID}&mode=players&step=guesses")
+    page.wait_for_url("**/rallies?*step=rallies*")
+    expect(page.locator(".guide .left")).to_contain_text("No guesses to check")
+    page.get_by_role("button", name="✓ Check guesses").click()
+    expect(page.locator("#reviewTitle")).to_contain_text("Nothing left to check")
+    page.wait_for_timeout(500)
+    assert "step=guesses" in page.url
+    page.unroute_all(behavior="ignoreErrors")
+
+
+def test_fill_in_the_rest_goes_once_no_card_is_left(page: Page, match: Match) -> None:
+    page.route("**/api/people", lambda route: route.fulfill(json=_one_unnamed_card() | {"named": 3} if route.request.method == "GET" else {"named": 3}))
+    page.goto(f"{match.address}/people?video={VIDEO_ID}&step=names")
+    expect(page.locator("#fill")).to_be_visible()
+    page.get_by_role("button", name="Other team", exact=True).click()
+    expect(page.locator("#progress")).to_contain_text("0 of these 1 cards left")
+    expect(page.locator("#fill")).to_be_hidden()

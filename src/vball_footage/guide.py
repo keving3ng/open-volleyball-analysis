@@ -52,6 +52,7 @@ class Progress:
     share_named: float  # of the time on court, named or set aside
     rallies: int  # clips with their touches gone through and a winner
     doubts: int  # odd things in the labels nobody has answered yet
+    clips_assumed: int = 0  # taken as right together, without looking at each
 
 
 @dataclass(frozen=True)
@@ -60,6 +61,11 @@ class Step:
     title: str
     done: bool
     progress: str
+
+
+def settled_clips(saved: dict[str, list[dict[str, float]]]) -> list[dict[str, float]]:
+    """The saved clips nobody is asked about any more: those a person reviewed, and those they took as right together."""
+    return [*saved.get("reviewed", []), *saved.get("assumed", [])]
 
 
 def unsure_clips(ball_track: Path | None, spans: list[dict[str, float]],
@@ -75,12 +81,12 @@ def unsure_clips(ball_track: Path | None, spans: list[dict[str, float]],
 
 
 def clips_to_check(review: Path, ball_track: Path | None, saved: dict[str, list[dict[str, float]]]) -> list[dict[str, float]]:
-    """Saved clips a person still has to look at: every one not reviewed yet. Once people are named the clips are settled,
+    """Saved clips a person still has to look at: every one not settled yet. Once people are named the clips are settled,
     as they were in videos finished when only the unsure ones were asked about, so then it is only those."""
-    spans, reviewed = saved.get("spans", []), saved.get("reviewed", [])
+    spans, settled = saved.get("spans", []), settled_clips(saved)
     if read_roster(review / ROSTER_FILE_NAME).players:
-        return unsure_clips(ball_track, spans, reviewed)
-    done = {(float(span["start"]), float(span["end"])) for span in reviewed}
+        return unsure_clips(ball_track, spans, settled)
+    done = {(float(span["start"]), float(span["end"])) for span in settled}
     return [span for span in spans if (float(span["start"]), float(span["end"])) not in done]
 
 
@@ -147,12 +153,17 @@ def _progress_as_of(review: Path, ball_track: Path | None, changed: frozenset[tu
         trimmed=_is_trimmed(review / TRIM_FILE_NAME),
         clips=len(spans),
         clips_to_check=len(clips_to_check(review, ball_track, saved)),
+        clips_assumed=len(saved.get("assumed", [])),
         players_found=found,
         share_named=share,
         rallies=sum(label_for((float(span["start"]), float(span["end"])), outcomes) is not None
                     and any(abs(float(span["start"]) - start) <= SAME_CLIP_SECONDS for start, _ in checked) for span in spans),
         doubts=doubts_left(review, ends),
     )
+
+
+def _checked_text(progress: Progress) -> str:
+    return f"{progress.clips_assumed} taken as right without a look" if progress.clips_assumed else "all checked"
 
 
 def steps_for(progress: Progress, finished: set[str]) -> list[Step]:
@@ -164,7 +175,7 @@ def steps_for(progress: Progress, finished: set[str]) -> list[Step]:
         "court": (progress.court_saved, "saved" if progress.court_saved else "not saved yet"),
         # Videos checked before this step existed count as trimmed: their clips are already settled.
         "trim": (progress.trimmed or "clips" in finished or (progress.clips > 0 and left == 0), "trimmed" if progress.trimmed else "not trimmed"),
-        "clips": (progress.clips > 0 and left == 0, f"{left} left to check" if left else "all checked"),
+        "clips": (progress.clips > 0 and left == 0, f"{left} left to check" if left else _checked_text(progress)),
         "find": (progress.players_found, "found" if progress.players_found else "not found yet"),
         "names": (progress.players_found and progress.share_named >= MOST_NAMED, named),
         "guesses": (False, named),  # only its page knows whether pictures are left, and says so through finish_step

@@ -201,3 +201,44 @@ def test_a_split_opened_from_final_check_does_not_mix_up_the_rallies_after_it(pa
     _save(page)
     page.wait_for_function("doubtOpened === null")
     expect(page.locator("#fixText")).to_have_text("Fixing a problem from Final check")
+
+
+def test_a_rally_that_is_not_a_clip_is_taken_out_and_brought_back_with_its_labels(page: Page, match: Match) -> None:
+    _label(match, NAMED)
+    _open(page, match)
+    before = _saved(match)
+    page.keyboard.press("x")
+    page.wait_for_function("trimVideo.readyState >= 2")
+    _save(page, "x")
+    out = _saved(match)
+    assert out["spans.json"]["spans"] == _clips(BLOCKED, SHORT)
+    assert out["spans.json"]["rejected"] == _clips(LONG)
+    assert out["touches.json"]["touches"] == before["touches.json"]["touches"]
+    expect(page.locator("#takenOut")).to_contain_text("Rally 1 taken out")
+    with page.expect_response(lambda response: response.request.method == "PUT" and response.url.endswith("/api/rallies")):
+        page.get_by_role("button", name="Bring it back").click()
+    page.wait_for_function("!finishing && rallies.length === 3")
+    expect(page.locator("#takenOut")).to_be_hidden()
+    after = _saved(match)
+    assert after["spans.json"]["spans"] == before["spans.json"]["spans"]
+    assert after["spans.json"]["rejected"] == []
+    assert after["touches.json"]["touches"] == before["touches.json"]["touches"]
+    assert sorted(after["touches.json"]["checked"], key=lambda clip: clip["start"]) == before["touches.json"]["checked"]
+    by_start = sorted(after["rally_outcomes.json"]["rallies"], key=lambda rally: rally["start"])
+    assert by_start == before["rally_outcomes.json"]["rallies"]
+    _save(page, "ControlOrMeta+Shift+z")
+    assert _saved(match) == out
+
+
+def test_the_last_rally_left_cannot_be_taken_out(page: Page, match: Match) -> None:
+    (match.review / "spans.json").write_text(json.dumps({"duration": 70, "spans": _clips(LONG), "reviewed": _clips(LONG)}))
+    _open(page, match)
+    before = _saved_spans(match)
+    _edit(page)
+    page.keyboard.press("x")
+    expect(page.locator("#trimNote")).to_contain_text("only rally left")
+    assert _saved_spans(match) == before
+
+
+def _saved_spans(match: Match) -> dict[str, object]:
+    return json.loads((match.review / "spans.json").read_text())

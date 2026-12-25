@@ -417,7 +417,7 @@
     const before = namedBefore ? `${namedBefore} ${namedBefore === 1 ? "person" : "people"} named already · ` : "";
     document.getElementById("progress").textContent = `${before}${left} of these ${cards.length} cards left`;
     const canTellApart = canFill || namedPeople() >= 2;
-    document.getElementById("fill").hidden = !canTellApart;
+    document.getElementById("fill").hidden = !canTellApart || left === 0;
     document.getElementById("finish").hidden = !cards.length || (left > 0 && !canTellApart);
     const strangers = newcomers.length ? 0 : strangersLeft().length;  // one of them may be the new teammate
     const aside = document.getElementById("asideStrangers");

@@ -371,3 +371,65 @@ def test_a_clip_marked_not_a_clip_can_still_be_brought_back_after_a_reload(clips
     with clips.expect_response("**/api/spans"):
         clips.keyboard.press("z")
     assert _spans(match) == before
+
+
+@pytest.fixture
+def one_unsure(page: Page, match: Match) -> Page:
+    """Four clips to check. No ball was seen in the last, so it is orange."""
+    match.forget("roster.json")
+    path = match.review / "spans.json"
+    saved = json.loads(path.read_text())
+    path.write_text(json.dumps(saved | {"spans": [*saved["spans"], {"start": 65.0, "end": 69.0}], "reviewed": []}))
+    (match.review / "guide.json").write_text(json.dumps({"finished": ["trim"]}))
+    page.goto(f"{match.address}/edit?video={VIDEO_ID}&step=clips")
+    expect(page.locator("#clipListTitle")).to_contain_text("4 to check")
+    return page
+
+
+def test_the_sure_clips_are_taken_as_right_at_once_and_never_as_reviewed(one_unsure: Page, match: Match) -> None:
+    before = _spans(match)
+    with one_unsure.expect_response("**/api/spans"):
+        one_unsure.get_by_role("button", name="Take 3 sure clips as right").click()
+    saved = json.loads((match.review / "spans.json").read_text())
+    assert (saved["reviewed"], saved["assumed"]) == ([], before[:3])
+    expect(one_unsure.locator("#clipText")).to_contain_text("4 of 4")
+    expect(one_unsure.locator("#clipList li.assumed")).to_have_count(3)
+    expect(one_unsure.locator("#clipList li.reviewed")).to_have_count(0)
+    expect(one_unsure.locator("#assumeClips")).to_be_hidden()
+    expect(one_unsure.locator("#nextStep")).to_be_disabled()
+    one_unsure.keyboard.press("l")
+    expect(one_unsure.locator("#nextStep")).to_be_enabled(timeout=2000)
+    expect(one_unsure.locator(".guide .left")).to_contain_text("3 taken as right without a look")
+
+
+@pytest.mark.parametrize("is_reloaded", [False, True])
+def test_one_undo_takes_back_every_clip_taken_as_right(one_unsure: Page, match: Match, is_reloaded: bool) -> None:
+    with one_unsure.expect_response("**/api/spans"):
+        one_unsure.keyboard.press("Shift+L")
+    if is_reloaded:
+        one_unsure.reload()
+        expect(one_unsure.locator("#clipListTitle")).to_contain_text("1 to check")
+        expect(one_unsure.locator("#clipList li.assumed")).to_have_count(3)
+    with one_unsure.expect_response("**/api/spans"):
+        one_unsure.keyboard.press("z")
+    expect(one_unsure.locator("#clipListTitle")).to_contain_text("4 to check")
+    assert "assumed" not in json.loads((match.review / "spans.json").read_text())
+
+
+def test_a_clip_taken_as_right_counts_as_reviewed_once_it_is_looked_at(one_unsure: Page, match: Match) -> None:
+    with one_unsure.expect_response("**/api/spans"):
+        one_unsure.keyboard.press("Shift+L")
+    one_unsure.locator("#clipList [data-index]").nth(2).click()
+    with one_unsure.expect_response("**/api/spans"):
+        one_unsure.keyboard.press("l")
+    saved = json.loads((match.review / "spans.json").read_text())
+    assert _reviewed(match) == [58.0]
+    assert [clip["start"] for clip in saved["assumed"]] == [5.0, 48.3454]
+
+
+def test_the_player_and_the_list_tell_the_same_time_after_trimming(page: Page, match: Match) -> None:
+    (match.review / "trim.json").write_text(json.dumps({"duration": 70, "trim_start": 3.0, "trim_end": 66.0}))
+    page.goto(f"{match.address}/edit?video={VIDEO_ID}&step=clips")
+    page.locator("#clipList [data-index]").nth(2).click()
+    expect(page.locator("#clipList li.selected")).to_contain_text("0:58.0")
+    expect(page.locator("#overlayTime")).to_have_text("0:58.0 / 1:06.0")

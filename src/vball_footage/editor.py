@@ -71,7 +71,13 @@ from vball_footage.export import (
 )
 from vball_footage.fill_names import names_to_fill
 from vball_footage.find_players_job import FindPlayersJob, SearchInLine
-from vball_footage.guide import clips_to_check, finish_step, guide_state, unsure_clips
+from vball_footage.guide import (
+    clips_to_check,
+    finish_step,
+    guide_state,
+    settled_clips,
+    unsure_clips,
+)
 from vball_footage.highlights import highlight_clips
 from vball_footage.kept_labels import (
     follow_clips,
@@ -1179,12 +1185,13 @@ def _valid_payload(payload: object) -> bool:
     spans = payload.get("spans")
     rejected = payload.get("rejected", [])
     reviewed = payload.get("reviewed", [])
-    if not isinstance(spans, list) or not isinstance(rejected, list) or not isinstance(reviewed, list):
+    assumed = payload.get("assumed", [])
+    if not all(isinstance(clips, list) for clips in (spans, rejected, reviewed, assumed)):
         return False
     trimmed = payload.get("trimmed", [])
     if not isinstance(trimmed, list) or not all(_valid_trimmed(clip) for clip in trimmed):
         return False
-    return all(_valid_span(span) for span in spans + rejected + reviewed)
+    return all(_valid_span(span) for span in spans + rejected + reviewed + assumed)
 
 
 def _valid_trimmed(clip: object) -> bool:
@@ -1695,7 +1702,8 @@ def _write_clips(files: EditorFiles, payload: dict[str, object]) -> None:
     duration = float(payload["duration"])
     write_trim_json(duration, float(payload["trim_start"]), float(payload["trim_end"]), files.trim_json)
     write_spans_json(_spans_from(payload, "spans"), duration, files.spans_json,
-                     rejected=_spans_from(payload, "rejected"), reviewed=_spans_from(payload, "reviewed"))
+                     rejected=_spans_from(payload, "rejected"), reviewed=_spans_from(payload, "reviewed"),
+                     assumed=_spans_from(payload, "assumed"))
     if "trimmed" in payload:
         write_whole(files.spans_json.parent / TRIMMED_FILE_NAME, json.dumps(payload["trimmed"]) + "\n")
 
@@ -1763,7 +1771,7 @@ def _write_rallies(files: EditorFiles, edit: _RalliesEdit) -> dict[str, str] | N
         with all_or_none(*(path for each in paths.values() for path in each)):
             _write_clips(files, edit.clips)
             write_touches(with_unshown_touches(edit.touches, stored, before, _saved_spans(files)), touches_path)
-            write_outcomes([*edit.outcomes, *hidden], outcomes_path)
+            write_outcomes([*edit.outcomes, *unmatched_outcomes(hidden, _saved_spans(files))], outcomes_path)
         return {kind: version_of(*each) for kind, each in paths.items()}
 
 
@@ -1780,8 +1788,9 @@ def _read_state(files: EditorFiles) -> str:
         "rejected": saved.get("rejected", []),
         "trimmed": _read_trimmed(files.spans_json.parent),
         "reviewed": saved.get("reviewed", []),
+        "assumed": saved.get("assumed", []),
         "check": clips_to_check(files.spans_json.parent, files.ball_track, saved),
-        "unsure": unsure_clips(files.ball_track, spans, saved.get("reviewed", [])),
+        "unsure": unsure_clips(files.ball_track, spans, settled_clips(saved)),
         "play": play_windows(files.ball_track, spans),
     })
 

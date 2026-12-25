@@ -129,7 +129,8 @@ def with_unshown_touches(saved: TouchLabels, stored: TouchLabels, clips_before: 
     """What a page saved, and what it could not show: touches outside every clip, and marks on clips that are gone."""
     sent = {touch.t for touch in saved.touches}
     kept = [touch for touch in _outside(stored.touches, clips_after) if touch.t not in sent]
-    checked = [(start, end) for start, end in stored.checked if not any(_starts_at(start, clip) for clip in clips_before)]
-    unfinished = [mark for mark in stored.unfinished if not any(_starts_at(mark.start, clip) for clip in clips_before)]
+    shown = [*clips_before, *clips_after]
+    checked = [(start, end) for start, end in stored.checked if not any(_starts_at(start, clip) for clip in shown)]
+    unfinished = [mark for mark in stored.unfinished if not any(_starts_at(mark.start, clip) for clip in shown)]
     return TouchLabels(sorted([*saved.touches, *kept], key=lambda touch: touch.t),
                        [*saved.checked, *checked], [*saved.unfinished, *unfinished])

@@ -9,7 +9,7 @@ The library finds every `review/` folder under `work/`:
 | `source.txt` | path of the original file |
 | `trim.json` | the range of the recording that is a match |
 | `ball_track.csv` | `time,x,y,detected` per frame, 1080p pixel coordinates, `-1` when not seen |
-| `spans.json` | the clips: `{"duration", "spans": [{"start","end"}], "rejected": [...], "reviewed": [...]}` |
+| `spans.json` | the clips: `{"duration", "spans": [{"start","end"}], "rejected": [...], "reviewed": [...]}`, and `"assumed": [...]` for clips taken as right together, which nobody looked at one by one |
 | `court.json` / `court_guess.json` | the court a person fitted (see `court.py`), and the first guess |
 | `video_id.txt` | the video's lasting id, used in editor links (`/edit?video=<id>`); made on first listing |
 | `court_frame.json` | the clearest moment for fitting the court (`court_frame.py`), found again when the trim changes |

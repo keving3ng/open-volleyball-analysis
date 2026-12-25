@@ -347,6 +347,8 @@
   #clipList li.selected, #guessPlayers li.selected { background: #3d3522; color: #ffd166; }
   #clipList li .length { color: #9aa0a6; }
   #clipList li.reviewed .length::before { content: "✓"; margin-right: 8px; color: #57c98a; }
+  #assumeClips { grid-column: 1 / -1; }
+  #clipList li.assumed .length::before { content: "not looked at"; margin-right: 8px; color: #9aa0a6; font-size: 12px; }
   #clipList li.check .length::before { content: "not sure"; margin-right: 8px; padding: 0 5px; border-radius: 3px; background: #4a3b1f; color: #ffb547; font-size: 12px; }
   .clip.check { background: #ffb547; }
   #renderStatus { color: #9aa0a6; font-size: 13px; }
@@ -379,6 +381,7 @@
     <button id="splitClip" title="Two rallies in one clip? Go to where the first one ends, then split it there">Split here</button>
     <button id="newClip" title="Add a clip starting at the playhead, for a rally the cutter missed">Add rally</button>
     <button id="undo" title="Nothing to undo" disabled>Undo</button>
+    <button id="assumeClips" title="Takes every clip still to check as right, except the orange ones we’re not sure of. They are marked as not looked at" hidden><span></span></button>
   </div>
   <details class="moreTools keysWorkFolded" id="moreClipTools"><summary>More clip tools</summary>
   <div class="row">
@@ -1215,6 +1218,7 @@
       spans: autoSpans.map((span) => ({ ...span })),
       rejected: rejectedSpans.map((span) => ({ ...span })),
       reviewed: [...reviewedKeys],
+      assumed: [...assumedKeys],
       trimmed: [...trimmedClips],
       selected: selected,
     };
@@ -1245,7 +1249,7 @@
     const reviewed = autoSpans.filter((span) => reviewedKeys.has(spanKey(span)));
     const body = JSON.stringify({
       duration: duration, trim_start: trim.start, trim_end: trim.end, spans: autoSpans, rejected: rejectedSpans,
-      reviewed: reviewed, trimmed: trimmedClips,
+      reviewed: reviewed, assumed: autoSpans.filter(isAssumed), trimmed: trimmedClips,
     });
     clipsSaving = clipsSaving.then(() => sendClips(body));
     const isSaved = await clipsSaving;
@@ -1422,8 +1426,7 @@
     const playing = !video.paused;
     player.classList.toggle("paused", !playing);
     document.getElementById("overlayIcon").innerHTML = playing ? "&#10074;&#10074;" : "&#9654;";
-    const position = Math.max(0, video.currentTime - trim.start);
-    document.getElementById("overlayTime").textContent = `${clock(position)} / ${clock(trim.end - trim.start)}`;
+    document.getElementById("overlayTime").textContent = `${clock(video.currentTime)} / ${clock(trim.end)}`;
   }
 
   video.addEventListener("click", () => {
@@ -1457,8 +1460,11 @@
   let checkKeys = new Set();
   let unsureKeys = new Set();
   let reviewedKeys = new Set();
+  let assumedKeys = new Set();
   function spanKey(span) { return `${span.start}-${span.end}`; }
-  function needsCheck(span) { return checkKeys.has(spanKey(span)) && !reviewedKeys.has(spanKey(span)); }
+  function needsCheck(span) { return checkKeys.has(spanKey(span)) && !reviewedKeys.has(spanKey(span)) && !isAssumed(span); }
+
+  function isAssumed(span) { return assumedKeys.has(spanKey(span)) && !reviewedKeys.has(spanKey(span)); }
 
   function isUnsure(span) { return needsCheck(span) && unsureKeys.has(spanKey(span)); }
 
@@ -1477,6 +1483,20 @@
       undoGoesTo(selected);
     }
     goToNextCheck();
+  }
+
+  function clipsToAssume() {
+    return autoSpans.filter((span) => needsCheck(span) && !isUnsure(span));
+  }
+
+  function assumeRest() {
+    const sure = clipsToAssume();
+    if (!sure.length) return;
+    for (const span of sure) assumedKeys.add(spanKey(span));
+    saveAll(`${sure.length} ${sure.length === 1 ? "clip" : "clips"} taken as right. Undo (Z) if not.`);
+    undoGoesTo(selected);
+    render();
+    if (autoSpans.some(needsCheck) && !needsCheck(autoSpans[selected] || {})) goToNextCheck();
   }
 
   // ---- A clip played from its start to its end is marked as Looks right by itself ----
@@ -1506,7 +1526,7 @@
 
   function markWatched(index) {
     const key = spanKey(autoSpans[index]);
-    if (!looksClose() || adjusting || !needsCheck(autoSpans[index]) || leftToCheck.has(key)) return;
+    if (!looksClose() || adjusting || !(needsCheck(autoSpans[index]) || isAssumed(autoSpans[index])) || leftToCheck.has(key)) return;
     reviewedKeys.add(key);
     lastSaved.selected = index;  // Undo goes back to this clip
     saveAll(`Clip ${index + 1} watched: looks right. Undo (Z) if not.`);
@@ -1622,14 +1642,15 @@
   let scrolledTo = -1;
   function renderClipList() {
     const list = document.getElementById("clipList");
-    const signature = JSON.stringify(autoSpans) + autoSpans.filter(needsCheck).map(spanKey).join();
+    const signature = JSON.stringify(autoSpans) + [needsCheck, isAssumed].map((is) => autoSpans.filter(is).map(spanKey).join()).join("|");
     if (signature !== listedSpans) {
       listedSpans = signature;
       const items = autoSpans.map((span, index) => {
         const item = document.createElement("li");
         item.dataset.index = index;
         item.classList.toggle("check", isUnsure(span));
-        item.classList.toggle("reviewed", !needsCheck(span));
+        item.classList.toggle("reviewed", !needsCheck(span) && !isAssumed(span));
+        item.classList.toggle("assumed", isAssumed(span));
         item.innerHTML = `<span>${index + 1}. ${clock(span.start)}</span><span class="length">${(span.end - span.start).toFixed(1)} s</span>`;
         item.addEventListener("click", () => {
           if (!adjusting) selectClip(index, true);
@@ -1646,7 +1667,15 @@
     document.getElementById("clipListTitle").textContent = `Clips (${autoSpans.length})${left ? ` \u00b7 ${left} to check` : ""}`;
   }
 
+  function renderAssume() {
+    const sure = clipsToAssume().length;
+    const button = document.getElementById("assumeClips");
+    button.hidden = sure === 0;
+    button.querySelector("span").textContent = `Take ${sure} sure ${sure === 1 ? "clip" : "clips"} as right`;
+  }
+
   function renderClipText() {
+    renderAssume();
     renderStats();
     renderClipList();
     const text = document.getElementById("clipText");
@@ -1831,6 +1860,9 @@
     rejectedSpans = previous.rejected;
     trimmedClips = previous.trimmed;
     reviewedKeys = new Set(previous.reviewed);
+    const assumedBefore = new Set(previous.assumed);
+    for (const key of assumedKeys) if (!assumedBefore.has(key)) checkKeys.add(key);
+    assumedKeys = assumedBefore;
     if (previous.watched) leftToCheck.add(previous.watched);
     const wasSelected = previous.selected >= 0 ? previous.selected : selected;  // nothing is selected as the page opens
     selected = Math.min(wasSelected, autoSpans.length - 1);
@@ -1928,6 +1960,7 @@
     if (!skipToAwaitedClip()) selectNextCheck(trim.start);
   });
   document.getElementById("confirmClip").addEventListener("click", confirmSelected);
+  document.getElementById("assumeClips").addEventListener("click", assumeRest);
   document.getElementById("newClip").addEventListener("click", addClipAtPlayhead);
   document.getElementById("playClip").addEventListener("click", playSelectedClip);
   document.getElementById("extendStart").addEventListener("click", () => resizeSelected("start", true));
@@ -2070,6 +2103,7 @@
     { id: "endHere", keys: ["O"], badge: "O", label: "End the clip here" },
     { id: "adjustSplit", keys: ["S"], badge: "S", label: "Split at the playhead" },
     { id: "confirmClip", keys: ["L"], badge: "L", label: "Looks right: mark reviewed, go to the next to check" },
+    { id: "assumeClips", keys: ["Shift+L"], badge: "\u21e7L", label: "Take every clip left as right, except the orange ones" },
     { id: "newClip", keys: ["N"], badge: "N", label: "New clip starting at the playhead" },
     { id: "rejectClip", keys: ["X"], badge: "X", label: "Not a clip" },
     { id: "undo", keys: ["Z"], badge: "Z", label: "Undo" },
@@ -4092,6 +4126,7 @@
   let reviewPlayerId = null;
   let guessesLeft = null;  // pictures left to go through over all players; null until they've loaded
   window.guessPicturesLeft = () => guessesLeft;  // the step is done at 0
+  window.hasNoGuessesToCheck = () => guessesLeft === 0 && roster.players.length > 0 && areGuessesReady;
 
   function onGuessPage() {
     return document.body.dataset.step === "guesses";
@@ -4182,6 +4217,7 @@
 
   let guessesFrom = null;  // the names the guesses below were worked out from
   let guessesKept = null;
+  let areGuessesReady = false;
 
   async function wholeVideoGuesses() {
     // Going on to another player changes no name, so the guesses already here still hold. null when not loaded.
@@ -4189,7 +4225,9 @@
     if (names !== null && names === guessesFrom) return guessesKept;
     const response = await fetch(`/api/suggestions?start=0&end=${video.duration || Number.MAX_SAFE_INTEGER}`).catch(() => null);
     if (!response || !response.ok) return null;
-    guessesKept = (await response.json()).choices;
+    const answer = await response.json();
+    areGuessesReady = answer.ready;
+    guessesKept = answer.choices;
     guessesFrom = names;
     return guessesKept;
   }
@@ -6078,6 +6116,7 @@
     unsureKeys = new Set((data.unsure || []).map(spanKey));
     playWindows = data.play || [];
     reviewedKeys = new Set((data.reviewed || []).map(spanKey));
+    assumedKeys = new Set((data.assumed || []).map(spanKey));
     trim = {
       start: typeof data.trim_start === "number" ? data.trim_start : 0,
       end: typeof data.trim_end === "number" ? data.trim_end : duration,

@@ -102,6 +102,9 @@ steps and videos. The key is `M`, and `V` in Label rallies, where `M` moves a to
 Videos processed before the editor had sound get it from their originals with
 `uv run open-volleyball --library work --add-sound`; their pictures and labels stay as they are.
 
+`⌘ Enter` (`Ctrl Enter` off a Mac) presses **Next** in the bar at the top, on every step and while typing a name. While the step
+isn't finished it says what is left.
+
 ### Fixing clips by hand
 
 Open the editor again (`--edit-only`). A video already edited down to its rallies is cut at its own edits. **Check clips** goes through every clip in order: **Looks right** (`L`) marks one
@@ -112,6 +115,8 @@ apart. If it was labelled already, touches stay with the part they are in, and t
 **Looks right**, **Not a clip** (`X`) and **Next to check** skip straight to the next clip. With **Fast-forward between clips** (`G`) on, they play what lies
 between at the speed you pick, to spot a missed rally: `Space` stops, `←` steps back and plays the rest of that gap at normal speed, and
 `L`, `X` or `U` skips the rest of it. The choice is kept for the next videos.
+**Take the sure clips as right** (`Shift+L`) settles every clip left at once, except the orange ones, which stay to check. They are listed
+as "not looked at" and kept apart from the reviewed ones (`assumed` in `spans.json`), and one `Z` takes them all back.
 A clip played from its start to its end is marked reviewed by itself; `Z` takes that back, and it then stays to check until you mark it. Clips you edit, add or mark reviewed keep their reviewed state in `spans.json`. Select any clip
 by clicking it on the timeline, or with Prev and Next.
 In **Check clips** the timeline shows about a minute, and the thin bar under it the whole match: click that
@@ -179,7 +184,8 @@ before and after each moment) and says in the court bar when one has no fit of i
 
 **Find players** follows everyone through the video. It starts when you go on from the clips, and is only a
 wait: the bar shows how far it is. Once players are found the step is passed over, and naming can start while the name
-guesses are still being prepared.
+guesses are still being prepared: that page opens by itself if you are waiting for it. **Check guesses** goes on to Label rallies
+by itself when there is nothing to check.
 
 **Name everyone** opens on a picture from the start of a rally with a box round each person: green for your side of the
 net, orange for the other. With **Just my team** chosen, only your side is asked for; **Both teams** brings back the other
@@ -293,7 +299,8 @@ side of the net from the guess, and says which side.
 When a rally runs on too long, or starts too early or late, **Edit rally** (`X`) opens it with an end to drag on either side. Its named
 touches and result stay, and can't be cut off by mistake; guessed touches outside it are left out. When it is really two rallies, go to
 where the first one ends (`,` and `.` step a little) and press `S` to split it there; each then has its own ends to drag, to cut out the
-time in between. Touches stay with the rally they are in, and the result with the one that has the last named touch.
+time in between. Touches stay with the rally they are in, and the result with the one that has the last named touch. When it isn't a
+rally at all, press `X` again there (**Not a clip**): it leaves the list, and `⌘Z` or **Bring it back** returns it with its labels.
 
 Once every touch is named (or you press `D` for Done), the rally plays on a loop. Press a number for how it ended: kill, ace,
 block, serve error, attack error, other error or not sure. When the touches and the next serve agree on who won, that is all;

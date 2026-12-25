@@ -28,6 +28,9 @@
     check: "These can’t be right by the rules, or rarely are. Watch each one, then fix it, or say it’s right as it is.",
     stats: "Watch the match: pick a player, a kind of touch or how points ended, and what matches plays one after another.",
   };
+  const isMac = /Mac|iPhone|iPad/.test(navigator.platform);
+  const NEXT_KEY = isMac ? "⌘ ↵" : "Ctrl ↵";
+  const SKIPPED_KEY = `skipped-guesses-${document.documentElement.dataset.video}`;
   const ACTIONS = {
     trim: { label: "Nothing to trim", run: () => finishAndGo(state.steps.find((step) => step.name === "trim")) },
     clips: { label: "Go to the next clip", run: () => document.getElementById("nextCheck").click() },
@@ -72,6 +75,7 @@
     .guide .otherTab { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; margin-top: 6px; color: #ffb74d; }
     .guide .otherTab[hidden] { display: none; }
     .guide .otherTab button { border-color: #5a5f67; color: #e8e8e8; }
+    .guide kbd { margin-left: 8px; padding: 0 5px; border: 1px solid currentColor; border-radius: 3px; background: none; color: inherit; font: 12px/16px ui-monospace, monospace; opacity: 0.75; }
     .guide .now button.main { background: #8ab4f8; border-color: #8ab4f8; color: #10131a; font-weight: 600; }`;
 
   // The video this page was opened for. Opening another in a second tab switches the server to that one, so every
@@ -288,6 +292,7 @@
 
   function progressText(step) {
     if (problem) return problem;
+    if (step.name === "rallies" && wereGuessesSkipped) return `No guesses to check, so that step is done. ${step.progress}`;
     if (step.name === "names") return `${step.progress}${step.done || canCallFinished(step) ? "" : `, ${NAMED_ENOUGH} needed`}${preparingNext()}`;
     if (step.name === "guesses" && picturesLeft()) return `${picturesLeft()} pictures left. ${step.progress}`;
     if (step.name !== "find") return step.progress;
@@ -382,9 +387,41 @@
     if (step.done) onward.title = step.name === "names" && whatBlocks(next) === GUESSES_PENDING ? "" : whatBlocks(next);
     else if (!canCallFinished(step)) onward.title = `Finish “${step.title}” first`;
     onward.disabled = onward.title !== "";
+    onward.id = "nextStep";
+    onward.setAttribute("aria-keyshortcuts", isMac ? "Meta+Enter" : "Control+Enter");
+    onward.append(Object.assign(document.createElement("kbd"), { textContent: NEXT_KEY, ariaHidden: "true" }));
     buttons.push(onward);
     return buttons;
   }
+
+  function pressNext(event) {
+    if (event.key !== "Enter" || !(event.metaKey || event.ctrlKey) || event.isComposing) return;
+    const onward = bar.querySelector("#nextStep");
+    if (!onward || document.querySelector("dialog:modal")) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (event.repeat) return;
+    if (onward.disabled) bar.querySelector(".left").textContent = onward.title;
+    else onward.click();
+  }
+
+  let isGuessPageNew = stepHere() === "guesses";
+
+  function passOverEmptyGuesses() {
+    if (!isGuessPageNew || !state || picturesLeft() === null) return;
+    if (picturesLeft() > 0) isGuessPageNew = false;
+    if (!window.hasNoGuessesToCheck()) return;
+    const step = state.steps.find((each) => each.name === "guesses");
+    if (step.done || !canCallFinished(step) || whatBlocks(step)) return;
+    isGuessPageNew = false;
+    sessionStorage.setItem(SKIPPED_KEY, "yes");
+    finishAndGo(step);
+  }
+
+  for (const kind of ["pointerdown", "keydown"]) document.addEventListener(kind, () => { isGuessPageNew = false; }, { capture: true, once: true });
+
+  const wereGuessesSkipped = stepHere() === "rallies" && sessionStorage.getItem(SKIPPED_KEY) !== null;
+  if (wereGuessesSkipped) sessionStorage.removeItem(SKIPPED_KEY);
 
   function fitPage() {
     const height = `${bar.offsetHeight}px`;
@@ -396,6 +433,7 @@
   window.refreshGuide = async () => {
     await refresh();
     if (state) draw();  // what a page knows (nobody left to name) can change without the server's answer changing
+    passOverEmptyGuesses();
   };
 
   async function refresh() {
@@ -409,7 +447,7 @@
     state = latest;
     if (isWaitingForGuesses && !guessesPending()) { goTo("guesses"); return; }
     const opened = state.steps.find((step) => step.name === stepHere());
-    if (first && opened && isPassedOver(opened)) {
+    if (opened && isPassedOver(opened)) {
       window.location.replace(PLACES[stepAfter(opened).name](editorAddress()));
       return;
     }
@@ -426,6 +464,7 @@
   bar.style.margin = `-${pagePadding.paddingTop} -${pagePadding.paddingRight} ${pagePadding.paddingTop} -${pagePadding.paddingLeft}`;
   document.body.prepend(bar);
   window.addEventListener("resize", () => { if (state) fitPage(); });
+  document.addEventListener("keydown", pressNext, { capture: true });
   document.addEventListener("visibilitychange", () => { if (!document.hidden) refresh(); });
   if (canChangeVideo) navigator.locks.request(LOCK_NAME, { mode: "shared" }, () => new Promise(() => {}));
   refresh();

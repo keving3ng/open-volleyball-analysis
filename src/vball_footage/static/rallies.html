@@ -131,6 +131,8 @@
   .trimTouch.labelled.theirs { background: #f0a35e; border-color: #f0a35e; }
   .trimTouch.dropped { opacity: 0.3; }
   .trimHead { position: absolute; top: 0; bottom: 0; width: 2px; background: #fff; pointer-events: none; }
+  #takenOut { margin: 6px 0 10px; }
+  #bringBack { display: block; margin-top: 6px; }
   .trimButtons { display: flex; align-items: center; gap: 8px; }
   #trimNote { flex: 1; min-height: 2.6em; line-height: 1.3; display: flex; align-items: center; }
   #trimSave { background: #4caf50; border-color: #4caf50; color: #000; font-weight: 600; }
@@ -229,12 +231,13 @@
       <button id="zoomOut" title="Show more of the rally">Zoom out <kbd>-</kbd></button>
       <button id="zoomIn" title="Spread the touches out (or pinch on the timeline)">Zoom in <kbd>=</kbd></button>
       <button id="zoomFit" title="The whole rally at once; press again for the usual zoom">Whole rally</button>
-      <button id="trimRally" title="Move where this rally starts or ends, or split it in two">Edit rally <kbd>X</kbd></button>
+      <button id="trimRally" title="Move where this rally starts or ends, split it in two, or take it out">Edit rally <kbd>X</kbd></button>
     </div>
   </div>
   <div class="right">
     <p id="progress" class="note"></p>
     <h2 id="listTitle">Rallies</h2>
+    <p id="takenOut" class="note" role="status" hidden><span></span> <button id="bringBack">Bring it back</button></p>
     <ol class="rallyList" id="rallyList"></ol>
   </div>
 </main>
@@ -258,6 +261,7 @@
     <span id="trimNote" class="note" role="status"></span>
     <button id="trimPlay">Play or pause <kbd>Space</kbd></button>
     <button id="trimSplit"><span></span> <kbd>S</kbd></button>
+    <button id="notAClip" title="Take this rally out: it isn’t gameplay. Undo brings it back with its labels">Not a clip <kbd>X</kbd></button>
     <button id="trimCancel">Cancel <kbd>Esc</kbd></button>
     <button id="trimSave">Save <kbd>↵</kbd></button>
   </div>
@@ -863,6 +867,7 @@
   }
 
   function showRally(index) {
+    document.getElementById("takenOut").hidden = true;
     current = Math.max(0, Math.min(rallies.length - 1, index));
     const rally = rallies[current];
     loadBallPath();
@@ -1846,6 +1851,7 @@
   }
 
   function rememberStep(step = labelsNow()) {
+    document.getElementById("takenOut").hidden = true;
     undoSteps.push(step);
     redoSteps.length = 0;
   }
@@ -1877,6 +1883,7 @@
 
   async function stepBackClips(step, steps, opposite) {
     const main = document.querySelector("main");
+    const number = rallies.indexOf(step.from[0]) + 1;
     stopPlaying();
     finishing = main.inert = true;  // a label given meanwhile would go to a rally on its way out
     const { problem, back } = await changeClips(step);
@@ -1886,7 +1893,8 @@
       showTitle(problem);
     } else {
       opposite.push(back);
-      showRally(rallies.indexOf(step.to[0]));
+      showRally(step.to.length ? rallies.indexOf(step.to[0]) : current);
+      if (!step.to.length) showTakenOut(number);
     }
     undoIfAsked();
   }
@@ -2198,7 +2206,7 @@
     return first.start === second.start && first.end === second.end;
   }
 
-  async function changeClips({ from, to, isReviewed }) {
+  async function changeClips({ from, to, isReviewed, isAssumed = false }) {
     // Puts the rallies in `to` in the place of those in `from`, with their labels. Clips, touches and results are saved
     // together or not at all: a label belongs to its rally by when that starts and ends. Gives the problem, if any, and the
     // change that takes this one back.
@@ -2212,10 +2220,16 @@
     const wasReviewed = from.every((rally) => clips.reviewed.some((clip) => isSameClip(clip, rally)));
     const others = (some) => some.filter((clip) => !from.some((rally) => isSameClip(clip, rally)));
     const times = to.map(({ start, end }) => ({ start, end }));
-    const wanted = rallies.flatMap((rally) => (rally === from[0] ? to : from.includes(rally) ? [] : [rally]));
+    if (others(clips.spans).some((clip) => times.some((time) => clip.start < time.end && clip.end > time.start))) return { problem: CHANGED_ELSEWHERE };
+    const wanted = [...rallies.filter((rally) => !from.includes(rally)), ...to].sort((first, second) => first.start - second.start);
+    const takenOut = to.length ? [] : from;
+    const labelled = [...wanted, ...takenOut];
+    const wasAssumed = !wasReviewed && from.every((rally) => (clips.assumed || []).some((clip) => isSameClip(clip, rally)));
     const body = JSON.stringify({
-      clips: { ...clips, spans: [...others(clips.spans), ...times], reviewed: [...others(clips.reviewed), ...(isReviewed ? times : [])] },
-      touches: touchesOf(wanted), outcomes: resultsOf(wanted),
+      clips: { ...clips, spans: [...others(clips.spans), ...times], reviewed: [...others(clips.reviewed), ...(isReviewed ? times : [])],
+        assumed: [...others(clips.assumed || []), ...(isAssumed ? times : [])],
+        rejected: [...clips.rejected.filter((clip) => !times.some((time) => isSameClip(clip, time))), ...takenOut.map(({ start, end }) => ({ start, end }))] },
+      touches: touchesOf(labelled), outcomes: resultsOf(labelled),
       read: { clips: response.headers.get("X-Version"), touches: versions["/api/touches"], outcomes: versions["/api/outcomes"] },
     });
     const saved = await saveInTurn(() => fetch("/api/rallies", { method: "PUT", headers: { "Content-Type": "application/json" }, body }),
@@ -2229,7 +2243,7 @@
     if (from.length !== to.length) lookAgainAtProblems();
     if (cameFromCheck()) showWhetherFixed();
     if (window.refreshGuide) window.refreshGuide();
-    return { problem: "", back: { from: to, to: from, isReviewed: wasReviewed } };
+    return { problem: "", back: { from: to, to: from, isReviewed: wasReviewed, isAssumed: wasAssumed } };
   }
 
   function lookAgainAtProblems() {
@@ -2268,21 +2282,48 @@
     showRally(rallies.indexOf(made.find((each) => !isDone(each)) || made[0]));
   }
 
+  function showTakenOut(number) {
+    const note = document.getElementById("takenOut");
+    note.hidden = false;
+    note.querySelector("span").textContent = `Rally ${number} taken out: not a clip.`;
+  }
+
+  async function takeOut() {
+    if (isSavingTrim) return;
+    if (rallies.length === 1) { drawTrim("This is the only rally left. Take it out in Check clips."); return; }
+    const { rally } = trim;
+    const place = rallies.indexOf(rally);
+    isSavingTrim = true;
+    for (const id of ["trimSave", "notAClip"]) document.getElementById(id).disabled = true;
+    const { problem, back } = await changeClips({ from: [rally], to: [], isReviewed: false });
+    isSavingTrim = false;
+    for (const id of ["trimSave", "notAClip"]) document.getElementById(id).disabled = false;
+    if (problem) { drawTrim(problem); return; }
+    rememberStep(back);
+    trimDialog.close();
+    const next = rallies.findIndex((each, index) => index >= place && !isDone(each));
+    showRally(next >= 0 ? next : place);
+    showTakenOut(place + 1);
+  }
+
   trimDialog.addEventListener("close", () => { trimVideo.pause(); trimStopAt = null; });
   trimDialog.addEventListener("cancel", (event) => { if (isSavingTrim) event.preventDefault(); });
   trimDialog.addEventListener("keydown", (event) => {
     if (event.key === " ") { event.preventDefault(); if (!event.repeat) playOrPauseTrim(); }
     const isPlainKey = !event.metaKey && !event.ctrlKey && !event.altKey;
     if (isPlainKey && event.key.toLowerCase() === "s" && !event.repeat) splitOrJoin();
+    if (isPlainKey && event.key.toLowerCase() === "x" && !event.repeat) takeOut();
     if (isPlainKey && [",", "."].includes(event.key)) stepTrim(event.key === "," ? -NUDGE_SECONDS : NUDGE_SECONDS);
     if (event.key.toLowerCase() === "v" && !event.metaKey && !event.ctrlKey && !event.altKey && !event.repeat) window.toggleMute();
-    if (event.key === "Enter" && !event.target.closest("#trimCancel, #trimPlay, #trimSplit")) { event.preventDefault(); if (!event.repeat) saveTrim(); }
+    if (event.key === "Enter" && !event.target.closest("#trimCancel, #trimPlay, #trimSplit, #notAClip")) { event.preventDefault(); if (!event.repeat) saveTrim(); }
   });
   document.getElementById("trimRally").addEventListener("click", openTrim);
   document.getElementById("trimPlay").addEventListener("click", playOrPauseTrim);
   document.getElementById("trimSplit").addEventListener("click", splitOrJoin);
   document.getElementById("trimCancel").addEventListener("click", () => trimDialog.close());
   document.getElementById("trimSave").addEventListener("click", saveTrim);
+  document.getElementById("notAClip").addEventListener("click", takeOut);
+  document.getElementById("bringBack").addEventListener("click", () => { if (!finishing) stepBack(undoSteps, redoSteps); });
 
   window.addEventListener("beforeunload", (event) => { if (savesLeft > 0 || isUnsaved) event.preventDefault(); });
 

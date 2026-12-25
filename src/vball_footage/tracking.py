@@ -10,6 +10,7 @@ Detections are saved in review/person_detections.npz so linking and grouping can
 detector.
 """
 
+import math
 import time as clock
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -18,6 +19,7 @@ import cv2
 import numpy as np
 
 PERSON_LABEL = 1
+SCORE_SLACK = 1e-6
 MIN_DETECTION_SCORE = 0.5
 MIN_PLAYER_SCORE = 0.7  # the stronger detector is surer of real people
 PROGRESS_EVERY_SAMPLES = 40  # about every ten seconds of video
@@ -54,6 +56,7 @@ class Detection:
     appearance: np.ndarray | None = field(default=None, compare=False)
     look: np.ndarray | None = field(default=None, compare=False)  # unit vector from the re-identification model
     colours: np.ndarray | None = field(default=None, compare=False)  # down the body, from person_change.py
+    outline: np.ndarray | None = field(default=None, compare=False)
 
 
 @dataclass
@@ -111,8 +114,14 @@ def load_detector(device: str):  # noqa: ANN201 - torch module type is optional 
     return model
 
 
+def keep_only_above(model, lowest_score: float) -> None:  # noqa: ANN001
+    """Drop weaker boxes inside the detector. Suppression runs from the highest score down, so the boxes kept are the
+    same ones the caller would have kept."""
+    model.roi_heads.score_thresh = lowest_score - SCORE_SLACK
+
+
 def load_player_detector(device: str):  # noqa: ANN201 - torch module type is optional at import time
-    """The stronger, slower detector used for tracking: Mask R-CNN without its outline half."""
+    """The stronger, slower detector used for tracking."""
     import torch
     from torchvision.models.detection import (
         MaskRCNN_ResNet50_FPN_V2_Weights,
@@ -120,9 +129,7 @@ def load_player_detector(device: str):  # noqa: ANN201 - torch module type is op
     )
 
     model = maskrcnn_resnet50_fpn_v2(weights=MaskRCNN_ResNet50_FPN_V2_Weights.DEFAULT)
-    model.roi_heads.mask_roi_pool = None
-    model.roi_heads.mask_head = None
-    model.roi_heads.mask_predictor = None
+    keep_only_above(model, MIN_PLAYER_SCORE)
     model.eval()
     model.to(torch.device(device))
     return model
@@ -135,11 +142,25 @@ def detect_people(model, device: str, frame_rgb: np.ndarray) -> list[Detection]:
     with torch.no_grad():
         output = model([tensor.to(device)])[0]
     detections: list[Detection] = []
-    for box, label, score in zip(output["boxes"].cpu().tolist(), output["labels"].cpu().tolist(),
-                                 output["scores"].cpu().tolist(), strict=True):
+    for index, (box, label, score) in enumerate(zip(output["boxes"].cpu().tolist(), output["labels"].cpu().tolist(),
+                                                    output["scores"].cpu().tolist(), strict=True)):
         if label == PERSON_LABEL and score >= MIN_DETECTION_SCORE:
-            detections.append(Detection(tuple(box), score))
+            mask = output["masks"][index, 0] if "masks" in output else None
+            detections.append(Detection(tuple(box), score, outline=None if mask is None else mask_outline(mask, box)))
     return detections
+
+
+def mask_outline(mask, box: list[float]) -> np.ndarray | None:  # noqa: ANN001
+    """The mask's largest contour. Only the part under the box is copied off the GPU."""
+    from vball_footage.body_outline import MASK_THRESHOLD, SIMPLIFY_PIXELS  # noqa: PLC0415
+
+    left, top = max(0, int(box[0])), max(0, int(box[1]))
+    part = (mask[top:math.ceil(box[3]) + 1, left:math.ceil(box[2]) + 1] >= MASK_THRESHOLD).cpu().numpy()
+    contours, _ = cv2.findContours(part.astype(np.uint8), cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+    if not contours:
+        return None
+    largest = cv2.approxPolyDP(max(contours, key=cv2.contourArea), SIMPLIFY_PIXELS, closed=True)
+    return largest.reshape(-1, 2) + (left, top)
 
 
 def iou(first: tuple[float, ...], second: tuple[float, ...]) -> float:
@@ -346,20 +367,23 @@ def detect_in_spans(video: Path, spans: list[tuple[float, float]]) -> list[Frame
     frames: list[Frame] = []
     frame_index = 0
     while next_time is not None:
-        ok, frame = capture.read()
-        if not ok:
+        if not capture.grab():
             break
         time = frame_index / fps
         frame_index += 1
         if time < next_time:
             continue
+        ok, frame = capture.retrieve()
+        if not ok:
+            break
         scale = DETECT_WIDTH / frame.shape[1]
         small_rgb = cv2.cvtColor(cv2.resize(frame, (DETECT_WIDTH, round(frame.shape[0] * scale))), cv2.COLOR_BGR2RGB)
         people = [person for person in detect_people(model, device, small_rgb) if person.score >= MIN_PLAYER_SCORE]
         boxes = [tuple(edge / scale for edge in person.box) for person in people]
         looks = reid.embed(frame, boxes)
-        frames.append((time, [Detection(box, person.score, appearance_signature(frame, box), look, body_colours(frame, box))
-                              for person, box, look in zip(people, boxes, looks, strict=True)]))
+        outlines = [None if person.outline is None else (person.outline / scale).astype(np.int32) for person in people]
+        frames.append((time, [Detection(box, person.score, appearance_signature(frame, box), look, body_colours(frame, box), outline)
+                              for person, box, look, outline in zip(people, boxes, looks, outlines, strict=True)]))
         next_time = next(wanted, None)
         if len(frames) % PROGRESS_EVERY_SAMPLES == 0:
             print(progress_line("Looking for people", len(frames), len(all_times), clock.monotonic() - started), flush=True)
@@ -388,8 +412,11 @@ def tracks_from_frames(frames: list[Frame]) -> tuple[list[Track], dict[int, int]
 def save_frames(frames: list[Frame], out_path: Path) -> None:
     rows = [(time, det) for time, detections in frames for det in detections]
     bins = APPEARANCE_BINS
+    outlines = [det.outline if det.outline is not None else np.zeros((0, 2), np.int32) for _, det in rows]
     np.savez_compressed(
         out_path,
+        outline_lengths=np.array([len(points) for points in outlines], dtype=np.int32),
+        outline_points=np.concatenate(outlines) if outlines else np.zeros((0, 2), np.int32),
         frame_times=np.array([time for time, _ in frames], dtype=np.float64),
         times=np.array([time for time, _ in rows], dtype=np.float64),
         boxes=np.array([det.box for _, det in rows], dtype=np.float32).reshape(-1, 4),

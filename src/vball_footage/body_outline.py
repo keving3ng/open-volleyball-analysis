@@ -8,11 +8,14 @@ matches the tracked box.
 """
 
 import threading
+from collections.abc import Callable
+from pathlib import Path
 
 import cv2
 import numpy as np
 
-from vball_footage.tracking import iou
+from vball_footage.person_change import box_key
+from vball_footage.tracking import DETECTIONS_FILE_NAME, iou, keep_only_above
 
 PERSON_LABEL = 1
 MIN_SCORE = 0.5
@@ -41,6 +44,7 @@ def load_outliner(device: str):  # noqa: ANN201 - torch module type is optional 
     )
 
     model = maskrcnn_resnet50_fpn_v2(weights=MaskRCNN_ResNet50_FPN_V2_Weights.DEFAULT)
+    keep_only_above(model, MIN_SCORE)
     model.eval()
     model.to(torch.device(device))
     return model
@@ -109,3 +113,21 @@ class Outliner:
                     self._model = load_outliner(self._device)
                 self._cache[key] = body_outline(self._model, self._device, frame_bgr, box)
             return self._cache[key]
+
+
+def saved_outlines_first(review_dir: Path, outliner: Outliner) -> Callable[[np.ndarray, float, Box], Outline | None]:
+    """Outlines kept while the players were detected. A box without one, or a search saved before outlines were kept,
+    is outlined afresh."""
+    saved: dict = {}
+    path = review_dir / DETECTIONS_FILE_NAME
+    if path.exists():
+        with np.load(path, allow_pickle=False) as data:
+            if "outline_points" in data.files:
+                pieces = np.split(data["outline_points"], np.cumsum(data["outline_lengths"])[:-1])
+                saved = {box_key(float(time), box.tolist()): [(int(x), int(y)) for x, y in points]
+                         for time, box, points in zip(data["times"], data["boxes"], pieces, strict=True) if len(points)}
+
+    def outline(frame_bgr: np.ndarray, time: float, box: Box) -> Outline | None:
+        return saved.get(box_key(time, box)) or outliner.outline(frame_bgr, time, box)
+
+    return outline

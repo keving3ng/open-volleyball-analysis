@@ -37,6 +37,7 @@ SAMPLES_PER_TRACK = 5
 MIN_TRACK_SAMPLES = 8  # about 2 seconds, as the editor's naming queue
 PROGRESS_STEP = "Learning what everyone looks like"
 PROGRESS_EVERY_FRAMES = 50
+READ_THROUGH_FRAMES = 240
 EMBEDDINGS_FILE_NAME = "track_embeddings.npz"
 OUTLINED = "outlined"  # crops blanked outside the body outline
 WHOLE_BOX = "box"  # crops as the box: embeddings made before outlines
@@ -59,6 +60,8 @@ class ReidModel:
         self._network = OSNetAIN()
         self._network.load_state_dict(torch.load(path, weights_only=True, map_location="cpu"), strict=True)
         self._network.eval()
+        self._device = "mps" if torch.backends.mps.is_available() else "cpu"
+        self._network.to(self._device)
 
     def embed(self, frame: np.ndarray, boxes: list[Box], outlines: list[Outline | None] | None = None) -> np.ndarray:
         """One unit-length 512-number vector per box; a row of zeros for a box too small to crop. With
@@ -71,7 +74,7 @@ class ReidModel:
             return vectors
         batch = np.stack([crops[index] for index in usable])
         with self._torch.no_grad():
-            features = self._network(self._torch.from_numpy(batch)).numpy()
+            features = self._network(self._torch.from_numpy(batch).to(self._device)).cpu().numpy()
         norms = np.linalg.norm(features, axis=1, keepdims=True)
         vectors[usable] = features / np.maximum(norms, 1e-6)
         return vectors
@@ -115,12 +118,12 @@ def embed_tracks(video: Path, tracks: list[dict], model: ReidModel,
             boxes_at[float(samples[index]["t"])].append((int(track["id"]), tuple(samples[index]["box"])))
     sums: dict[int, np.ndarray] = {}
     capture = cv2.VideoCapture(str(video))
+    reader = ForwardReader(capture)
     started = clock.monotonic()
     for done, time in enumerate(sorted(boxes_at)):
         if done and done % PROGRESS_EVERY_FRAMES == 0:
             print(progress_line(PROGRESS_STEP, done, len(boxes_at), clock.monotonic() - started), flush=True)
-        capture.set(cv2.CAP_PROP_POS_MSEC, time * 1000)
-        ok, frame = capture.read()
+        ok, frame = reader.read(time)
         if not ok:
             continue
         wanted = boxes_at[time]
@@ -130,6 +133,26 @@ def embed_tracks(video: Path, tracks: list[dict], model: ReidModel,
             sums[track_id] = sums.get(track_id, np.zeros(FEATURE_DIM, dtype=np.float32)) + vector
     capture.release()
     return {track_id: total / max(float(np.linalg.norm(total)), 1e-6) for track_id, total in sums.items()}
+
+
+class ForwardReader:
+    """Frames at rising times, read through when near: a seek decodes from the last keyframe every time."""
+
+    def __init__(self, capture: cv2.VideoCapture) -> None:
+        self._capture = capture
+        self._fps = capture.get(cv2.CAP_PROP_FPS) or 30.0
+        self._next = 0
+
+    def read(self, time: float) -> tuple[bool, np.ndarray | None]:
+        wanted = round(time * self._fps)
+        if wanted < self._next or wanted - self._next > READ_THROUGH_FRAMES:
+            self._capture.set(cv2.CAP_PROP_POS_FRAMES, wanted)
+            self._next = wanted
+        while self._next < wanted:
+            self._capture.grab()
+            self._next += 1
+        self._next += 1
+        return self._capture.read()
 
 
 def tracks_fingerprint(tracks_path: Path) -> str:
@@ -172,10 +195,10 @@ def run_track_embeddings(video: Path, review_dir: Path, weights: Path = DEFAULT_
     """Embed the tracks in review/tracks.json long enough to be offered for naming; returns how many. Most tracks are
     shorter scraps, and drawing the outlines for those took most of the time."""
     tracks_path = review_dir / "tracks.json"
-    from vball_footage.body_outline import Outliner
+    from vball_footage.body_outline import Outliner, saved_outlines_first
 
     tracks = [track for track in json.loads(tracks_path.read_text())["tracks"] if len(track["samples"]) >= MIN_TRACK_SAMPLES]
     print(f"{PROGRESS_STEP}: starting", flush=True)
-    vectors = embed_tracks(video, tracks, ReidModel(weights), Outliner().outline)
+    vectors = embed_tracks(video, tracks, ReidModel(weights), saved_outlines_first(review_dir, Outliner()))
     write_track_embeddings(vectors, tracks_path, review_dir / EMBEDDINGS_FILE_NAME)
     return len(vectors)

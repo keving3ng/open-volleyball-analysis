@@ -26,7 +26,7 @@ from vball_footage.court import FRAME_HEIGHT, FRAME_WIDTH
 from vball_footage.review import BALL_TRACK_FILE_NAME
 from vball_footage.roster import TRACKS_FILE_NAME
 from vball_footage.touches import beside_someone, boxes_by_tenth, propose_touches
-from vball_footage.tracking import select_device
+from vball_footage.tracking import keep_only_above, select_device
 from vball_footage.weights import POSE_MODEL_DIR, has_pose_model
 
 NEEDED_PACKAGES = ("transformers", "scipy")
@@ -73,6 +73,7 @@ class PoseFinder:
         self._device = device
         self._people = load_outliner(device)
         self._people.roi_heads.mask_roi_pool = None  # outlines aren't needed
+        keep_only_above(self._people, MIN_SCORE)
         self._prepare = VitPoseImageProcessor.from_pretrained(POSE_MODEL_DIR, local_files_only=True)
         self._pose = VitPoseForPoseEstimation.from_pretrained(POSE_MODEL_DIR, local_files_only=True, use_safetensors=True).eval().to(device)
 

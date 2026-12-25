@@ -54,6 +54,10 @@
     return made;
   }
 
+  function knowsBoth() {
+    return dialog.querySelector(".teamsBoth").checked;
+  }
+
   function namesOn(side) {
     return sheet.players.filter((name) => sideOf.get(name) === side);
   }
@@ -96,8 +100,8 @@
     swap.title = other === "ours" ? "Move to your team" : "Move to the other team";
     swap.setAttribute("aria-label", `${swap.title}: ${name}`);
     row.append(element("span", "teamPlayerName", name));
-    // A position is kept only for someone on a team.
-    if (sideOf.get(name) !== "none") row.append(window.playerPositions.select(name, positions[name], follows[name], (position) => sayPosition(name, position)));
+    // A position is kept only for someone on a team, and asked only of a team everyone on it can be named.
+    if (sideOf.get(name) === "ours" || (sideOf.get(name) === "theirs" && knowsBoth())) row.append(window.playerPositions.select(name, positions[name], follows[name], (position) => sayPosition(name, position)));
     row.append(swap);
     return row;
   }
@@ -114,7 +118,7 @@
       box.classList.remove("over");
       if (sideOf.has(name)) move(name, side);
     });
-    box.hidden = side === "none" && namesOn(side).length === 0;
+    box.hidden = (side === "none" || (side === "theirs" && !knowsBoth())) && namesOn(side).length === 0;
     return box;
   }
 
@@ -146,7 +150,7 @@
 
   async function save() {
     const note = dialog.querySelector(".teamsNote");
-    const body = { team: namesOn("ours"), opponents: namesOn("theirs"), positions, knows_both: dialog.querySelector(".teamsBoth").checked };
+    const body = { team: namesOn("ours"), opponents: namesOn("theirs"), positions, knows_both: knowsBoth() };
     const response = await fetch("/api/people/team", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).catch(() => null);
     if (!response || !response.ok) { note.textContent = "The teams weren’t saved: try again."; return; }
     await window.savesUnderWay?.();
@@ -166,6 +170,7 @@
     body.append(left, element("div", "teamsSides"));
     const both = Object.assign(document.createElement("input"), { type: "checkbox", className: "teamsBoth",
       checked: sheet.is_saved && sheet.opponents.length ? sheet.knows_both : sheet.opponents.length >= NEARLY_A_TEAM });
+    both.addEventListener("change", draw);
     const label = element("label");
     label.append(both, " I can name everyone on both teams, so no “Other team” button");
     const buttons = element("div", "teamsButtons");

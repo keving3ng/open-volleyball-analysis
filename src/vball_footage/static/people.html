@@ -27,6 +27,7 @@
   .lineup .ours span { background: #81c995; }
   .lineup .theirs { border-color: #f0a35e; }
   .lineup .theirs span { background: #f0a35e; }
+  .lineup .person:disabled { opacity: 0.5; cursor: default; }
   .lineup .person.isGuess { border-style: dashed; }
   .lineup .person.isGuess span { font-style: italic; opacity: 0.85; }
   .lineup .row input.isGuess, .card .line input.isGuess { font-style: italic; color: #ffdc8c; }
@@ -111,7 +112,7 @@
 </section>
 <details class="team" id="team" hidden>
   <summary id="teamSummary"></summary>
-  <p class="note">Click a name once for your team, and again for the other team if you know them. Leave strangers out: they are just the other team.</p>
+  <p class="note">Click a name once for your team<span id="teamTheirsHint">, and again for the other team if you know them</span>. Leave strangers out: they are just the other team.</p>
   <div class="names" id="teamNames"></div>
   <form class="line" id="teamForm">
     <input id="newcomer" placeholder="Someone new" aria-label="Someone new" maxlength="60" autocomplete="off">
@@ -301,11 +302,18 @@
   let runTeam = [];  // your team in the game of this run that the guesses come from
   let newcomers = [];  // on the team, but in no other game: nothing to know them by
 
+  function asksForOpponents() {
+    // Not with "Just my team" chosen. Without a picture there is nowhere to choose, so anyone may be said to be on the other team.
+    return knowsBoth || document.getElementById("lineup").hidden;
+  }
+
   function drawTeam() {
-    const all = [...new Set([...team, ...opponents, ...namesUsed])];
+    const isBoth = asksForOpponents();
+    const all = [...new Set([...team, ...opponents, ...namesUsed])].filter((name) => isBoth || !opponents.has(name));
+    document.getElementById("teamTheirsHint").hidden = !isBoth;
     document.getElementById("team").hidden = all.length === 0;
-    const theirs = opponents.size ? ` · Other team: ${[...opponents].join(", ")}` : "";
-    document.getElementById("teamSummary").textContent = team.size || opponents.size
+    const theirs = isBoth && opponents.size ? ` · Other team: ${[...opponents].join(", ")}` : "";
+    document.getElementById("teamSummary").textContent = team.size || theirs
       ? `Your team: ${[...team].join(", ") || "nobody ticked"}${theirs}` : "Who played on your team? Tick them, and the app looks for them from your other games";
     document.getElementById("teamNames").replaceChildren(...all.map((name) => {
       const button = Object.assign(document.createElement("button"), { type: "button" });
@@ -316,7 +324,7 @@
       };
       button.addEventListener("click", () => {
         // Not playing, then your team, then the other team, then back.
-        if (team.delete(name)) opponents.add(name);
+        if (team.delete(name)) { if (isBoth) opponents.add(name); }
         else if (!opponents.delete(name)) team.add(name);
         show();
       });
@@ -331,6 +339,7 @@
     const typed = input.value.trim();
     if (!typed) return;
     const known = [...opponents].find((name) => name.toLowerCase() === typed.toLowerCase()) || spelled(typed);
+    if (!asksForOpponents()) opponents.delete(known);  // not shown as the other team's: typed here, they are on yours
     if (!opponents.has(known)) team.add(known);
     input.value = "";
     drawTeam();

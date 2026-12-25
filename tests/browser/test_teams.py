@@ -58,6 +58,20 @@ def test_the_last_position_on_a_team_fills_itself_in_and_only_those_on_a_team_ha
     page.unroute_all(behavior="wait")
 
 
+def test_the_other_team_is_asked_for_only_when_everyone_can_be_named(page: Page, match: Match) -> None:
+    _open(page, match, positions={"Zed": "setter"})
+    theirs, position, both = page.locator(".teams .teamSide.theirs"), page.get_by_label("Position of Zed"), page.get_by_label("I can name everyone")
+    expect(position).to_have_count(0)
+    both.check()
+    expect(position).to_have_value("setter")
+    both.uncheck()
+    page.get_by_role("button", name="Move to your team: Zed").click()
+    expect(theirs).to_be_hidden()
+    both.check()
+    expect(theirs).to_be_visible()
+    page.unroute_all(behavior="wait")
+
+
 def test_keys_do_nothing_to_the_rally_behind_it(page: Page, match: Match) -> None:
     before = match.saved_touches()
     _open(page, match)

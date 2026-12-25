@@ -112,10 +112,10 @@ def test_correcting_a_name_someone_else_has_leaves_them_their_team_and_position(
 
 def test_a_position_puts_someone_named_before_on_the_team_they_stand_with_so_it_is_kept(page: Page, match: Match) -> None:
     named = {"t": 5.0, "people": [_person(1, 200, "near", "Ana Lima"), _person(2, 600, "far", "Zed")]}
-    _open(page, match, named)
+    _open(page, match, named, knows_both=True)
     with page.expect_response("**/api/people/team"):
         page.get_by_label("Position of Zed").select_option("setter")
-    assert _sheet(match) == {"team": [], "opponents": ["Zed"], "positions": {"Zed": "setter"}, "knows_both": False}
+    assert _sheet(match) == {"team": [], "opponents": ["Zed"], "positions": {"Zed": "setter"}, "knows_both": True}
     expect(page.get_by_label("Position of Zed")).to_be_focused()
 
 
@@ -208,3 +208,33 @@ def test_guesses_from_the_runs_other_game_show_as_guesses_and_are_saved_only_by_
     assert [answer["name"] for answer in saved] == ["Bo Chen"]
     expect(page.locator(".lineup .person.isGuess")).to_have_text(["Ana Lima?", "Cy Dunn?"])
     assert _sheet(match) == {"team": [], "opponents": ["Bo Chen"], "positions": {}, "knows_both": True}
+
+
+def test_just_my_team_shows_no_fields_for_the_other_team_and_both_teams_brings_them_back(page: Page, match: Match) -> None:
+    _open(page, match, FIRST, knows_both=True, names=["Ana Lima", "Bo Chen"], opponents=["Bo Chen"])
+    page.get_by_label("Name of person 2").fill("Half Typ")
+    with page.expect_response("**/api/people/team"):
+        page.get_by_role("button", name="Just my team").click()
+    expect(page.locator("#lineupTheirsTitle")).to_be_hidden()
+    expect(page.get_by_label("Name of person 2")).to_have_count(0)
+    expect(page.locator("#lineupOurs input")).to_have_count(2)
+    expect(page.locator(".lineup .person.theirs")).to_be_disabled()
+    expect(page.locator("#lineupCloseUp")).to_be_hidden()  # it showed the one whose field went
+    expect(page.locator("#teamSummary")).not_to_contain_text("Bo Chen")
+    expect(page.locator("#teamNames button", has_text="Bo Chen")).to_have_count(0)
+    assert _sheet(match)["opponents"] == ["Bo Chen"]
+    with page.expect_response("**/api/people/team"):
+        page.get_by_role("button", name="Both teams").click()
+    expect(page.get_by_label("Name of person 2")).to_have_value("Half Typ")
+    expect(page.locator("#teamSummary")).to_contain_text("Other team: Bo Chen")
+
+
+def test_with_just_my_team_a_second_click_only_takes_someone_off_it(page: Page, match: Match) -> None:
+    _open(page, match, FIRST)
+    page.locator("#team").evaluate("(panel) => { panel.open = true; }")
+    name = page.locator("#teamNames button", has_text="Ana Lima")
+    name.click()
+    expect(name).to_have_attribute("aria-pressed", "true")
+    name.click()
+    expect(name).to_have_text("Ana Lima")
+    expect(name).to_have_attribute("aria-pressed", "false")

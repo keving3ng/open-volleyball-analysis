@@ -746,6 +746,7 @@
   function applyPendingSeek() {
     if (pendingSeek === null) return;
     seekInFlight = true;
+    if (watching !== null && pendingSeek > watching.until + JOIN_SECONDS) watching = null;  // skipped ahead
     video.currentTime = pendingSeek;
     pendingSeek = null;
   }
@@ -1297,6 +1298,7 @@
   document.getElementById("save").addEventListener("click", saveTrim);
 
   video.addEventListener("timeupdate", () => {
+    noticeWatched();
     if (!video.paused && video.currentTime >= currentRange().end) video.pause();
     if (!video.paused && !adjusting && playRange === null) followPlayback();
     noticeArrival();
@@ -1372,10 +1374,47 @@
   function confirmSelected() {
     if (selected < 0 || selected >= autoSpans.length) { showSnackbar("Pick a clip first."); return; }
     if (skipToAwaitedClip()) return;
-    reviewedKeys.add(spanKey(autoSpans[selected]));
-    const number = selected + 1;
-    saveAll(`Clip ${number} marked reviewed.`);
+    const key = spanKey(autoSpans[selected]);
+    if (!reviewedKeys.has(key)) {
+      reviewedKeys.add(key);
+      saveAll(`Clip ${selected + 1} marked reviewed.`);
+    }
     goToNextCheck();
+  }
+
+  // ---- A clip played from its start to its end is marked as Looks right by itself ----
+  const JOIN_SECONDS = 0.1;  // a seek this far past what was seen still counts as watching on
+  const STARTED_WITHIN_SECONDS = 0.5;
+  let watching = null;  // the clip being watched from its start, by its key, and how far it was seen
+  const leftToCheck = new Set();  // clips whose mark was undone: watching them again doesn't bring it back
+
+  function startsAround(span, seconds) {
+    return seconds >= span.start - JOIN_SECONDS && seconds < Math.min(span.end, span.start + STARTED_WITHIN_SECONDS);
+  }
+
+  function noticeWatched() {
+    if (seekInFlight) return;
+    const now = video.currentTime;
+    const index = watching === null ? -1 : autoSpans.findIndex((span) => spanKey(span) === watching.key);
+    if (index < 0) {
+      const started = autoSpans.find((span) => startsAround(span, now));
+      watching = started ? { key: spanKey(started), until: now } : null;
+      return;
+    }
+    watching.until = Math.max(watching.until, now);
+    if (now < autoSpans[index].end - FRAME_SECONDS) return;
+    watching = null;
+    markWatched(index);
+  }
+
+  function markWatched(index) {
+    const key = spanKey(autoSpans[index]);
+    if (!looksClose() || adjusting || !needsCheck(autoSpans[index]) || leftToCheck.has(key)) return;
+    reviewedKeys.add(key);
+    lastSaved.selected = index;  // Undo goes back to this clip
+    saveAll(`Clip ${index + 1} watched: looks right. Undo (Z) if not.`);
+    undoHistory[undoHistory.length - 1].watched = key;
+    render();
   }
 
   function goToNextCheck() {
@@ -1693,6 +1732,7 @@
     autoSpans = previous.spans;
     rejectedSpans = previous.rejected;
     reviewedKeys = new Set(previous.reviewed);
+    if (previous.watched) leftToCheck.add(previous.watched);
     const wasSelected = previous.selected >= 0 ? previous.selected : selected;  // nothing is selected as the page opens
     selected = Math.min(wasSelected, autoSpans.length - 1);
     if (selected >= 0) requestSeek(autoSpans[selected].start);
@@ -1894,6 +1934,7 @@
   // timeupdate fires only about 4 times a second; check more often so fast playback stops near the clip start.
   const FFWD_CHECK_MS = 50;
   setInterval(() => {
+    noticeWatched();
     enforcePlayRange();
     noticeArrival();
     applyFastForward();

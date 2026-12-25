@@ -114,7 +114,7 @@ def test_undoing_the_first_change_keeps_the_trim(clips: Page, match: Match) -> N
     before = json.loads((match.review / "spans.json").read_text())
     trim = clips.evaluate("({...trim})")
     with clips.expect_response("**/api/spans"):
-        clips.keyboard.press("l")
+        clips.keyboard.press("x")
     with clips.expect_response("**/api/spans"):
         clips.keyboard.press("z")
     assert clips.evaluate("({...trim})") == trim
@@ -239,3 +239,62 @@ def test_fast_forward_stays_on_for_the_next_video(page: Page, match: Match) -> N
     open_other_video(match)
     page.goto(f"{match.address}/edit?video=other&step=clips")
     expect(page.locator("#ffwdToggle")).to_be_checked()
+
+
+@pytest.fixture
+def unchecked(page: Page, match: Match) -> Page:
+    match.forget("roster.json")
+    _nothing_reviewed(match)
+    page.goto(f"{match.address}/edit?video={VIDEO_ID}&step=clips")
+    expect(page.locator("#clipListTitle")).to_contain_text("3 to check")
+    page.locator("#clipList [data-index]").nth(2).click()  # the short one, 58 to 62 s
+    page.wait_for_function("video.currentTime > 57.9 && !seekInFlight")
+    return page
+
+
+def _reviewed(match: Match) -> list[float]:
+    return [span["start"] for span in json.loads((match.review / "spans.json").read_text())["reviewed"]]
+
+
+@pytest.mark.parametrize("key", [" ", "c"])
+def test_a_clip_played_to_its_end_looks_right(unchecked: Page, match: Match, key: str) -> None:
+    with unchecked.expect_response("**/api/spans"):
+        unchecked.keyboard.press(key)
+    assert _reviewed(match) == [58.0]
+    expect(unchecked.locator("#clipListTitle")).to_contain_text("2 to check")
+
+
+def test_a_clip_skipped_through_is_still_to_check(unchecked: Page, match: Match) -> None:
+    unchecked.evaluate("requestSeek(61)")
+    unchecked.keyboard.press(" ")
+    unchecked.wait_for_function("video.currentTime > 62.5")
+    assert _reviewed(match) == []
+
+
+def test_undoing_a_watched_mark_keeps_it_off(unchecked: Page, match: Match) -> None:
+    with unchecked.expect_response("**/api/spans"):
+        unchecked.keyboard.press(" ")
+    with unchecked.expect_response("**/api/spans"):
+        unchecked.keyboard.press("z")
+    assert _reviewed(match) == []
+    unchecked.wait_for_function("video.currentTime < 59")
+    unchecked.wait_for_function("video.currentTime > 62.5")
+    assert _reviewed(match) == []
+
+
+def test_looks_right_after_watching_only_moves_on(unchecked: Page, match: Match) -> None:
+    with unchecked.expect_response("**/api/spans"):
+        unchecked.keyboard.press(" ")
+    unchecked.keyboard.press("l")
+    expect(unchecked.locator("#clipText")).to_contain_text("1 of 3")
+    with unchecked.expect_response("**/api/spans"):
+        unchecked.keyboard.press("z")
+    assert _reviewed(match) == []
+
+
+def test_watching_a_finished_match_saves_nothing(clips: Page, match: Match) -> None:
+    before = (match.review / "spans.json").read_text()
+    clips.locator("#clipList [data-index]").nth(2).click()
+    clips.keyboard.press(" ")
+    clips.wait_for_function("video.currentTime > 62.5")
+    assert (match.review / "spans.json").read_text() == before

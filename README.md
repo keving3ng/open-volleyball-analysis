@@ -94,7 +94,8 @@ reviewed and moves to the next one left, as does **Next to check** (`U`). Orange
 the cutter missed, put the playhead at its start and press **Add a missed rally here** (`N`), then set the end
 with `O`. **Looks right**, **Not a clip** (`X`) and **Next to check** skip straight to the next clip. With **Fast-forward between clips** (`G`) on, they play what lies
 between at the speed you pick, to spot a missed rally: `Space` stops, `←` steps back and plays the rest of that gap at normal speed, and
-`L`, `X` or `U` skips the rest of it. The choice is kept for the next videos. Clips you edit, add or mark reviewed keep their reviewed state in `spans.json`. Select any clip
+`L`, `X` or `U` skips the rest of it. The choice is kept for the next videos.
+A clip played from its start to its end is marked reviewed by itself; `Z` takes that back, and it then stays to check until you mark it. Clips you edit, add or mark reviewed keep their reviewed state in `spans.json`. Select any clip
 by clicking it on the timeline, or with Prev and Next.
 In **Check clips** the timeline shows about a minute, and the thin bar under it the whole match: click that
 bar to go somewhere, or drag it to look along. Drag the picked clip's white ends to fix it; letting go saves.

@@ -1,10 +1,7 @@
-// Counts which buttons and shortcuts get used, and for how long each was on screen. Only added to pages when
-// OPEN_VOLLEYBALL_COUNT_BUTTONS is set. Nothing a person typed, and no button's wording, is ever sent: a control is
-// known by its id, its place, or one of the fixed words below.
 (() => {
 	const SAMPLE_MS = 2000;
 	const SEND_MS = 30000;
-	const IDLE_MS = 60000; // with nothing pressed and no video playing, nobody is looking
+	const IDLE_MS = 60000;
 	const CONTROLS =
 		"button, summary, select, input[type=checkbox], input[type=radio]";
 	const FIXED_WORDS = [
@@ -25,7 +22,7 @@
 		"Nothing to trim",
 		"Export the video",
 	];
-	const DRAGGED = ".handle, .trimHandle, .marker"; // pressed and dragged, so counted as they are pressed
+	const DRAGGED = ".handle, .trimHandle, .marker";
 	const PLAYER_LISTS = "#choices, #theirChoices";
 	const PAGES = {
 		"/": "library",
@@ -47,10 +44,11 @@
 		"↓": "arrowdown",
 	};
 
-	const send = window.fetch.bind(window); // before guide.js wraps it, which is for saves of one video
+	const send = window.fetch.bind(window);
 	let counts = new Map();
 	const seenHere = new Set();
 	let lastActive = Date.now();
+	let keyUnderWay = null;
 
 	function stepHere() {
 		return (
@@ -118,12 +116,13 @@
 		noteShown(name, step);
 		add(name, what, 1, step);
 	}
-
-	// A click made by the page's own code is not a person's. One with no mouse button is Enter or Space on a button.
 	window.addEventListener(
 		"click",
 		(event) => {
-			const control = event.isTrusted && event.target.closest?.(CONTROLS);
+			const control = event.target.closest?.(CONTROLS);
+			if (control && !event.isTrusted && keyUnderWay)
+				keyUnderWay.pressed = control;
+			if (!event.isTrusted) return;
 			if (!control) return;
 			lastActive = Date.now();
 			used(nameOf(control), event.detail === 0 ? "keys" : "clicks");
@@ -185,13 +184,21 @@
 			const key = pressed(event);
 			const button = isUndo ? null : buttonFor(key);
 			const inDialog = Boolean(document.querySelector("dialog[open]"));
-			const name = button
-				? nameOf(button.closest("button") || button)
-				: `key ${isUndo ? "⌘Z" : key}`;
-			const step = stepHere();
-			// Only keys the page did something with: most say so by stopping the browser's own action.
+			const isOnButton =
+				["enter", "space"].includes(key) &&
+				Boolean(event.target.closest?.("button, summary"));
+			const commit = document.getElementById("guessCommit");
+			const enters = key === "enter" && commit && isShown(commit);
+			const press = { pressed: null };
+			keyUnderWay = press;
+						const step = stepHere();
 			setTimeout(() => {
-				if (!event.defaultPrevented && !(button && inDialog)) return;
+				keyUnderWay = null;
+				const isSilent = button && inDialog && !isOnButton;
+				if (!event.defaultPrevented && !isSilent) return;
+				const found =
+					press.pressed || button?.closest("button") || button || (enters && commit);
+				const name = found ? nameOf(found) : `key ${isUndo ? "⌘Z" : key}`;
 				noteShown(name, step);
 				add(name, "keys", 1, step);
 			}, 0);
@@ -236,7 +243,6 @@
 		if (!counts.size) return;
 		const body = JSON.stringify({ counts: [...counts.values()] });
 		counts = new Map();
-		// Lost counts don't matter, and nothing about this may get in the way of labelling.
 		send("/api/button_use", {
 			method: "POST",
 			headers: { "Content-Type": "application/json" },

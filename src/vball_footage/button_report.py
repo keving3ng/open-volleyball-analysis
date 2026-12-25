@@ -1,13 +1,13 @@
 """The page at /buttons: every counted control by step, least used first."""
 
 import re
-from html import escape, unescape
+from html import escape
+from html.parser import HTMLParser
 from pathlib import Path
 
 from vball_footage.button_use import Use
 
-BUTTON_PATTERN = re.compile(r'<button\b[^>]*?\bid="([^"]+)"[^>]*>(.*?)</button>', re.DOTALL)
-TAG_PATTERN = re.compile(r"<kbd>.*?</kbd>|<[^>]+>", re.DOTALL)
+VOID_TAGS = frozenset({"area", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"})
 RECOVERY_PATTERN = re.compile(r"undo|cancel|restart|start over|clear|remove|delete|⌘Z", re.IGNORECASE)
 HARDLY_SHOWN_VISITS = 3
 STYLE = """
@@ -40,13 +40,45 @@ STYLE = """
 """
 
 
+class _Buttons(HTMLParser):
+    """Collects the wording of buttons with an id, leaving out any the pages never show."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.words: dict[str, list[str]] = {}
+        self._open: list[tuple[str, bool]] = []
+        self._button: str | None = None
+        self._in_key = False
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        given = dict(attrs)
+        is_retired = "retired" in (given.get("class") or "").split() or any(retired for _, retired in self._open)
+        if tag not in VOID_TAGS:
+            self._open.append((tag, is_retired))
+        self._in_key = self._in_key or tag == "kbd"
+        button_id = given.get("id")
+        if tag == "button" and button_id and not is_retired:
+            self._button = f"#{button_id}"
+            self.words[self._button] = []
+
+    def handle_endtag(self, tag: str) -> None:
+        while self._open and self._open.pop()[0] != tag:
+            pass
+        self._in_key = self._in_key and tag != "kbd"
+        self._button = None if tag == "button" else self._button
+
+    def handle_data(self, data: str) -> None:
+        if self._button is not None and not self._in_key:
+            self.words[self._button].append(data)
+
+
 def button_labels(static_dir: Path) -> dict[str, str]:
     """The wording each button with an id has in the pages as written, by '#id'."""
     labels = {}
     for page in sorted(static_dir.glob("*.html")):
-        for button_id, inside in BUTTON_PATTERN.findall(page.read_text()):
-            words = " ".join(unescape(TAG_PATTERN.sub(" ", inside)).split())
-            labels[f"#{button_id}"] = words
+        buttons = _Buttons()
+        buttons.feed(page.read_text())
+        labels.update({control: " ".join(" ".join(words).split()) for control, words in buttons.words.items()})
     return labels
 
 

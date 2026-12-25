@@ -583,7 +583,7 @@ def make_handler(session: EditorSession, port: int) -> type[BaseHTTPRequestHandl
             if not self._host_allowed() or not self._origin_allowed():
                 self.send_error(403)
                 return
-            if self.path == "/api/button_use":  # from any page, about no video in particular
+            if self.path == "/api/button_use":
                 self._count_buttons()
                 return
             if self.path == "/api/open":
@@ -1021,7 +1021,7 @@ def make_handler(session: EditorSession, port: int) -> type[BaseHTTPRequestHandl
         def _send_page(self, name: str, about_video: str = "") -> None:
             version = app_version()  # first: an update landing in between must make this page out of date
             page = (STATIC_DIR / name).read_text().replace("<html ", f'<html data-version="{version}" {about_video}', 1)
-            if self._use_path() is not None:  # ahead of the page's own scripts, to hear keys before they do
+            if self._use_path() is not None:
                 page = page.replace("<title>", '<script src="/button_use.js"></script><title>', 1)
             self._send_bytes(page.encode(), "text/html; charset=utf-8")
 

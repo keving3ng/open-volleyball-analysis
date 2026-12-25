@@ -27,8 +27,8 @@ class Use:
     control: str
     clicks: int
     keys: int
-    visits: int  # page loads in which it was on screen
-    seconds: int  # on screen with someone there
+    visits: int
+    seconds: int
 
 
 def is_counting() -> bool:

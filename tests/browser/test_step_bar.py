@@ -5,7 +5,7 @@ import math
 from collections.abc import Callable
 
 import pytest
-from conftest import VIDEO_ID, Match
+from conftest import VIDEO_ID, Match, boxes_of
 from playwright.sync_api import Page, Route, ViewportSize, expect
 
 from vball_footage.court import CourtMap, write_court_maps
@@ -44,8 +44,7 @@ def test_a_dragged_court_corner_is_saved_without_pressing_anything(page: Page, m
     # The court is drawn again whenever something the page asked for arrives, before or during a drag.
     page.evaluate("setInterval(drawCourt, 1)")
     before = json.loads((match.review / "court.json").read_text())["maps"][0]["corners"]
-    # Found and measured at once: every redraw replaces the handles, so one looked up first can be gone.
-    place = page.evaluate("document.querySelector('#courtLayer circle').getBoundingClientRect().toJSON()")
+    place = boxes_of(page, "#courtLayer circle")[0]
     page.mouse.move(place["x"] + place["width"] / 2, place["y"] + place["height"] / 2)
     page.mouse.down()
     page.mouse.move(place["x"] + 40, place["y"] + 30, steps=4)

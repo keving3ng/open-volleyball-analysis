@@ -1,7 +1,7 @@
 import json
 
 import pytest
-from conftest import Match
+from conftest import Match, boxes_of
 from playwright.sync_api import Page, expect
 
 
@@ -26,7 +26,7 @@ def _wait_until_saved(page: Page) -> None:
 
 
 def _drag_first_corner(page: Page) -> None:
-    place = page.locator("#courtLayer circle.handle").first.bounding_box()
+    place = boxes_of(page, "#courtLayer circle.handle")[0]
     page.mouse.move(place["x"] + place["width"] / 2, place["y"] + place["height"] / 2)
     page.wait_for_function("document.querySelector('#courtLayer circle.handle').matches(':hover')")
     page.mouse.down()

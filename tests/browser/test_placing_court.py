@@ -5,7 +5,7 @@ import math
 from dataclasses import replace
 
 import pytest
-from conftest import VIDEO_ID, Match
+from conftest import VIDEO_ID, Match, boxes_of
 from playwright.sync_api import Page, expect
 
 from vball_footage.court import CourtMap, court_maps_from, write_court_maps
@@ -261,8 +261,9 @@ def test_only_what_is_in_the_picture_can_be_dragged(saved_court: Page) -> None:
     names = saved_court.evaluate("[...document.querySelectorAll('#courtLayer [data-place]')].map((part) => part.dataset.place)")
     assert "near left corner" not in names
     assert "left end of the near 3 m line" in names
-    for place in saved_court.locator("#courtLayer circle.shown").all():
-        box = place.bounding_box()
+    handles = boxes_of(saved_court, "#courtLayer circle.shown")
+    assert handles
+    for box in handles:
         assert picture["x"] <= box["x"] + box["width"] / 2 <= picture["x"] + picture["width"]
         assert picture["y"] <= box["y"] + box["height"] / 2 <= picture["y"] + picture["height"]
 

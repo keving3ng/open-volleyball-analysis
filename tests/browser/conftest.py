@@ -163,3 +163,9 @@ def page(browser: "Browser") -> Iterator["Page"]:
     context.close()
     # Leaving a page mid-load cancels its play() and its requests, which Chrome reports as errors.
     assert [error for error in errors if "play() request was interrupted" not in error and error != "Failed to fetch"] == []
+
+
+def boxes_of(page: "Page", selector: str) -> list[dict[str, float]]:
+    """Where everything matching is on screen, found and measured at once: every redraw of the court replaces its
+    handles, so one looked up first can be gone when it is measured."""
+    return page.evaluate("(selector) => [...document.querySelectorAll(selector)].map((part) => part.getBoundingClientRect().toJSON())", selector)

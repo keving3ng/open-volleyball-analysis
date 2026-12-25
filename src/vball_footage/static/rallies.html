@@ -311,6 +311,8 @@
       return response.json();
     }));
     if (!state || !results) return false;
+    // Before the rallies are set, as keys work from then on: one pressed during this wait opened a rally not yet shown.
+    nicknames = await readNicknames();
     // Both lists are the saved clips in order.
     rallies = state.rallies.map((rally, index) => ({ ...rally, ourSide: state.our_sides?.[index] ?? null, winner: results.rallies[index].winner,
                                                      how: results.rallies[index].how, guess: results.rallies[index].guess,
@@ -320,7 +322,6 @@
     noPoint = results.no_point;
     replayed = results.replayed;
     players = state.players;
-    nicknames = await readNicknames();
     touchChecks = state.checks;
     // Always the same order, so each player keeps their number key from touch to touch.
     opponents = new Set(state.opponents);

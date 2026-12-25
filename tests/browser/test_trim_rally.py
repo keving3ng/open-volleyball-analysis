@@ -6,14 +6,14 @@ from typing import TYPE_CHECKING
 import pytest
 
 pytest.importorskip("playwright")
-from conftest import BLOCKED, LONG, SHORT, Match
+from conftest import BLOCKED, LONG, SHORT, VIDEO_ID, Match
 from playwright.sync_api import expect
 
 from vball_footage.rally_outcomes import RallyOutcome, read_outcomes, write_outcomes
 from vball_footage.touches import Touch, TouchLabels, read_touches, write_touches
 
 if TYPE_CHECKING:
-    from playwright.sync_api import Page
+    from playwright.sync_api import Page, Route
 
 HALF_A_SECOND = 0.5
 
@@ -46,6 +46,21 @@ def _drag(page: "Page", handle: str, time: float) -> None:
 def _label(match: Match, *touches: float) -> None:
     write_touches(TouchLabels([Touch(time, "p1") for time in touches], [LONG], []), match.review / "touches.json")
     write_outcomes([RallyOutcome(*LONG, "near", "kill")], match.review / "rally_outcomes.json")
+
+
+def test_the_trim_key_does_nothing_until_the_rally_is_shown(page: "Page", match: Match) -> None:
+    # Bug: pressed while the nicknames were being read, it opened the trim window, and the rally then played on behind it.
+    held: list[Route] = []
+    page.route("**/api/roster", held.append)
+    with page.expect_request("**/api/roster"):
+        page.goto(f"{match.address}/rallies?video={VIDEO_ID}&step=rallies")
+    page.keyboard.press("x")
+    expect(page.locator("#trimDialog")).to_be_hidden()
+    held.pop().continue_()
+    page.wait_for_function("items.length > 0 && !video.paused")
+    page.keyboard.press("x")
+    expect(page.locator("#trimDialog")).to_be_visible()
+    assert page.evaluate("video.paused")
 
 
 def test_a_long_tail_is_dragged_off(page: "Page", match: Match) -> None:

@@ -53,6 +53,7 @@ from vball_footage.card_answers import (
     ids_in_marks,
     still_filled,
 )
+from vball_footage.card_order import team_first
 from vball_footage.clothing import COLOURS_FILE_NAME, Wardrobe, read_colours
 from vball_footage.court import (
     COURT_FILE_NAME,
@@ -1370,6 +1371,9 @@ def _people_state(files: EditorFiles, rosters: list[Path], run: list[Path] | Non
     clips = [clip for clip in found.clips if clip.track not in found.aside]
     guesses = sure_names(_run_guesses(found, review, earlier))
     cards = [] if guesses else cards_left(clips, found.names)
+    if not sides["knows_both"] and not sides["opponents"]:
+        maps = read_court_maps(review / COURT_FILE_NAME) or []
+        cards = team_first(cards, [clip for clip in clips if clip.track in found.names], maps)
     known = known_looks([path.parent for path in rosters if path.parent != review]) if ticked else {}
     if from_run and earlier:
         known |= known_looks([earlier.review])  # the same day and clothes say more than every other game together

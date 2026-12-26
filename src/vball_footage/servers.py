@@ -11,7 +11,7 @@ from itertools import pairwise
 
 from vball_footage.court import CourtMap, to_court
 from vball_footage.rally_outcomes import SIDES
-from vball_footage.touches import OTHER_TEAM, Box, Sightings
+from vball_footage.touches import OTHER_TEAM, Box, Sightings, sightings_between
 
 MISSING_SECONDS = 0.5  # not seen from this long before the serve until it: not in the picture
 RETURNS_SECONDS = 6.0  # a server is back in the picture by about this long after
@@ -56,7 +56,7 @@ def _recent_servers(past: list[PastRally]) -> list[str]:
 
 def _returns_after(sightings: Sightings, player: str, time: float) -> float | None:
     """How long after the serve this player is first seen, or None if they are in the picture at it."""
-    times = [seen for seen, _ in sightings[player]]
+    times = [seen for seen, _ in sightings_between(sightings[player], time - 2 * MISSING_SECONDS, time + 2 * RETURNS_SECONDS)]
     if any(time - MISSING_SECONDS <= seen <= time for seen in times):
         return None
     return min((seen - time for seen in times if time < seen <= time + RETURNS_SECONDS), default=RETURNS_SECONDS)
@@ -75,7 +75,7 @@ def _missing(sightings: Sightings, time: float, court: CourtMap | None) -> dict[
     if court is None:
         return missing
     could_serve = {player: after for player, after in missing.items() if not any(
-        abs(seen - time) <= NEAR_SERVE_SECONDS and _is_well_inside(box, court) for seen, box in sightings[player])}
+        abs(seen - time) <= NEAR_SERVE_SECONDS and _is_well_inside(box, court) for seen, box in sightings_between(sightings[player], time - 2 * NEAR_SERVE_SECONDS, time + 2 * NEAR_SERVE_SECONDS))}
     return could_serve or missing
 
 

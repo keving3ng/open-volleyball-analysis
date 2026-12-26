@@ -1394,6 +1394,7 @@ def _team_guess(card: Card, review: Path, team: dict[str, np.ndarray]) -> dict[s
 
 
 _RUN_GUESS_LOCK = threading.Lock()
+_GUESSER_LOCK = threading.Lock()  # a page asks for touches and results at once: the second waits for the first's guesser
 
 
 def _run_guesses(found: _PeopleFound, review: Path, earlier: NamedGame | None) -> dict[int, Guess]:
@@ -1627,7 +1628,8 @@ def _guesser(files: EditorFiles) -> TouchGuesser:
     review = files.spans_json.parent
     paths = [files.spans_json, review / TRACKS_FILE_NAME, review / ROSTER_FILE_NAME, _court_path(files), files.ball_track,
              review / SPOTS_FILE_NAME, review / CAMERA_FILE_NAME, review / POSES_FILE_NAME, review / TEAM_FILE_NAME]
-    return _guesser_as_of(files, tuple(path.stat().st_mtime_ns if path is not None and path.exists() else None for path in paths))
+    with _GUESSER_LOCK:
+        return _guesser_as_of(files, tuple(path.stat().st_mtime_ns if path is not None and path.exists() else None for path in paths))
 
 
 @lru_cache(maxsize=2)
@@ -1649,7 +1651,8 @@ def _checks_beside(review: Path) -> list[dict[str, object]]:
 
 def _touches_page(files: EditorFiles) -> dict[str, object]:
     review = files.spans_json.parent
-    spans, guesser, sheet = _saved_spans(files), _guesser(files), read_sheet(review)
+    guesser, sheet = _guesser(files), read_sheet(review)
+    spans = guesser.spans  # not read again: clips saved meanwhile would get each other's touches
     state = touches_state(spans, guesser, read_roster(review / ROSTER_FILE_NAME),
                           read_touches(review / TOUCHES_FILE_NAME), read_outcomes(review / OUTCOMES_FILE_NAME))
     return state | {"checks": _checks_beside(review), "knows_both": sheet is not None and sheet.knows_both,

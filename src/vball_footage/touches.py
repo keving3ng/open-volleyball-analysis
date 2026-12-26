@@ -244,6 +244,11 @@ def box_near(samples: list[tuple[float, Box]], time: float) -> tuple[Box, float]
     return (nearest[1], away) if away <= LINGER_SECONDS else None
 
 
+def sightings_between(samples: list[tuple[float, Box]], start: float, end: float) -> list[tuple[float, Box]]:
+    """A player's sightings from one moment to another, found without reading the whole match."""
+    return samples[bisect_left(samples, start, key=lambda sample: sample[0]):bisect_right(samples, end, key=lambda sample: sample[0])]
+
+
 def sightings_around(samples: list[tuple[float, Box]], time: float, seconds: float) -> list[tuple[float, Box]]:
     """The last sighting before this moment and the first after it, if they are this near."""
     index = bisect_left(samples, time, key=lambda sample: sample[0])

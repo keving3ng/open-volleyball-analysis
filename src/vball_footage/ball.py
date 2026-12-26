@@ -8,6 +8,7 @@ import csv
 import subprocess
 from collections.abc import Iterator
 from dataclasses import dataclass
+from functools import lru_cache
 from pathlib import Path
 
 import cv2
@@ -197,6 +198,12 @@ def write_ball_track(samples: list[BallSample], out_path: Path) -> None:
 
 
 def read_ball_track(path: Path) -> list[BallSample]:
+    """Read once and kept until the file changes: opening and saving the clips needs it several times over."""
+    return list(_ball_track_as_of(path, path.stat().st_mtime_ns))
+
+
+@lru_cache(maxsize=2)
+def _ball_track_as_of(path: Path, changed: int) -> list[BallSample]:  # noqa: ARG001 - only tells versions apart
     with path.open() as handle:
         return [
             BallSample(float(row["time"]), float(row["x"]), float(row["y"]), row["detected"] == "1")

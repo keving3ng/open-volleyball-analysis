@@ -1815,6 +1815,6 @@ def serve(session: EditorSession, port: int) -> None:
         if error.errno != errno.EADDRINUSE:
             raise
         raise SystemExit(f"Port {port} is in use. The editor may already be open at http://127.0.0.1:{port}. "
-                         f"Otherwise add --port {port + 1}.") from error
+                         f"Otherwise pick another port, such as {port + 1}.") from error
     print(f"Editor at http://127.0.0.1:{port}  (Ctrl-C to stop)", flush=True)
     server.serve_forever()

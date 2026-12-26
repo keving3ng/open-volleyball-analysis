@@ -64,7 +64,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--poses", action="store_true",
                         help=f"download the body pose model (about 340 MB) to {POSE_MODEL_DIR} instead")
     args = parser.parse_args(argv)
-    print("downloading the body pose model" if args.poses else f"downloading ball weights (about 130 MB) to {args.dest}", flush=True)
+    if args.poses:
+        print("downloading the body pose model", flush=True)
+    elif not args.dest.exists():
+        print(f"downloading ball weights (about 130 MB) to {args.dest}", flush=True)
     try:
         path = download_pose_model() if args.poses else download_weights(args.dest)
     except ChecksumError as error:

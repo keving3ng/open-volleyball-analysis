@@ -63,9 +63,9 @@ def test_filled_names_count_as_guesses_and_respect_what_a_person_ruled_out() -> 
 
 
 @pytest.mark.parametrize(("second_box", "named", "filled_tracks"), [
-    ([100.0, 0.0, 150.0, 100.0], {}, set()),  # two people: neither keeps the name
-    ([10.0, 0.0, 60.0, 100.0], {}, {60, 61}),  # one person boxed twice: the boxes overlap
-    ([100.0, 0.0, 150.0, 100.0], {61: "Ann"}, set()),  # the person's own name stays, the computer's goes
+    ([100.0, 0.0, 150.0, 100.0], {}, set()),
+    ([10.0, 0.0, 60.0, 100.0], {}, {60, 61}),
+    ([100.0, 0.0, 150.0, 100.0], {61: "Ann"}, set()),
 ])
 def test_one_name_is_not_filled_on_two_people_at_one_moment(second_box: list[float], named: dict[int, str],
                                                             filled_tracks: set[int]) -> None:

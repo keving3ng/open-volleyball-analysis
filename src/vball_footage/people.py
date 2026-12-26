@@ -47,7 +47,7 @@ class Clip:
     times: frozenset[float]
     best_time: float  # its clearest moment: the biggest box with nobody overlapping
     best_box: list[float]
-    places: dict[float, list[float]] = field(default_factory=dict)  # its box at each of its moments
+    places: dict[float, list[float]] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)

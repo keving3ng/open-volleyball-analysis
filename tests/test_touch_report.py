@@ -1,6 +1,8 @@
 import json
 from pathlib import Path
 
+import pytest
+
 from vball_footage.roster import Player, Roster, write_roster
 from vball_footage.touch_report import match_proposals, report_for, score_touches
 from vball_footage.touches import Touch, TouchLabels, write_touches
@@ -38,8 +40,20 @@ def test_guesses_are_scored_as_the_page_shows_them() -> None:
     assert (report.shown.first, report.shown.touches) == (3, 3)
 
 
-def test_one_proposal_finds_only_the_closer_of_two_quick_touches() -> None:
-    assert match_proposals([1.0, 1.2], [1.15]) == {1: 0}
+@pytest.mark.parametrize(("touches", "proposed", "matches"), [
+    ([1.0, 1.2], [1.15], {1: 0}),
+    ([1.0, 1.3], [1.2, 1.55], {0: 0, 1: 1}),
+    ([1.0, 1.2, 1.4], [1.15, 1.35, 1.6], {0: 0, 1: 1, 2: 2}),
+    ([1.0, 1.2], [1.1], {0: 0}),
+    ([1.1], [1.0, 1.2], {0: 0}),
+    ([1.3, 1.0], [1.55, 1.2], {1: 1, 0: 0}),
+    ([1.0], [1.35], {}),
+    ([], [1.0], {}),
+    ([1.0], [], {}),
+])
+def test_touches_and_proposals_are_matched_in_time_order(
+        touches: list[float], proposed: list[float], matches: dict[int, int]) -> None:
+    assert match_proposals(touches, proposed) == matches
 
 
 def test_a_named_opponent_is_scored_as_the_other_team(tmp_path: Path) -> None:

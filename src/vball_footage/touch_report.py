@@ -34,6 +34,7 @@ from vball_footage.turn_rules import shown_guesses
 from vball_footage.two_teams import is_theirs, opponents_in
 
 HASH_LENGTH = 12
+MICROSECONDS = 1_000_000
 SCORED_FILES = (TOUCHES_FILE_NAME, ROSTER_FILE_NAME, OUTCOMES_FILE_NAME, "spans.json", BALL_TRACK_FILE_NAME, SPOTS_FILE_NAME, TRACKS_FILE_NAME,
                 COURT_FILE_NAME, CAMERA_FILE_NAME, POSES_FILE_NAME)
 
@@ -79,18 +80,33 @@ class TouchReport:
 
 
 def match_proposals(touch_times: list[float], proposed_times: list[float]) -> dict[int, int]:
-    """Which proposal found each touch, closest pairs first, each proposal used once: two touches close together
-    (a block, a joust) need two proposals."""
-    pairs = sorted((abs(proposed - touch), touch_index, proposed_index)
-                   for touch_index, touch in enumerate(touch_times)
-                   for proposed_index, proposed in enumerate(proposed_times)
-                   if abs(proposed - touch) < SAME_TOUCH_SECONDS)
+    """Which proposal found each touch, one each and both kept in time order: as many touches found as possible, then the
+    least time between them in total. Two touches close together (a block, a joust) need two proposals. Of two matchings
+    as good, the one that matches the earlier touch, with the earlier proposal, is taken."""
+    touch_order = sorted(range(len(touch_times)), key=touch_times.__getitem__)
+    proposed_order = sorted(range(len(proposed_times)), key=proposed_times.__getitem__)
+    gaps = [[abs(proposed_times[proposed] - touch_times[touch]) for proposed in proposed_order] for touch in touch_order]
+    best = [[(0, 0)] * (len(proposed_order) + 1) for _ in range(len(touch_order) + 1)]
+
+    def paired(i: int, j: int) -> tuple[int, int] | None:
+        if gaps[i][j] >= SAME_TOUCH_SECONDS:
+            return None
+        found, closeness = best[i + 1][j + 1]
+        return found + 1, closeness - round(gaps[i][j] * MICROSECONDS)
+
+    for i in reversed(range(len(touch_order))):
+        for j in reversed(range(len(proposed_order))):
+            best[i][j] = max(best[i + 1][j], best[i][j + 1], paired(i, j) or (0, 0))
     matches: dict[int, int] = {}
-    used: set[int] = set()
-    for _, touch_index, proposed_index in pairs:
-        if touch_index not in matches and proposed_index not in used:
-            matches[touch_index] = proposed_index
-            used.add(proposed_index)
+    i = j = 0
+    while i < len(touch_order) and j < len(proposed_order):
+        if paired(i, j) == best[i][j]:
+            matches[touch_order[i]] = proposed_order[j]
+            i, j = i + 1, j + 1
+        elif best[i][j + 1] == best[i][j]:
+            j += 1
+        else:
+            i += 1
     return matches
 
 

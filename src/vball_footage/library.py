@@ -16,6 +16,7 @@ from vball_footage.review import (
     PROXY_FILE_NAME,
     SOURCE_FILE_NAME,
     TRIM_FILE_NAME,
+    read_trim,
 )
 from vball_footage.video_collections import (
     Collection,
@@ -130,7 +131,8 @@ def thumbnail_for(entry: LibraryEntry) -> Path:
     if path.exists():
         return path
     if entry.first_clip_start is None:
-        at = THUMBNAIL_FALLBACK_SECONDS
+        trim = read_trim(entry.review_dir / TRIM_FILE_NAME)
+        at = (trim[0] if trim else 0.0) + THUMBNAIL_FALLBACK_SECONDS
     else:
         at = entry.first_clip_start + THUMBNAIL_INTO_CLIP_SECONDS
     subprocess.run(

@@ -6,6 +6,7 @@ intake, dead-time cutting limited to the saved trim, and writes review files. --
 
 import argparse
 import json
+import shlex
 import subprocess
 import sys
 from pathlib import Path
@@ -40,6 +41,7 @@ from vball_footage.earlier_names import names_from_earlier, read_people
 from vball_footage.edited_video import edited_clips
 from vball_footage.editor import EditorFiles, EditorSession, serve
 from vball_footage.find_players_job import FINISHED
+from vball_footage.games import read_games, split_recording
 from vball_footage.intake import resolve_source
 from vball_footage.library import FolderLibrary
 from vball_footage.pipeline import (
@@ -86,6 +88,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--library", type=Path,
                         help="open the editor on every processed video under this folder (no source needed)")
     parser.add_argument("--work-dir", type=Path, default=Path("work"), help="where intermediate files go")
+    parser.add_argument("--games", type=Path, metavar="GAMES_JSON",
+                        help="split a long recording into one folder per game under --work-dir, without cutting rallies")
     parser.add_argument("--edit-only", action="store_true",
                         help="open the trim editor first, without processing (run this before processing)")
     parser.add_argument("--edit", action="store_true", help="after processing, open the trim editor")
@@ -266,6 +270,20 @@ def _name_from_earlier(review_dir: Path, earlier_dir: Path) -> int:
     return 0
 
 
+def _split_games(source: str, games_file: Path, work_dir: Path) -> int:
+    try:
+        games = read_games(games_file)
+        video = resolve_source(source, work_dir)
+        folders = split_recording(video, games, work_dir)
+    except (OSError, ValueError) as error:
+        print(error, file=sys.stderr)
+        return 2
+    print("To cut each game's rallies:", flush=True)
+    for folder in folders:
+        print(shlex.join(["uv", "run", "open-volleyball", str(video), "--work-dir", str(folder)]), flush=True)
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
@@ -287,6 +305,8 @@ def main(argv: list[str] | None = None) -> int:
         return _name_from_earlier(_review_dir(args.work_dir), _review_dir(args.names_from))
     if args.source is None:
         parser.error("a source video is required unless --library is given")
+    if args.games:
+        return _split_games(args.source, args.games, args.work_dir)
     if args.edit_only:
         if args.source.startswith(("http://", "https://")):
             print("--edit-only needs the local video path, not a URL", file=sys.stderr)

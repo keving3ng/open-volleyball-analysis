@@ -280,6 +280,22 @@ time; click one to edit it, and use **← Videos** to go back. **Add video** tak
 on this computer and cuts it in the background into a new folder under the library, showing progress
 on its card.
 
+One long recording with several games in it can become one video per game. List the games in a `games.json`, with
+times in seconds, `m:ss` or `h:mm:ss`:
+
+```json
+{"games": [{"start": "1:30", "end": "24:10", "title": "Game 1"},
+           {"start": "27:00", "end": "49:45", "title": "Game 2"}]}
+```
+
+```bash
+uv run open-volleyball long.mp4 --games games.json --work-dir work/my-day
+```
+
+That makes `work/my-day/game-1`, `game-2` and so on, each trimmed to its game. They share one 1080p copy, and the
+recording is not copied, so keep it where it is. Folders already there are never written over. The games show on the
+home page with no clips yet; the command prints how to cut each one's rallies.
+
 **Collections** (linked from the video list) keep sets of video links, such as one tournament's games, so they can be
 found again before any is downloaded. They live in `collections.json` in the library folder:
 `{"collections": [{"name": "...", "date": "YYYY-MM-DD", "videos": [{"label": "Game 1, set 1", "url": "https://youtu.be/..."}]}]}`.

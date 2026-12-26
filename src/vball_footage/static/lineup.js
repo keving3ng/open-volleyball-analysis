@@ -7,6 +7,7 @@
   let stills = [];
   let shown = 0;
   let mySide = "near";
+  let sideKey = "";
   let hasCardToComeBackTo = new URL(window.location.href).searchParams.has("card");  // see cardComeBackTo
   let picked = null;  // the person being named
 
@@ -27,14 +28,14 @@
   const needsName = (person) => !nameOf(person) && isAskedFor(person);
 
   function sideFrom(still) {
-    // From whoever is known already; the near side until then.
     let near = 0, guessedNear = 0;
     for (const person of still.people) {
       const isOurs = team.has(nameOf(person)), isTheirs = opponents.has(nameOf(person));
       if (isOurs || isTheirs) near += isOurs === (person.side === "near") ? 1 : -1;
       if (guessFor(person) && runTeam.length) guessedNear += runTeam.includes(guessFor(person)) === (person.side === "near") ? 1 : -1;
     }
-    return (near || guessedNear) < 0 ? "far" : "near";
+    const bySide = (lean) => lean < 0 ? "far" : "near";
+    return near ? bySide(near) : localStorage.getItem(sideKey) || bySide(guessedNear);
   }
 
   function cardOf(person) {
@@ -256,6 +257,7 @@
 
   function putMyTeamOn(side) {
     mySide = side;
+    localStorage.setItem(sideKey, side);
     if (picked && !isAskedFor(picked)) forgetPicked();
     keepSides();
   }
@@ -274,7 +276,8 @@
     hasCardToComeBackTo = false;
   }
 
-  window.showLineup = async () => {
+  window.showLineup = async (video) => {
+    sideKey = `my-team-side:${video}`;
     const response = await fetch("/api/people/stills").catch(() => null);
     const found = response && response.ok ? await response.json().catch(() => null) : null;
     stills = found ? found.stills : [];

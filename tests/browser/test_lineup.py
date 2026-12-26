@@ -77,6 +77,19 @@ def test_another_picture_knows_who_was_named_and_that_the_teams_changed_sides(pa
     expect(page.get_by_role("button", name="Far side")).to_have_attribute("aria-pressed", "true")
 
 
+def test_the_side_picked_for_my_team_stays_on_another_picture_and_after_a_reload(page: Page, match: Match) -> None:
+    _open(page, match, FIRST, SECOND)
+    far = page.get_by_role("button", name="Far side")
+    with page.expect_response("**/api/people/team"):
+        far.click()
+    page.locator("#lineupNext").click()
+    expect(far).to_have_attribute("aria-pressed", "true")
+    page.reload()
+    expect(far).to_have_attribute("aria-pressed", "true")
+    page.goto(f"{match.address}/people?step=names")
+    expect(far).to_have_attribute("aria-pressed", "true")
+
+
 def test_a_corrected_name_leaves_the_team_list(page: Page, match: Match) -> None:
     saved = _open(page, match, FIRST)
     _name(page, "Wrong")

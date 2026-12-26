@@ -707,7 +707,7 @@
     showProgress();
     if (cards.length) (cardComeBackTo() || cards[0]).element.querySelector("input").focus();
     else document.getElementById("progress").textContent = "Everyone found is named.";
-    window.showLineup();
+    window.showLineup(state.video);
     return true;
   }
 

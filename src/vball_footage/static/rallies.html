@@ -340,6 +340,7 @@
   let isWinnerAsked = false;  // a result was undone here: ask who won, as what we worked out may be why
   let isEndedEarly = false;  // its result was saved here before its touches were done, so they are all that is left
   let finishing = false;  // a rally is being saved: a second key press must not finish the next one too
+  let teamTurns = null;
   const OTHER_TEAM = "other_team";  // stored as the toucher when someone on the other team touched it
 
   async function readRallies() {
@@ -361,6 +362,7 @@
     noPoint = results.no_point;
     replayed = results.replayed;
     players = state.players;
+    teamTurns = state.team_turns ?? null;
     touchChecks = state.checks;
     // Always the same order, so each player keeps their number key from touch to touch.
     opponents = new Set(state.opponents);
@@ -1044,10 +1046,10 @@
 
   function itemsOf(rally) {
     const found = rally.touches.map((touch) => ({ ...touch }));
-    if (rally.left) found.push(...rally.left.map((touch) => ({ t: touch.t, over: touch.over, player: undefined, choices: touch.choices, chance: touch.chance, chance_of_second: touch.chance_of_second, their_choices: touch.their_choices, ball_says: touch.ball_says })));
+    if (rally.left) found.push(...rally.left.map((touch) => ({ t: touch.t, over: touch.over, player: undefined, choices: touch.choices, chance: touch.chance, chance_of_second: touch.chance_of_second, their_choices: touch.their_choices, ball_says: touch.ball_says, far: touch.far })));
     else if (!rally.checked) {
       for (const proposal of rally.proposed) {
-        if (!found.some((item) => Math.abs(item.t - proposal.t) < SAME_TOUCH_SECONDS)) found.push({ t: proposal.t, over: proposal.over, player: undefined, choices: proposal.choices, chance: proposal.chance, chance_of_second: proposal.chance_of_second, their_choices: proposal.their_choices, ball_says: proposal.ball_says });
+        if (!found.some((item) => Math.abs(item.t - proposal.t) < SAME_TOUCH_SECONDS)) found.push({ t: proposal.t, over: proposal.over, player: undefined, choices: proposal.choices, chance: proposal.chance, chance_of_second: proposal.chance_of_second, their_choices: proposal.their_choices, ball_says: proposal.ball_says, far: proposal.far });
       }
     }
     return found.sort((first, second) => first.t - second.t);
@@ -1131,6 +1133,70 @@
   }
 
   function isTheirTurn(index) {
+    return farTurn(index) ?? turnByRules(index);
+  }
+
+  function farTurn(index) {
+    const rally = rallies[current];
+    if (!teamTurns || !rally?.ourSide || items[index]?.far === undefined) return null;
+    const isOurFar = rally.ourSide === "far";
+    const known = items.map((item) => {
+      const toucher = toucherOf(item);
+      if (toucher === undefined) return undefined;
+      return toucher === null ? null : Number(isTheirs(toucher) ? !isOurFar : isOurFar);
+    });
+    return farChance(known.slice(0, index), items.slice(index).map((item) => item.far ?? teamTurns.far_share)) > 0.5 !== isOurFar;
+  }
+
+  function farChance(before, chances) {
+    const { stays, far_share: farShare, serve_stays: serveStays, false_contact: falseContact } = teamTurns;
+    const counts = stays.length;
+    const states = [0, 1].flatMap((side) => stays.map((_, count) => ({ side, count })));
+    const at = (side, count) => side * counts + count;
+    const moves = (isAfterServe) => states.map(({ side, count }, from) => {
+      const stay = isAfterServe ? serveStays : stays[count];
+      const row = states.map((_, to) => (to === from ? falseContact : 0));
+      row[at(side, Math.min(count + 1, counts - 1))] += (1 - falseContact) * stay;
+      row[at(1 - side, 0)] += (1 - falseContact) * (1 - stay);
+      return row;
+    });
+    const scaled = (values) => {
+      const total = values.reduce((sum, value) => sum + value, 0);
+      return values.map((value) => value / total);
+    };
+    const weightOf = (chance) => states.map(({ side }) => (side ? chance / farShare : (1 - chance) / (1 - farShare)));
+    const ahead = (spread, matrix) => states.map((_, to) => spread.reduce((sum, value, from) => sum + value * matrix[from][to], 0));
+    let spread = states.map(({ count }) => (count === 0 ? 0.5 : 0));
+    let seen = 0;
+    let run = 0;
+    let lastSide = null;
+    before.forEach((side, index) => {
+      if (side === null) return;
+      if (side === undefined) {
+        const reached = seen ? ahead(spread, moves(seen === 1)) : spread;
+        const weight = weightOf(items[index].far ?? farShare);
+        spread = scaled(reached.map((value, state) => value * weight[state]));
+        lastSide = null;
+      } else {
+        run = side === lastSide ? Math.min(run + 1, counts) : 1;
+        lastSide = side;
+        spread = states.map((state) => Number(state.side === side && state.count === run - 1));
+      }
+      seen += 1;
+    });
+    const prior = seen ? ahead(spread, moves(seen === 1)) : spread;
+    let behind = states.map(() => 1);
+    for (let index = chances.length - 1; index > 0; index -= 1) {
+      const weight = weightOf(chances[index]);
+      const matrix = moves(seen + index === 1);
+      behind = scaled(matrix.map((row) => row.reduce((sum, value, to) => sum + value * weight[to] * behind[to], 0)));
+    }
+    const now = weightOf(chances[0]);
+    const both = scaled(prior.map((value, state) => value * now[state] * behind[state]));
+    return both.reduce((sum, value, state) => sum + (states[state].side ? value : 0), 0);
+  }
+
+  function turnByRules(index) {
     // Whether the other team should touch it next, from the touches named before: a serve goes to the other side, and a
     // side then has three touches. Right for 149 of 167 hand-labelled touches on two videos. null: can't tell.
     const before = items.slice(0, index).map(toucherOf);
@@ -1154,10 +1220,10 @@
     const index = items.indexOf(item);
     const guesses = [...(item.choices || [])];
     if (firstJustTouchedIt(item)) guesses.push(guesses.shift());
-    if (index === 0 || !isTheirTurn(index)) return guesses;
+    if (!isTheirTurn(index)) return farTurn(index) === false ? guesses.filter((id) => !isTheirs(id)) : guesses;
     const theirs = [...(item.their_choices || [])];
-    if (theirs.length && theirs[0] === toucherOf(items[index - 1])) theirs.push(theirs.shift());
-    return [...theirs, ...(knowsBoth ? [] : [OTHER_TEAM]), ...guesses];
+    if (theirs.length && index > 0 && theirs[0] === toucherOf(items[index - 1])) theirs.push(theirs.shift());
+    return [...new Set([...theirs, ...(knowsBoth ? [] : [OTHER_TEAM]), ...guesses])];
   }
 
   // How often the other team did touch it when it was their turn, on 80 rallies of the three videos CHANCE_BY_LEAD in touches.py was measured on.
@@ -1182,6 +1248,8 @@
   function chanceOf(item) {
     // That the first guess is right, from 0 to 1; null when nothing before it says whose turn it is.
     const index = items.indexOf(item);
+    const byBall = farTurn(index);
+    if (byBall !== null && byBall !== Boolean(turnByRules(index))) return null;
     if (index === 0) return item.chance ?? null;
     const isTheirNext = isTheirTurn(index);
     if (isTheirNext === null) return null;
@@ -1863,7 +1931,7 @@
     if (rally.checked || moved.player !== undefined || Math.abs(moved.t - time) < SAME_TOUCH_SECONDS) return;
     const guess = rally.proposed.find((proposal) => Math.abs(proposal.t - time) < ROUNDING_SECONDS);
     if (!guess || items.some((item) => Math.abs(item.t - time) < SAME_TOUCH_SECONDS)) return;
-    items.push({ t: guess.t, over: guess.over, player: undefined, choices: guess.choices, chance: guess.chance, chance_of_second: guess.chance_of_second, their_choices: guess.their_choices, ball_says: guess.ball_says });
+    items.push({ t: guess.t, over: guess.over, player: undefined, choices: guess.choices, chance: guess.chance, chance_of_second: guess.chance_of_second, their_choices: guess.their_choices, ball_says: guess.ball_says, far: guess.far });
   }
   async function putDown(item, index) {
     item.over = undefined;  // a person put it here, so it is a touch
@@ -1877,13 +1945,14 @@
     const time = item.t;
     const response = await fetch(`/api/touches/choices?t=${time}`).catch(() => null);
     if (!response || !response.ok) return;
-    const { choices, chance, chance_of_second, their_choices, ball_says } = await response.json();
+    const { choices, chance, chance_of_second, their_choices, ball_says, far } = await response.json();
     if (item.t !== time) return;  // moved again since
     item.choices = choices;
     item.chance = chance;
     item.chance_of_second = chance_of_second;
     item.their_choices = their_choices;
     item.ball_says = ball_says;
+    item.far = far;
     if (items[focus] === item && !choosingResult) drawTouch();
   }
 
@@ -2210,9 +2279,9 @@
     // Puts what shows now into this rally's labels.
     const rally = rallies[current];
     rally.touches = items.filter((item) => item.player !== undefined)
-      .map((item) => ({ t: item.t, player: item.player, choices: item.choices, chance: item.chance, chance_of_second: item.chance_of_second, their_choices: item.their_choices, ball_says: item.ball_says }));
+      .map((item) => ({ t: item.t, player: item.player, choices: item.choices, chance: item.chance, chance_of_second: item.chance_of_second, their_choices: item.their_choices, ball_says: item.ball_says, far: item.far }));
     // Once anything here has changed, what is left to name is what shows now, not what was first proposed.
-    rally.left = rallyFinished ? null : items.filter((item) => item.player === undefined).map(({ t, over, choices, chance, chance_of_second, their_choices }) => ({ t, over, choices, chance, chance_of_second, their_choices }));
+    rally.left = rallyFinished ? null : items.filter((item) => item.player === undefined).map(({ t, over, choices, chance, chance_of_second, their_choices, far }) => ({ t, over, choices, chance, chance_of_second, their_choices, far }));
     if (rallyFinished) rally.checked = true;
   }
 

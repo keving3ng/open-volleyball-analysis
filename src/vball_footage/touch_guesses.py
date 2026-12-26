@@ -21,6 +21,7 @@ from vball_footage.servers import (
     is_sure_server,
     likely_servers,
 )
+from vball_footage.team_guess import TeamModel, evidence
 from vball_footage.touches import (
     CHANCE_BY_LEAD,
     CHANCE_BY_LEAD_WITH_CAMERA,
@@ -85,7 +86,8 @@ class TouchGuesser:
 
     def __init__(self, spans: list[tuple[float, float]], ball: list[BallSample], tracks: list[dict], roster: Roster,
                  maps: list[CourtMap] | None, solved: SolvedCamera | None = None,
-                 poses: BodyPoses | None = None, opponents: frozenset[str] = frozenset()) -> None:
+                 poses: BodyPoses | None = None, opponents: frozenset[str] = frozenset(),
+                 team_model: TeamModel | None = None) -> None:
         """`ball` has had its misreads taken out. `opponents` are the named players on the other team."""
         self.spans = spans
         everyone = boxes_by_tenth(tracks)
@@ -93,6 +95,8 @@ class TouchGuesser:
         self._maps = maps or []
         self._poses = poses
         self.opponents = opponents
+        self.team_model = team_model
+        self._everyone = everyone
         ours = only_our_team(roster, opponents)
         self.sightings = sightings_of(tracks, ours)
         self._unnamed = unnamed_boxes(tracks, ours)
@@ -152,6 +156,9 @@ class TouchGuesser:
         guess = {"choices": nearest_first(costs), "chance": chance_of_nearest(ordered, chances),
                  "chance_of_second": chance_of_nearest(ordered[1:], chances)}
         guess["ball_says"] = self._ball_says(time)
+        if self.team_model is not None:
+            past = self._depth.past_net(time) if self._depth is not None else None
+            guess["far"] = self.team_model.chance_far(evidence(self._ball, self._maps, self._everyone, past, time))
         return guess | {"their_choices": self._nearest_opponents(place, time)} if self.opponents else guess
 
     def _ball_says(self, time: float) -> str | None:

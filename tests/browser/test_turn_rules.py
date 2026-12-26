@@ -43,3 +43,22 @@ def test_the_same_with_opponents_known_by_name(page: Page, match: Match) -> None
         return shown;
     }""", befores)
     assert on_the_page == [shown_guesses(before, ["p1", "p2"], ["them1", "them2"], {"them1", "them2"}) for before in befores]
+
+
+def test_with_a_team_model_the_ball_says_whose_touch_it_is_and_named_touches_stay(page: Page, match: Match) -> None:
+    page.goto(match.rallies_page)
+    page.wait_for_function("typeof items !== 'undefined' && items.length > 0")
+    shown = page.evaluate("""() => {
+        const touch = (far, player) => ({ far, player, choices: ["p1", "p2"] });
+        const firsts = (list) => { items = list; return list.map((item) => guessesFor(item)[0]); };
+        rallies[current].ourSide = "near";
+        const byRules = firsts([touch(0.99), touch(0.99)]);
+        teamTurns = { stays: [0.5, 0.5, 0.5], far_share: 0.5, serve_stays: 0.1, false_contact: 0.1 };
+        const nothingNamed = firsts([touch(0.99), touch(0.01)]);
+        const afterNaming = firsts([touch(0.99, "p2"), touch(0.01)]);
+        return { byRules, nothingNamed, afterNaming, named: items[0].player };
+    }""")
+    assert shown["byRules"] == ["p1", "p1"]
+    assert shown["nothingNamed"] == [OTHER_TEAM, "p1"]
+    assert shown["afterNaming"][1] == "p1"
+    assert shown["named"] == "p2"

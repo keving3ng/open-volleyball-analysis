@@ -97,6 +97,7 @@ Each line is the start of the module's own docstring. `tests/test_agent_docs.py`
 - `body_poses.py`: Whose hand was nearest the ball at a touch, from the joints of the people around it.
 - `find_body_poses.py`: Find the joints of the people around the ball at each proposed touch, for body_poses.py to read.
 - `body_outline.py`: The outline of the body a box follows, so the person meant is clear where people overlap.
+- `team_guess.py`: How likely a touch was on the far side, from the ball and who stood by it, when a private model file is under the work folder.
 - `touch_guesses.py`: What the Label rallies page shows: each clip's proposed and labelled touches, with likely touchers for each.
 - `turn_rules.py`: What the rules of the game add to a guess at who touched the ball: whose turn it is, and that nobody plays it twice in a row.
 - `touch_types.py`: What kind of touch each one was, from the rules: serve, receive, dig, pass, set, attack or block.

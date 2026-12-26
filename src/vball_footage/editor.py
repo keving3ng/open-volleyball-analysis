@@ -17,6 +17,7 @@ from urllib.parse import SplitResult, parse_qs, quote, unquote, urlsplit
 
 import numpy as np
 
+from vball_footage import team_guess
 from vball_footage.app_version import app_version
 from vball_footage.ball import (
     BallSample,
@@ -1641,7 +1642,8 @@ def _guesser(files: EditorFiles) -> TouchGuesser:
     """Made once and kept until a file it reads changes: labelling a rally changes none of them."""
     review = files.spans_json.parent
     paths = [files.spans_json, review / TRACKS_FILE_NAME, review / ROSTER_FILE_NAME, _court_path(files), files.ball_track,
-             review / SPOTS_FILE_NAME, review / CAMERA_FILE_NAME, review / POSES_FILE_NAME, review / TEAM_FILE_NAME]
+             review / SPOTS_FILE_NAME, review / CAMERA_FILE_NAME, review / POSES_FILE_NAME, review / TEAM_FILE_NAME,
+             team_guess.path_near(review)]
     with _GUESSER_LOCK:
         return _guesser_as_of(files, tuple(path.stat().st_mtime_ns if path is not None and path.exists() else None for path in paths))
 
@@ -1651,7 +1653,8 @@ def _guesser_as_of(files: EditorFiles, changed: tuple[int | None, ...]) -> Touch
     ball, tracks, roster = _touch_inputs(files)
     return TouchGuesser(_saved_spans(files), ball, tracks, roster, read_court_maps(_court_path(files)),
                         read_camera(files.spans_json.parent / CAMERA_FILE_NAME),
-                        read_body_poses(files.spans_json.parent / POSES_FILE_NAME), opponents_in(files.spans_json.parent, roster))
+                        read_body_poses(files.spans_json.parent / POSES_FILE_NAME), opponents_in(files.spans_json.parent, roster),
+                        team_guess.read_team_model(team_guess.path_near(files.spans_json.parent)))
 
 
 def _checks_beside(review: Path) -> list[dict[str, object]]:
@@ -1678,7 +1681,8 @@ def _touches_page(files: EditorFiles) -> dict[str, object]:
     spans = guesser.spans  # not read again: clips saved meanwhile would get each other's touches
     state = touches_state(spans, guesser, read_roster(review / ROSTER_FILE_NAME), read_touches(review / TOUCHES_FILE_NAME),
                           read_outcomes(review / OUTCOMES_FILE_NAME), _hints_dismissed(review))
-    return state | {"checks": _checks_beside(review), "knows_both": sheet is not None and sheet.knows_both,
+    turns = {"team_turns": guesser.team_model.turns()} if guesser.team_model is not None else {}
+    return state | turns | {"checks": _checks_beside(review), "knows_both": sheet is not None and sheet.knows_both,
                     "our_sides": our_sides_seen(spans, guesser.sightings, guesser.opponents, read_court_maps(_court_path(files)))}
 
 

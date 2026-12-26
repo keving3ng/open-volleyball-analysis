@@ -538,7 +538,28 @@
     showProgress();
     window.refreshGuide();
     refreshNames();
+    if (answer.name) sortUnseen();
     return true;
+  }
+
+  function markSeen() {
+    for (const card of cards) if (card.element.getBoundingClientRect().top < window.innerHeight) card.isSeen = true;
+  }
+
+  let sortsAsked = 0;
+
+  async function sortUnseen() {
+    const asked = ++sortsAsked;
+    const found = await readPeople();
+    if (!found || asked !== sortsAsked) return;
+    markSeen();
+    const atBack = new Set(found.state.at_back);
+    const isAtBack = (card) => tracksOf(card).filter((track) => atBack.has(track)).length * 2 > tracksOf(card).length;
+    const start = 1 + cards.findLastIndex((card) => card.isSeen || card.answer || card.element.contains(document.activeElement) || isNameUnsaved(card));
+    const unseen = cards.slice(start);
+    const sorted = [...unseen.filter((card) => !isAtBack(card)), ...unseen.filter(isAtBack)];
+    cards.splice(start, sorted.length, ...sorted);
+    document.getElementById("cards").append(...sorted.map((card) => card.element));
   }
 
   function drawAnswer(card) {
@@ -735,6 +756,7 @@
     if (window.refreshGuide) window.refreshGuide();  // the bar can load after the people
   }
 
+  window.addEventListener("scroll", markSeen, { passive: true });
   document.getElementById("fill").addEventListener("click", fillIn);
   document.getElementById("done").addEventListener("click", done);
   document.getElementById("asideStrangers").addEventListener("click", asideStrangers);

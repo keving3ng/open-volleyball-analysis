@@ -1,6 +1,6 @@
 import pytest
 
-from vball_footage.card_order import team_first
+from vball_footage.card_order import split_by_team
 from vball_footage.court import CourtMap
 from vball_footage.people import Card, Clip
 
@@ -18,7 +18,8 @@ def _card(track: int, start: float, box: list[float]) -> Card:
 
 
 def _order(cards: list[Card], named: list[Clip]) -> list[int]:
-    return [card.clips[0].track for card in team_first(cards, named, [COURT])]
+    front, back = split_by_team(cards, named, [COURT])
+    return [card.clips[0].track for card in front + back]
 
 
 @pytest.mark.parametrize(("named", "expected"), [

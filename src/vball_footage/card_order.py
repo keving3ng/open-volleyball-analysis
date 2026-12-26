@@ -44,10 +44,12 @@ def _is_across(card: Card, ours: dict[float, str], times: list[float], maps: lis
     return across > ACROSS_SHARE * compared
 
 
-def team_first(cards: list[Card], named: list[Clip], maps: list[CourtMap]) -> list[Card]:
-    """The cards in the same order, but with those across the net from the `named` clips moved behind the rest."""
+def split_by_team(cards: list[Card], named: list[Clip], maps: list[CourtMap]) -> tuple[list[Card], list[Card]]:
+    """The cards to show first and those across the net from the `named` clips, each in the order given."""
     ours = _sides_of(named, maps)
     if not ours:
-        return cards
+        return cards, []
     times = sorted(ours)
-    return sorted(cards, key=lambda card: _is_across(card, ours, times, maps))
+    across = [_is_across(card, ours, times, maps) for card in cards]
+    return ([card for card, is_back in zip(cards, across, strict=True) if not is_back],
+            [card for card, is_back in zip(cards, across, strict=True) if is_back])

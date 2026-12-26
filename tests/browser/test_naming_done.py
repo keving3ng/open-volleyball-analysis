@@ -77,3 +77,35 @@ def test_naming_says_what_is_prepared_meanwhile(page: Page, match: Match) -> Non
     _name_everyone(page, match, _still_looking("Learning what everyone looks like: 40%, about 2 min left"))
     expect(page.locator("body")).to_contain_text("Getting the guesses ready: 40%, about 2 min left")
     page.unroute_all(behavior="wait")
+
+
+def test_naming_a_card_sends_the_unseen_cards_of_the_other_team_to_the_end(page: Page, match: Match) -> None:
+    tracks = list(range(1, 41))
+    pictures = [{"track": track, "clips": [track], "t": 6.0, "box": [0, 0, 50, 100], "seconds": 5.0} for track in tracks]
+    people = {"video": VIDEO_ID, "ready": True, "named": 0, "filled": 0, "names": [], "team": [], "at_back": [],
+              "cards": [{"shirt": None, "name": None, "pictures": [picture]} for picture in pictures]}
+    at_back = [track for track in tracks if track % 2]
+
+    def cards(route: Route) -> None:
+        if route.request.method == "GET":
+            route.fulfill(json=people)
+            return
+        people["at_back"] = at_back
+        route.fulfill(json={"saved": True})
+
+    page.route("**/api/people", cards)
+    page.goto(f"{match.address}/people?video={VIDEO_ID}&step=names")
+    page.wait_for_function("loaded && cards.length === 40")
+    order = "cards.map((card) => tracksOf(card)[0])"
+    first = page.locator("#cards .card input").first
+    first.fill("Ana Lima")
+    first.press("Enter")
+    page.wait_for_function(f"{order}.join() !== '{','.join(map(str, tracks))}'")
+    seen = page.evaluate("cards.filter((card) => card.isSeen || card.answer).length")
+    rest = tracks[seen:]
+    expected = tracks[:seen] + [t for t in rest if t not in at_back] + [t for t in rest if t in at_back]
+    assert 1 < seen < 30
+    assert page.evaluate(order) == expected
+    assert page.evaluate("[...document.querySelectorAll('#cards .card')].map((e) => cards.findIndex((c) => c.element === e))") == list(range(40))
+    expect(page.locator("#cards .card input").nth(1)).to_be_focused()
+    page.unroute_all(behavior="wait")

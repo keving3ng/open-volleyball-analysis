@@ -53,7 +53,7 @@ from vball_footage.card_answers import (
     ids_in_marks,
     still_filled,
 )
-from vball_footage.card_order import team_first
+from vball_footage.card_order import split_by_team
 from vball_footage.clothing import COLOURS_FILE_NAME, Wardrobe, read_colours
 from vball_footage.court import (
     COURT_FILE_NAME,
@@ -1371,9 +1371,11 @@ def _people_state(files: EditorFiles, rosters: list[Path], run: list[Path] | Non
     clips = [clip for clip in found.clips if clip.track not in found.aside]
     guesses = sure_names(_run_guesses(found, review, earlier))
     cards = [] if guesses else cards_left(clips, found.names)
+    back: list[Card] = []
     if not sides["knows_both"] and not sides["opponents"]:
         maps = read_court_maps(review / COURT_FILE_NAME) or []
-        cards = team_first(cards, [clip for clip in clips if clip.track in found.names], maps)
+        front, back = split_by_team(cards, [clip for clip in clips if clip.track in found.names], maps)
+        cards = front + back
     known = known_looks([path.parent for path in rosters if path.parent != review]) if ticked else {}
     if from_run and earlier:
         known |= known_looks([earlier.review])  # the same day and clothes say more than every other game together
@@ -1382,7 +1384,8 @@ def _people_state(files: EditorFiles, rosters: list[Path], run: list[Path] | Non
                                     + [card_json(card) | _team_guess(card, review, looks) for card in cards],
             "named": len(set(found.names.values())),
             "filled": len(still_filled(read_roster(review / ROSTER_FILE_NAME))),
-            "newcomers": [name for name in ticked if name not in known]} | sides
+            "newcomers": [name for name in ticked if name not in known],
+            "at_back": [clip.track for card in back for clip in card.clips]} | sides
 
 
 def _lineup(files: EditorFiles, run: list[Path] | None = None) -> list[dict[str, object]]:

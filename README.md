@@ -331,6 +331,12 @@ rally to fix its touches, or say it is right as it is.
 **Player stats** shows, from the names given so far, each player's time seen during rallies, how many rallies
 they appear in, and where their feet were on the fitted court (near end at the bottom). Nothing new to label.
 
+### Checking the recording
+
+`python -m vball_footage.recording_quality work/NAME/review`, after the ball and players are tracked, says whether the
+recording is poor and why. Where "poor" starts has to be fitted to real games: set `OPEN_VOLLEYBALL_RECORDING_LIMITS`
+to a JSON file with the fields of `Limits` in `recording_quality.py`. Without it you get the measurements and no warning.
+
 ### Counting button use
 
 Off unless you ask for it. Start the app with `OPEN_VOLLEYBALL_COUNT_BUTTONS=1` and open `/buttons` (linked from the video

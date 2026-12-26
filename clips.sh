@@ -2,13 +2,24 @@
 set -euo pipefail
 
 usage="Usage: ./clips.sh [VIDEO_FILE_OR_LINK [NAME]]
-With no video, only installs what is needed."
+       ./clips.sh --editor [PORT]
+With no video, only installs what is needed. --editor opens the videos already cut."
 
 if [[ "${1:-}" == "-h" || "${1:-}" == "--help" ]]; then
   echo "$usage"
   exit 0
 fi
 
+if [[ "$(uname -s)" == Darwin && "$(uname -m)" == x86_64 && "$(sysctl -n hw.optional.arm64 2>/dev/null)" != 1 ]]; then
+  echo "This needs a Mac with an Apple chip: the player and ball models no longer support Intel Macs." >&2
+  exit 1
+fi
+
+editor_port=""
+if [[ "${1:-}" == "--editor" ]]; then
+  editor_port="${2:-8765}"
+  set --
+fi
 source_video="${1:-}"
 name="${2:-}"
 is_link=false
@@ -64,6 +75,10 @@ echo "Installing the app (the first time takes a while)"
 uv sync --inexact --extra tracking
 uv run --extra tracking open-volleyball-weights
 
+if [[ -n "$editor_port" ]]; then
+  exec uv run --extra tracking open-volleyball --library work --port "$editor_port"
+fi
+
 if [[ -z "$source_video" ]]; then
   echo "Ready. Cut a video with: ./clips.sh path/to/match.mp4"
   exit 0
@@ -78,6 +93,7 @@ clips="$PWD/$work_dir/review/kept_spans.mp4"
 if [[ -f "$work_dir/review/spans.json" ]]; then
   echo "$work_dir is already cut, and cutting again would replace any fixes made to it."
   echo "Its clips: $clips"
+  echo "To check or fix them: $PWD/clips.sh --editor"
   echo "For a fresh cut, give another name: ./clips.sh VIDEO NAME"
   exit 0
 fi
@@ -89,4 +105,4 @@ uv run --extra tracking open-volleyball "$source_video" --work-dir "$work_dir"
 
 echo
 echo "Rallies only: $clips"
-echo "To check or fix the clips: uv run --extra tracking open-volleyball --library work"
+echo "To check or fix the clips: $PWD/clips.sh --editor"

@@ -6,6 +6,7 @@ intake, dead-time cutting limited to the saved trim, and writes review files. --
 
 import argparse
 import json
+import subprocess
 import sys
 from pathlib import Path
 
@@ -300,7 +301,11 @@ def main(argv: list[str] | None = None) -> int:
     print(f"intake ok: {source}", flush=True)
     _review_dir(args.work_dir).mkdir(parents=True, exist_ok=True)
     (_review_dir(args.work_dir) / SOURCE_FILE_NAME).write_text(f"{source}\n")
-    analysis = _analysis_video(source, args.work_dir)
+    try:
+        analysis = _analysis_video(source, args.work_dir)
+    except subprocess.CalledProcessError:
+        print(f"ffmpeg could not read {source}. Check that it is a video that plays.", file=sys.stderr)
+        return 1
     _process(analysis, args.work_dir, args)
     if args.edit:
         serve(EditorSession(_editor_files(source, args.work_dir)), args.port)

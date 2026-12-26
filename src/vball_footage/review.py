@@ -61,12 +61,14 @@ SOUND_ARGUMENTS = ("-c:a", "aac", "-b:a", "128k", "-ac", "2")
 
 def render_scrub_proxy(video: Path, out_path: Path) -> None:
     """Low-resolution copy with frequent keyframes, so the editor can seek smoothly while dragging. Keeps the sound, if any."""
+    unfinished = out_path.with_name(f"{out_path.stem}.partial{out_path.suffix}")
     command = ["ffmpeg", "-y", "-loglevel", "error", "-i", str(video),
                "-vf", f"scale={SCRUB_WIDTH}:-2", *SOUND_ARGUMENTS,
                "-c:v", "libx264", "-preset", "veryfast", "-crf", "28",
                "-g", str(SCRUB_KEYFRAME_SECONDS * 30), "-keyint_min", "30",
-               "-movflags", "+faststart", str(out_path)]
+               "-movflags", "+faststart", str(unfinished)]
     subprocess.run(command, check=True)
+    unfinished.replace(out_path)
 
 
 TRIM_FILE_NAME = "trim.json"

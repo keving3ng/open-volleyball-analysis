@@ -1,5 +1,6 @@
 """Local timeline editor: serves a page on localhost where spans can be trimmed by hand."""
 
+import errno
 import json
 import logging
 import re
@@ -1808,6 +1809,12 @@ def play_windows(ball_track: Path | None, spans: list[dict[str, float]]) -> list
 
 
 def serve(session: EditorSession, port: int) -> None:
-    server = ThreadingHTTPServer(("127.0.0.1", port), make_handler(session, port))
+    try:
+        server = ThreadingHTTPServer(("127.0.0.1", port), make_handler(session, port))
+    except OSError as error:
+        if error.errno != errno.EADDRINUSE:
+            raise
+        raise SystemExit(f"Port {port} is in use. The editor may already be open at http://127.0.0.1:{port}. "
+                         f"Otherwise add --port {port + 1}.") from error
     print(f"Editor at http://127.0.0.1:{port}  (Ctrl-C to stop)", flush=True)
     server.serve_forever()

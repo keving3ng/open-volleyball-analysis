@@ -44,3 +44,11 @@ def test_a_video_already_cut_is_not_cut_again(tmp_path: Path) -> None:
     assert result.returncode == 0, result.stderr
     assert "--work-dir" not in calls
     assert "already cut" in result.stdout
+
+
+@pytest.mark.skipif(os.name == "nt", reason="needs bash")
+def test_the_editor_opens_on_the_chosen_port_without_cutting(tmp_path: Path) -> None:
+    result, calls = _run(tmp_path, "--editor", "9000")
+    assert result.returncode == 0, result.stderr
+    assert "open-volleyball --library work --port 9000" in calls
+    assert "--work-dir" not in calls

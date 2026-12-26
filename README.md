@@ -41,7 +41,18 @@ On a Mac with [Homebrew](https://brew.sh), or on Ubuntu or Debian:
 
 It installs what is missing (uv, ffmpeg, yt-dlp, the app and the ball model weights), cuts the video, and says where
 the rallies-only video is. The first run downloads a lot and takes a while. It never cuts a video again over your
-fixes. Windows isn't covered yet.
+fixes. Windows and Intel Macs aren't covered.
+
+To check or fix the clips, open the editor:
+
+```bash
+./clips.sh --editor
+```
+
+### Just my rallies
+
+In the editor, work down the steps as far as **Name everyone**, and name yourself. Then open **Players** from the
+video list, pick your name, choose **On court**, tick the games and export. You get one video of your clips.
 
 ## Install
 

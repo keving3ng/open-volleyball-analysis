@@ -26,6 +26,7 @@ Each line is the start of the module's own docstring. `tests/test_agent_docs.py`
 - `intake.py`: Intake: turn a local video file or a URL into a local MP4 we can process.
 - `add_video.py`: Add a video to the library from the editor: cut it in a background process, one folder per video.
 - `library.py`: Find processed videos under a folder, so the editor can list them and open any one.
+- `recording_quality.py`: Say before a game is reviewed whether its recording is poor, and why: python -m vball_footage.recording_quality work/review.
 - `add_sound.py`: Gives a 1080p copy made before copies kept their sound the sound of its original.
 - `edited_video.py`: Clips of a video somebody already edited: the time between rallies is gone, so each piece between two edits is one.
 - `video_collections.py`: Collections: named sets of videos, such as one tournament's games, kept as links so they can be found again before any of them is downloaded.

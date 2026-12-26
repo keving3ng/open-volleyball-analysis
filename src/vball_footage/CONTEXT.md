@@ -78,7 +78,7 @@ Each line is the start of the module's own docstring. `tests/test_agent_docs.py`
 
 - `roster.py`: Player names for one video: which tracks and appearance groups belong to which player.
 - `people.py`: Group a video's clips into people, so each person is named once instead of clip by clip.
-- `card_order.py`: Put the person cards that stand across the net from the named players behind the rest.
+- `card_order.py`: Which of the cards still to name wait at the back: those that mostly stand across the net from the named players.
 - `card_answers.py`: Save who a person card is: a name, or one of the set-aside lists, for all of the card's clips at once.
 - `fill_names.py`: Fill in the rest: once each person has been named on one card, name their other cards and clips.
 - `player_suggest.py`: Who is this? Suggest names for unnamed tracks from how much they look like tracks already named.

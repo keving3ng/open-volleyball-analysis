@@ -206,6 +206,8 @@ once only one kind of position is left on a team of six (two outsides, two middl
 show it in italics until you choose otherwise.
 The picture is there first, and the names to fill in follow it.
 Below it, the page shows one card per person, most seen first, each with pictures from their most different clips.
+Once someone is named, the next time the cards are drawn those from across the net go to the end, unless you are
+naming both teams.
 Type a name and press Enter, and every clip on the card gets it.
 Empty the box and press Enter to take it off again. **Other team** sets a card aside with every other
 card in the same bright shirt. If a card shows two people, click the other person's pictures and press **Split**: whoever was

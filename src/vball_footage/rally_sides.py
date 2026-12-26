@@ -4,6 +4,7 @@ and from that, which team someone not on either yet stands with."""
 from collections.abc import Mapping, Sequence
 
 from vball_footage.court import CourtMap, map_at, side_of_net, to_court
+from vball_footage.touches import sightings_between
 
 START_SECONDS = 3.0
 Box = Sequence[float]
@@ -27,10 +28,9 @@ def _our_side(start: float, sightings: Sightings, opponents: frozenset[str], cou
         return None
     votes = {"near": 0, "far": 0}
     for player, seen in sightings.items():
-        for time, box in seen:
-            if start <= time <= start + START_SECONDS:
-                side = _side(court, box)
-                votes[OTHER_SIDE[side] if player in opponents else side] += 1
+        for _, box in sightings_between(seen, start, start + START_SECONDS):
+            side = _side(court, box)
+            votes[OTHER_SIDE[side] if player in opponents else side] += 1
     return None if votes["near"] == votes["far"] else max(votes, key=lambda side: votes[side])
 
 

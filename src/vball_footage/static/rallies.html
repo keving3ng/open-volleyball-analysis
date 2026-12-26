@@ -68,11 +68,11 @@
   .side, .barView { transition: opacity 0.18s ease; }
   main.movingOn :is(.side, .barView) { opacity: 0.3; pointer-events: none; }
   main { position: relative; }
-  main.movingOn::before { content: ""; position: absolute; z-index: 2; top: -5px; left: var(--sideLeft, 0); width: var(--sideWidth, 300px); height: 3px; border-radius: 2px;
+  main:is(.movingOn, .guessing)::before { content: ""; position: absolute; z-index: 2; top: 4px; left: var(--sideLeft, 0); width: var(--sideWidth, 300px); height: 3px; border-radius: 2px;
     background: linear-gradient(90deg, transparent, #4caf50, transparent) 0 0 / 50% 100% no-repeat #2a2d32; animation: movingOn 0.9s linear infinite, showLine 0.2s 0.3s both; }  /* only on a wait long enough to notice */
   @keyframes showLine { from { opacity: 0; } to { opacity: 1; } }
   @keyframes movingOn { from { background-position: -100% 0; } to { background-position: 200% 0; } }
-  @media (prefers-reduced-motion: reduce) { .side, .barView { transition: none; } main.movingOn::before { animation: none; } }
+  @media (prefers-reduced-motion: reduce) { .side, .barView { transition: none; } main:is(.movingOn, .guessing)::before { animation: none; } }
   .side.sliding { pointer-events: none; }
   #touchStep h2, #resultStep h2 { min-height: 2.6em; line-height: 1.3; }
   #touchCheck { color: #ffb74d; line-height: 1.35; margin: 0 0 8px; }
@@ -119,6 +119,7 @@
   kbd { background: #2a2d32; border: 1px solid #44484f; border-radius: 3px; padding: 0 4px; font-size: 12px; }
   /* Trimming this rally: the kept part between two handles, with a little of the video either side to grow into. */
   #trimDialog { width: min(960px, 92vw); box-sizing: border-box; padding: 16px; background: #1b1d21; color: #e8e8e8; border: 1px solid #44484f; border-radius: 10px; }
+  #trimDialog:focus { outline: none; }
   #trimDialog::backdrop { background: rgba(0,0,0,0.65); }
   #trimDialog h2 { margin: 0 0 10px; }
   .trimPicture { position: relative; width: min(100%, calc(58vh * 16 / 9)); margin: 0 auto; aspect-ratio: 16 / 9; }  /* its size from the start, so the bar under it stays put */
@@ -141,7 +142,9 @@
   #bringBack { display: block; margin-top: 6px; }
   .trimButtons { display: flex; align-items: center; gap: 8px; }
   #trimNote { flex: 1; min-height: 2.6em; line-height: 1.3; display: flex; align-items: center; }
-  #trimSave { background: #4caf50; border-color: #4caf50; color: #000; font-weight: 600; }
+  .trimButtons button:disabled { opacity: 0.5; cursor: default; }
+  .trimButtons button.isSaving { opacity: 1; }
+  #trimSave { min-width: 92px; background: #4caf50; border-color: #4caf50; color: #000; font-weight: 600; }
 </style>
 </head>
 <body>
@@ -257,7 +260,7 @@
     <ol class="rallyList" id="rallyList"></ol>
   </div>
 </main>
-<dialog id="trimDialog" aria-labelledby="trimTitle">
+<dialog id="trimDialog" tabindex="-1" aria-labelledby="trimTitle">
   <h2 id="trimTitle"></h2>
   <div class="trimPicture">
     <video id="trimVideo" muted preload="auto"></video>
@@ -745,12 +748,17 @@
 
   const FADE_MS = 180;  // as the CSS: the panel never changes before it has faded back
 
-  async function moveOnToNextRally(from) {
+  function showLineOverSide(why) {
     const main = document.querySelector("main");
     const side = document.querySelector(".side");
     main.style.setProperty("--sideLeft", `${side.offsetLeft}px`);
     main.style.setProperty("--sideWidth", `${side.offsetWidth}px`);
-    main.classList.add("movingOn");
+    main.classList.add(why);
+  }
+
+  async function moveOnToNextRally(from) {
+    const main = document.querySelector("main");
+    showLineOverSide("movingOn");
     try {
       await Promise.all([refreshGuesses(), refreshTouchers(), new Promise((resolve) => setTimeout(resolve, FADE_MS))]);
       if (rallies[current] === from) {  // unless the person has picked another rally meanwhile
@@ -863,23 +871,107 @@
     return rallies.find((rally) => rally.start === fresh.start && rally.end === fresh.end);
   }
 
-  async function refreshGuesses() {
+  // Only the answer asked for last counts: one from before the last labels, landing late, would bring old guesses back.
+  let newestGuesses = null;
+  let newestTouchers = null;
+
+  function refreshGuesses() {
+    const look = {};
+    newestGuesses = look;
+    look.done = readGuesses(look);
+    return look.done;
+  }
+
+  async function readGuesses(look) {
     // Each result tells which end of the court means which side, so the guesses improve as you go.
     await lastSave;  // they are made from what is saved
     const response = await fetch("/api/outcomes").catch(() => null);
-    if (!response || !response.ok) return;
-    for (const fresh of (await response.json()).rallies) Object.assign(rallyAt(fresh) || {}, { guess: fresh.guess, howGuess: fresh.how_guess, winnerByHow: fresh.winner_by_how });
+    const fresher = response && response.ok ? await response.json() : null;
+    if (look !== newestGuesses) { await newestGuesses.done; return; }
+    if (!fresher) return;
+    for (const fresh of fresher.rallies) Object.assign(rallyAt(fresh) || {}, { guess: fresh.guess, howGuess: fresh.how_guess, winnerByHow: fresh.winner_by_how });
   }
 
-  async function refreshTouchers() {
+  function refreshTouchers() {
+    const look = {};
+    newestTouchers = look;
+    look.done = readTouchers(look);
+    return look.done;
+  }
+
+  function hasSameLeft(rally, fresh) {
+    if (!rally.left || !fresh.left) return !rally.left && !fresh.left;
+    return rally.left.length === fresh.left.length && rally.left.every(({ t }, index) => Math.abs(t - fresh.left[index].t) < ROUNDING_SECONDS);
+  }
+
+  async function readTouchers(look) {
     // Who served and who won this rally say who likely serves the next ones. A rally changed meanwhile keeps its own touches.
     const leftBefore = new Map(rallies.map((rally) => [rally, rally.left]));
     const response = await fetch("/api/touches").catch(() => null);
-    if (!response || !response.ok) return;
-    for (const fresh of (await response.json()).rallies) {
+    const fresher = response && response.ok ? await response.json() : null;
+    if (look !== newestTouchers) { await newestTouchers.done; return; }
+    if (!fresher) return;
+    for (const fresh of fresher.rallies) {
       const rally = rallyAt(fresh);
-      if (rally && !rally.checked && rally.left === leftBefore.get(rally)) Object.assign(rally, { proposed: fresh.proposed, left: fresh.left });
+      if (!rally || rally.checked || rally.left !== leftBefore.get(rally) || !hasSameLeft(rally, fresh)) continue;
+      Object.assign(rally, { proposed: fresh.proposed, left: fresh.left });
+      if (rally === rallies[current]) showNewGuesses(rally);
     }
+  }
+
+  const SETTLE_MS = 500;  // about as long as it takes to see that what is asked has changed
+  let settledAt = 0;
+
+  function isSettling() {
+    return performance.now() < settledAt;
+  }
+
+  function showNewGuesses(rally) {
+    // Nothing here was labelled since they were asked for. The touch being looked at stays, unless one comes before it that
+    // nobody could see yet. A key meant for what was asked a moment ago must not answer for another touch or guess.
+    if (dragging || choosingResult) return;
+    const shown = items[focus];
+    const suggested = shown && guessesFor(shown)[0];
+    const wasFirstOpen = focus === Math.max(0, items.findIndex((item) => item.player === undefined));
+    items = itemsOf(rally).map((fresh) => {
+      const same = items.find((item) => Math.abs(item.t - fresh.t) < ROUNDING_SECONDS);
+      return same ? Object.assign(same, { ...fresh, t: same.t }) : fresh;
+    });
+    const firstOpen = Math.max(0, items.findIndex((item) => item.player === undefined));
+    const place = wasFirstOpen ? firstOpen : items.indexOf(shown);
+    const isSameTouch = Boolean(shown) && items[place] === shown;
+    if (isSameTouch && guessesFor(shown)[0] === suggested) {
+      focus = place;
+      drawTouchers(shown);
+      drawServeError();
+      drawBallName();
+      drawBar();
+      return;
+    }
+    settledAt = performance.now() + SETTLE_MS;
+    const side = document.querySelector(".side");
+    side.classList.add("sliding");
+    setTimeout(() => side.classList.remove("sliding"), SETTLE_MS);
+    if (!isSameTouch && !trimDialog.open) { focusOn(place < 0 ? firstOpen : place); return; }
+    focus = Math.max(0, place);  // under Edit rally nothing starts playing
+    drawTouch();
+    drawBallName();
+    drawBar();
+  }
+
+  let guessingAfterClips = null;  // set until the guesses fit the clips just changed: none is filled in by itself before that
+
+  async function guessAfterClips() {
+    const look = {};
+    guessingAfterClips = look;
+    showLineOverSide("guessing");
+    await Promise.all([refreshGuesses(), refreshTouchers()]);
+    if (guessingAfterClips !== look) return;
+    guessingAfterClips = null;
+    document.querySelector("main").classList.remove("guessing");
+    if (choosingResult) drawResult();
+    else if (isFilling && !trimDialog.open && !dragging && !isPassing && touchAt !== null && items[focus] && isOpen(items[focus])) playTouch();
+    if (window.refreshGuide) window.refreshGuide();  // last: it would slow the two above
   }
 
   function enter() {
@@ -895,7 +987,7 @@
     forgetPassed();
     if (lastPassed !== null) return;  // nothing is asked until the next touch starts
     const item = items[focus];
-    if (!item || savesLeft > 0) return;  // a quick second Enter must not take a suggestion nobody has seen yet
+    if (!item || savesLeft > 0 || isSettling()) return;  // a quick second Enter must not take a suggestion nobody has seen yet
     if (item.player !== undefined) { moveOn(); return; }  // it has a name already: keep that and go on
     const suggested = guessesFor(item)[0];
     if (suggested) name(suggested);
@@ -934,19 +1026,23 @@
     (choosingResult ? finishRally : saveEarlyResult)(noPoint, replayed);
   }
 
+  function itemsOf(rally) {
+    const found = rally.touches.map((touch) => ({ ...touch }));
+    if (rally.left) found.push(...rally.left.map((touch) => ({ t: touch.t, over: touch.over, player: undefined, choices: touch.choices, chance: touch.chance, chance_of_second: touch.chance_of_second, their_choices: touch.their_choices, ball_says: touch.ball_says })));
+    else if (!rally.checked) {
+      for (const proposal of rally.proposed) {
+        if (!found.some((item) => Math.abs(item.t - proposal.t) < SAME_TOUCH_SECONDS)) found.push({ t: proposal.t, over: proposal.over, player: undefined, choices: proposal.choices, chance: proposal.chance, chance_of_second: proposal.chance_of_second, their_choices: proposal.their_choices, ball_says: proposal.ball_says });
+      }
+    }
+    return found.sort((first, second) => first.t - second.t);
+  }
+
   function showRally(index) {
     document.getElementById("takenOut").hidden = true;
     current = Math.max(0, Math.min(rallies.length - 1, index));
     const rally = rallies[current];
     loadBallPath();
-    items = rally.touches.map((touch) => ({ ...touch }));
-    if (rally.left) items.push(...rally.left.map((touch) => ({ t: touch.t, over: touch.over, player: undefined, choices: touch.choices, chance: touch.chance, chance_of_second: touch.chance_of_second, their_choices: touch.their_choices, ball_says: touch.ball_says })));
-    else if (!rally.checked) {
-      for (const proposal of rally.proposed) {
-        if (!items.some((item) => Math.abs(item.t - proposal.t) < SAME_TOUCH_SECONDS)) items.push({ t: proposal.t, over: proposal.over, player: undefined, choices: proposal.choices, chance: proposal.chance, chance_of_second: proposal.chance_of_second, their_choices: proposal.their_choices, ball_says: proposal.ball_says });
-      }
-    }
-    items.sort((first, second) => first.t - second.t);
+    items = itemsOf(rally);
     forgetPicked();
     const firstOpen = items.findIndex((item) => item.player === undefined);
     focusOn(firstOpen >= 0 ? firstOpen : 0);
@@ -1434,7 +1530,7 @@
     const item = items[focus];
     const wasPassing = isPassing;
     const isSoon = focus > 0 && item.t - items[focus - 1].t < FILL_GAP_SECONDS;
-    isPassing = isFilling && !cameFromCheck() && isOpen(item) && isSureOf(item) && !isSoon && !ballDisagrees(item);
+    isPassing = isFilling && !guessingAfterClips && !cameFromCheck() && isOpen(item) && isSureOf(item) && !isSoon && !ballDisagrees(item);
     if (isPassing && !wasPassing) requestAnimationFrame(watchTouchPass);
     showLoop();
   }
@@ -1971,6 +2067,7 @@
     const main = document.querySelector("main");
     const number = rallies.indexOf(step.from[0]) + 1;
     stopPlaying();
+    showTitle("Undoing…");
     finishing = main.inert = true;  // a label given meanwhile would go to a rally on its way out
     const { problem, back } = await changeClips(step);
     finishing = main.inert = false;
@@ -2046,7 +2143,7 @@
     }
     if (event.metaKey || event.ctrlKey || event.altKey || finishing) return;
     const item = items[focus];
-    if (!rallies.length || (event.repeat && CHANGING_KEYS.test(key))) return;
+    if (!rallies.length || ((event.repeat || isSettling()) && CHANGING_KEYS.test(key))) return;
     if (event.target.closest("button, summary") && [" ", "enter"].includes(key)) event.target.blur();
     const playerWithKey = team.find((playerId) => keyOf(playerId) === key);
     if (choosingResult && /^[1-9]$/.test(key)) { if (howList[Number(key) - 1]) pickHow(howList[Number(key) - 1]); }
@@ -2325,16 +2422,17 @@
       });
     if (!saved) return { problem: notSaved };
     rallies = wanted;
-    await Promise.all([refreshGuesses(), refreshTouchers()]);
     if (from.length !== to.length) lookAgainAtProblems();
     if (cameFromCheck()) showWhetherFixed();
-    if (window.refreshGuide) window.refreshGuide();
+    guessAfterClips();  // not waited for: it can take seconds
     return { problem: "", back: { from: to, to: from, isReviewed: wasReviewed, isAssumed: wasAssumed } };
   }
 
   function lookAgainAtProblems() {
     // The rallies after it have new numbers, which the one opened from Final check was known by.
     doubtOpened = null;
+    document.getElementById("fixAnswers").replaceChildren();
+    document.getElementById("fixDetail").textContent = "";
     document.getElementById("fixText").textContent = "Fixing a problem from Final check";
   }
 
@@ -2352,16 +2450,34 @@
     });
   }
 
+  const TRIM_WORDS = { trimSave: "Save ", notAClip: "Not a clip " };
+
+  function showSavingTrim(pressed, says) {
+    isSavingTrim = true;
+    pauseTrimAt(trimVideo.currentTime);
+    for (const button of document.querySelectorAll(".trimButtons button")) button.disabled = true;
+    document.getElementById(pressed).firstChild.textContent = says;
+    document.getElementById(pressed).classList.add("isSaving");
+    trimDialog.focus();  // a button that is off hears no keys
+  }
+
+  function showTrimSaved() {
+    isSavingTrim = false;
+    for (const button of document.querySelectorAll(".trimButtons button")) button.disabled = false;
+    for (const [id, says] of Object.entries(TRIM_WORDS)) {
+      document.getElementById(id).firstChild.textContent = says;
+      document.getElementById(id).classList.remove("isSaving");
+    }
+  }
+
   async function saveTrim() {
     if (isSavingTrim) return;
     const { rally, parts } = trim;
     if (parts.length === 1 && isSameClip(parts[0], rally)) { trimDialog.close(); return; }
-    isSavingTrim = true;
-    document.getElementById("trimSave").disabled = true;
+    showSavingTrim("trimSave", "Saving… ");
     const made = ralliesFrom(rally, parts);
     const { problem, back } = await changeClips({ from: [rally], to: made, isReviewed: true });
-    isSavingTrim = false;
-    document.getElementById("trimSave").disabled = false;
+    showTrimSaved();
     if (problem) { drawTrim(problem); return; }
     rememberStep(back);
     trimDialog.close();
@@ -2379,11 +2495,9 @@
     if (rallies.length === 1) { drawTrim("This is the only rally left: take it out in Check clips."); return; }
     const { rally } = trim;
     const place = rallies.indexOf(rally);
-    isSavingTrim = true;
-    for (const id of ["trimSave", "notAClip"]) document.getElementById(id).disabled = true;
+    showSavingTrim("notAClip", "Removing… ");
     const { problem, back } = await changeClips({ from: [rally], to: [], isReviewed: false });
-    isSavingTrim = false;
-    for (const id of ["trimSave", "notAClip"]) document.getElementById(id).disabled = false;
+    showTrimSaved();
     if (problem) { drawTrim(problem); return; }
     rememberStep(back);
     trimDialog.close();
@@ -2395,6 +2509,7 @@
   trimDialog.addEventListener("close", () => { trimVideo.pause(); trimStopAt = null; });
   trimDialog.addEventListener("cancel", (event) => { if (isSavingTrim) event.preventDefault(); });
   trimDialog.addEventListener("keydown", (event) => {
+    if (isSavingTrim) { event.preventDefault(); return; }  // Escape too, which the browser obeys the second time whatever `cancel` says
     if (event.key === " ") { event.preventDefault(); if (!event.repeat) playOrPauseTrim(); }
     const isPlainKey = !event.metaKey && !event.ctrlKey && !event.altKey;
     if (isPlainKey && event.key.toLowerCase() === "s" && !event.repeat) splitOrJoin();

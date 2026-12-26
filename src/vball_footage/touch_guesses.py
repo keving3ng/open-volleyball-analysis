@@ -40,6 +40,7 @@ from vball_footage.touches import (
     chance_of_nearest,
     nearest_first,
     propose_touches,
+    sightings_between,
     sightings_of,
     toucher_distances,
     unnamed_boxes,
@@ -84,6 +85,7 @@ class TouchGuesser:
                  maps: list[CourtMap] | None, solved: SolvedCamera | None = None,
                  poses: BodyPoses | None = None, opponents: frozenset[str] = frozenset()) -> None:
         """`ball` has had its misreads taken out. `opponents` are the named players on the other team."""
+        self.spans = spans
         everyone = boxes_by_tenth(tracks)
         self._ball = ball
         self._maps = maps or []
@@ -168,7 +170,8 @@ class TouchGuesser:
         return costs, far is not None, bool(hands)
 
     def _lately(self, sightings: Sightings, players: Iterable[str], time: float) -> dict[str, list[Box]]:
-        return {player: [box for at, box in sightings[player] if abs(at - time) <= JUMP_SECONDS] for player in players}
+        return {player: [box for at, box in sightings_between(sightings[player], time - 2 * JUMP_SECONDS, time + 2 * JUMP_SECONDS) if abs(at - time) <= JUMP_SECONDS]
+                for player in players}
 
     def _chances(self, time: float, has_place: bool) -> tuple[tuple[float, float], ...]:
         """How often guesses were right when as much was known about the ball's place as at this moment."""

@@ -161,3 +161,57 @@ def test_it_stops_where_the_ball_may_be_dead_and_asks_who_touched_it_like_anywhe
     expect(rally.locator("#choices button.guess")).to_have_count(1)
     rally.keyboard.press("Enter")
     rally.wait_for_function("items[2].player === 'p1'")
+
+
+def _filled_three(page: Page) -> None:
+    """Three sure touches filled in, stopped at a fourth."""
+    _guess(page, [SURE, SURE, SURE, UNSURE])
+    _fill(page)
+    page.wait_for_function("focus === 3 && video.currentTime > items[3].t", timeout=WAIT_MS)
+    assert _named(page) == ["p1?", "p2?", "p1?", ""]
+
+
+def test_correcting_a_touch_works_the_later_filled_names_out_again_and_one_undo_puts_them_back(rally: Page) -> None:
+    _filled_three(rally)
+    rally.evaluate("focusOn(1)")
+    rally.keyboard.press("1")
+    assert _named(rally) == ["p1?", "p1", "p2?", ""]
+    rally.keyboard.press("ControlOrMeta+z")
+    rally.wait_for_function("savesLeft === 0")
+    assert _named(rally) == ["p1?", "p2?", "p1?", ""]
+    rally.keyboard.press("ControlOrMeta+Shift+z")
+    rally.wait_for_function("savesLeft === 0")
+    assert _named(rally) == ["p1?", "p1", "p2?", ""]
+
+
+def test_removing_a_touch_works_the_later_filled_names_out_again(rally: Page) -> None:
+    _filled_three(rally)
+    rally.evaluate("focusOn(1); removeTouch()")
+    assert _named(rally) == ["p1?", "p2?", ""]
+
+
+def test_a_correction_never_changes_a_name_a_person_gave(rally: Page) -> None:
+    _filled_three(rally)
+    rally.evaluate("focusOn(2)")
+    rally.keyboard.press("1")
+    rally.evaluate("focusOn(1)")
+    rally.keyboard.press("1")
+    assert _named(rally) == ["p1?", "p1", "p1", ""]
+
+
+def test_a_correction_asks_again_at_a_name_it_is_no_longer_sure_of(rally: Page) -> None:
+    _filled_three(rally)
+    rally.evaluate("items[2].chance_of_second = 0.3; focusOn(1)")
+    rally.keyboard.press("1")
+    assert _named(rally) == ["p1?", "p1", "", ""]
+    rally.wait_for_function("focus === 2")
+
+
+def test_names_left_while_guesses_were_coming_are_worked_out_again_as_filling_passes(rally: Page) -> None:
+    _filled_three(rally)
+    rally.evaluate("guessingAfterClips = {}; focusOn(0)")
+    rally.keyboard.press("2")
+    assert _named(rally) == ["p2", "", "p1?", ""]
+    rally.evaluate("guessingAfterClips = null; focusOn(1)")
+    rally.wait_for_function("focus === 3", timeout=WAIT_MS)
+    assert _named(rally) == ["p2", "p1?", "p2?", ""]

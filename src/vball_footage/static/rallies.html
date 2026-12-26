@@ -1522,6 +1522,7 @@
     isPassing = false;
     const passed = items[focus];
     passed.expected = guessesFor(passed)[0];
+    carryFrom(items.indexOf(passed) + 1);
     moveOn(video.currentTime);
     if (choosingResult) return;
     lastPassed = passed;
@@ -1535,11 +1536,24 @@
     drawTouch();
   }
 
+  function isFillable(item) {
+    const index = items.indexOf(item);
+    const isSoon = index > 0 && item.t - items[index - 1].t < FILL_GAP_SECONDS;
+    return isSureOf(item) && !isSoon && !ballDisagrees(item);
+  }
+
+  function carryFrom(index) {
+    for (const item of items.slice(index)) {
+      if (item.player !== undefined || item.expected === undefined) continue;
+      if (guessingAfterClips || !isFillable(item)) { item.expected = undefined; return; }
+      item.expected = guessesFor(item)[0];
+    }
+  }
+
   function startPassing() {
     const item = items[focus];
     const wasPassing = isPassing;
-    const isSoon = focus > 0 && item.t - items[focus - 1].t < FILL_GAP_SECONDS;
-    isPassing = isFilling && !guessingAfterClips && !cameFromCheck() && isOpen(item) && isSureOf(item) && !isSoon && !ballDisagrees(item);
+    isPassing = isFilling && !guessingAfterClips && !cameFromCheck() && isOpen(item) && isFillable(item);
     if (isPassing && !wasPassing) requestAnimationFrame(watchTouchPass);
     showLoop();
   }
@@ -1819,6 +1833,7 @@
     if (!item) return;
     rememberStep();
     item.player = playerId;
+    carryFrom(focus + 1);
     save();
     moveOn();  // without waiting for the save: the next key is for the next touch
   }
@@ -1828,6 +1843,7 @@
     if (!items[focus]) return;
     rememberStep();
     items.splice(focus, 1);
+    carryFrom(focus);
     save();
     const next = items.findIndex(isOpen);
     focusOn(next >= 0 ? next : focus);

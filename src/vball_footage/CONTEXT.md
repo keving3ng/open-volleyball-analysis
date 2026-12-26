@@ -25,6 +25,7 @@ Each line is the start of the module's own docstring. `tests/test_agent_docs.py`
 - `cli.py`: Command-line entry point.
 - `intake.py`: Intake: turn a local video file or a URL into a local MP4 we can process.
 - `add_video.py`: Add a video to the library from the editor: cut it in a background process, one folder per video.
+- `games.py`: Split a long recording into games: one library folder per game, all sharing one 1080p copy of the video.
 - `library.py`: Find processed videos under a folder, so the editor can list them and open any one.
 - `add_sound.py`: Gives a 1080p copy made before copies kept their sound the sound of its original.
 - `edited_video.py`: Clips of a video somebody already edited: the time between rallies is gone, so each piece between two edits is one.

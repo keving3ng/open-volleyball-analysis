@@ -1,4 +1,7 @@
+from dataclasses import replace
+
 import numpy as np
+import pytest
 
 from vball_footage.card_answers import fill_in
 from vball_footage.fill_names import names_to_fill
@@ -57,3 +60,20 @@ def test_filled_names_count_as_guesses_and_respect_what_a_person_ruled_out() -> 
     roster = Roster([Player("p1", "Ann", tracks=[1])], [], not_them=[NotThem(3, "p1")])
     filled = fill_in(roster, {2: "Ann", 3: "Ann"})
     assert (filled.players[0].tracks, filled.accepted) == ([1, 2], [2])
+
+
+@pytest.mark.parametrize(("second_box", "named", "filled_tracks"), [
+    ([100.0, 0.0, 150.0, 100.0], {}, set()),  # two people: neither keeps the name
+    ([10.0, 0.0, 60.0, 100.0], {}, {60, 61}),  # one person boxed twice: the boxes overlap
+    ([100.0, 0.0, 150.0, 100.0], {61: "Ann"}, set()),  # the person's own name stays, the computer's goes
+])
+def test_one_name_is_not_filled_on_two_people_at_one_moment(second_box: list[float], named: dict[int, str],
+                                                            filled_tracks: set[int]) -> None:
+    clips = [clip for clip in _game() if clip.track != 60]
+    first, second = _clip(60, 0, 600, count=20), _clip(61, 0, 604, count=20)
+    moment = min(second.times)
+    clips += [replace(first, places={moment: [0.0, 0.0, 50.0, 100.0]}), replace(second, places={moment: second_box})]
+
+    filled = names_to_fill(clips, {10: "Ann", 11: "Bo", 12: "Cy"} | named, aside=set())
+
+    assert {track for track in filled if track in (60, 61)} == filled_tracks

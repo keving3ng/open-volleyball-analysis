@@ -39,6 +39,28 @@ def _repeat_of(card: Card, guesses: dict[int, Guess]) -> str | None:
     return who if alike and not who.startswith(UNKNOWN) else None
 
 
+def _apart(first: list[float], second: list[float]) -> bool:
+    """Boxes that share no area: two people, where one person boxed twice would overlap."""
+    return (first[2] <= second[0] or second[2] <= first[0] or first[3] <= second[1] or second[3] <= first[1])
+
+
+def _in_two_places(first: Clip, second: Clip) -> bool:
+    return any(_apart(first.places[time], second.places[time]) for time in first.places.keys() & second.places.keys())
+
+
+def _without_doubles(clips: list[Clip], names: dict[int, str], filled: dict[int, str]) -> dict[int, str]:
+    """`filled` without the clips that would put one name on two people at the same moment. At least one of the two is
+    wrong and nothing says which, so both are left blank; a clip already named keeps its name."""
+    by_name: dict[str, list[Clip]] = defaultdict(list)
+    for clip in clips:
+        name = names.get(clip.track) or filled.get(clip.track)
+        if name is not None:
+            by_name[name].append(clip)
+    return {track: name for track, name in filled.items()
+            if not any(_in_two_places(mine, other) for mine in by_name[name] if mine.track == track
+                       for other in by_name[name] if other.track != track)}
+
+
 def names_to_fill(clips: list[Clip], names: dict[int, str], aside: set[int]) -> dict[int, str]:
     """A name for each clip that surely shows someone already named. `names` are the clips named so far; clips in
     `aside` (the other team, people not playing) are never named, and their people never called someone else."""
@@ -58,4 +80,4 @@ def names_to_fill(clips: list[Clip], names: dict[int, str], aside: set[int]) -> 
         again = _repeat_of(card, video.solve(others))
         if again is not None:
             filled |= dict.fromkeys(tracks, again)
-    return filled | sure_names(video.solve(known | filled))
+    return _without_doubles(clips, names, filled | sure_names(video.solve(known | filled)))

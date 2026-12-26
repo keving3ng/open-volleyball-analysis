@@ -10,7 +10,7 @@ rallies, 95%.
 """
 
 from collections import defaultdict
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 import cv2
@@ -47,6 +47,7 @@ class Clip:
     times: frozenset[float]
     best_time: float  # its clearest moment: the biggest box with nobody overlapping
     best_box: list[float]
+    places: dict[float, list[float]] = field(default_factory=dict)  # its box at each of its moments
 
 
 @dataclass(frozen=True)
@@ -116,7 +117,8 @@ def clips_from(stretches: list[dict], detections: Path) -> list[Clip]:
         biggest = max((sample for sample, _ in clear), key=lambda sample: sample["box"][3] - sample["box"][1])
         clips.append(Clip(int(stretch["id"]), _unit(np.mean([box.look for _, box in clear], axis=0)),
                           shirt / max(float(shirt.sum()), TINY),
-                          frozenset(round(sample["t"], 2) for sample in stretch["samples"]), float(biggest["t"]), biggest["box"]))
+                          frozenset(round(sample["t"], 2) for sample in stretch["samples"]), float(biggest["t"]), biggest["box"],
+                          {round(sample["t"], 2): sample["box"] for sample in stretch["samples"]}))
     return clips
 
 

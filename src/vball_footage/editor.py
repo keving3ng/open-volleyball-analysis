@@ -1387,6 +1387,9 @@ def _team_guess(card: Card, review: Path, team: dict[str, np.ndarray]) -> dict[s
     return {"name": guess.name, "from_other_games": True} if guess.name else {"is_stranger": True}
 
 
+_RUN_GUESS_LOCK = threading.Lock()
+
+
 def _run_guesses(found: _PeopleFound, review: Path, earlier: NamedGame | None) -> dict[int, Guess]:
     """Who the clips without a name show, going by a game of the same run where both teams are named."""
     game = seen_from_sides(review) if earlier and earlier.is_both_teams else None
@@ -1394,7 +1397,8 @@ def _run_guesses(found: _PeopleFound, review: Path, earlier: NamedGame | None) -
     if game is None or named is None:
         return {}
     clips = tuple(clip for clip in found.clips if clip.track not in found.aside)
-    return guess_from_game(clips, frozenset(found.names.items()), game, named)
+    with _RUN_GUESS_LOCK:  # the naming page asks for its cards and its picture at once: the second waits for the first's guesses
+        return guess_from_game(clips, frozenset(found.names.items()), game, named)
 
 
 def _roster_page(files: EditorFiles) -> dict[str, object]:

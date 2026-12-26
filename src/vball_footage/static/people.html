@@ -5,7 +5,7 @@
 <title>Who's playing</title>
 <style>
   body { margin: 0; background: #15171a; color: #e8e8e8; font: 14px system-ui, sans-serif; }
-  header { display: flex; gap: 16px; align-items: baseline; padding: 10px 16px; position: sticky; top: var(--guideHeight, 0px); background: #15171a; z-index: 1; }
+  header { display: flex; gap: 16px; align-items: baseline; min-height: 36px; padding: 10px 16px; position: sticky; top: var(--guideHeight, 0px); background: #15171a; z-index: 1; }
   header h1 { font-size: 16px; margin: 0; }
   header a { color: #8ab4f8; }
   .note { color: #aaa; }
@@ -21,6 +21,21 @@
   .lineup .who { display: grid; grid-template-columns: minmax(0, 3fr) minmax(300px, 1fr); gap: 16px; }
   .lineup .picture { position: relative; align-self: start; }
   .lineup .picture img { display: block; width: 100%; border-radius: 6px; }
+  /* Its space is held until it is there, so that nothing on the page moves. */
+  .lineup .picture:not(.hasPicture) { aspect-ratio: 16 / 9; background: #1d2024; border-radius: 6px; }
+  .lineup .picture:not(.hasPicture) img { visibility: hidden; }
+  .lineup .picture.isLoading img { opacity: 0.35; }
+  .lineup .picture.isLoading .person { visibility: hidden; }
+  .lineup .pictureWait { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: 16px; font-size: 16px; pointer-events: none; }
+  .lineup .pictureWait:empty { display: none; }
+  .lineup .pictureWait button { pointer-events: auto; }
+  .lineup.isFinding .turn { visibility: hidden; }
+  .lineup.isFinding .closeUpPlace .note { visibility: hidden; }
+  .lineup .toCome { height: 32px; margin: 0 0 5px 26px; border-radius: 6px; background: #1d2024; }
+  .lineup .pictureWait .selfWork { padding: 10px 16px; border-radius: 6px; background: #15171ae6; }
+  .lineup.noPicture .turn, .lineup.noPicture .who > :last-child, .lineup.noPicture .picture > :not(.pictureWait) { display: none; }
+  .lineup.noPicture .picture { aspect-ratio: auto; }
+  .lineup.noPicture .pictureWait { position: static; }
   .lineup .person { position: absolute; padding: 0; background: none; border: 2px solid; border-radius: 3px; }
   .lineup .person span { position: absolute; left: -2px; bottom: 100%; padding: 1px 5px; border-radius: 3px 3px 0 0; font-size: 12px; font-weight: 600; white-space: nowrap; color: #10131a; }
   .lineup .ours { border-color: #81c995; }
@@ -49,6 +64,7 @@
   .lineup .choice button[aria-pressed="true"] { background: #8ab4f8; color: #10131a; }
   .cards.knowsBoth button[data-aside="other_team"]:not(.picked) { display: none; }  /* everyone gets a name */
   .lineup .turn { align-items: center; display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
+  @media (max-width: 1150px) { .lineup .turn { min-height: 80px; align-content: flex-start; } }  /* room for a second line of buttons */
   .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(420px, 1fr)); gap: 12px; padding: 0 16px 24px; }
   .card { background: #1d2024; border: 2px solid #33363b; border-radius: 8px; padding: 10px; }
   .card:focus-within { border-color: #ffdc3c; }
@@ -83,7 +99,7 @@
   <button id="fill" hidden>Fill in the rest</button>
   <button id="asideStrangers" hidden></button>
 </header>
-<section class="lineup" id="lineup" hidden>
+<section class="lineup isFinding" id="lineup">
   <div class="turn">
     <span class="choice" role="group" aria-label="Who can you name?">Who can you name?
       <button type="button" id="knowsMine">Just my team</button><button type="button" id="knowsBoth">Both teams</button>
@@ -97,14 +113,14 @@
     <span class="note" id="lineupNote"></span>
   </div>
   <div class="who">
-    <div class="picture" id="lineupPicture"><img alt="Both teams at the start of a rally"></div>
+    <div class="picture isLoading" id="lineupPicture"><img alt="Both teams at the start of a rally"><div class="pictureWait" id="waiting"></div></div>
     <div>
       <div class="closeUpPlace">
         <img class="closeUp" id="lineupCloseUp" alt="The person being named, close up" hidden>
         <span class="note">Close-up</span>
       </div>
-      <h2 class="oursTitle" id="lineupOursTitle"></h2>
-      <div id="lineupOurs"></div>
+      <h2 class="oursTitle" id="lineupOursTitle">&nbsp;</h2>
+      <div id="lineupOurs"><div class="toCome"></div><div class="toCome"></div><div class="toCome"></div><div class="toCome"></div><div class="toCome"></div><div class="toCome"></div></div>
       <h2 class="theirsTitle" id="lineupTheirsTitle"></h2>
       <div id="lineupTheirs"></div>
     </div>
@@ -119,7 +135,6 @@
     <button type="button" id="saveTeam" class="picked">Find them</button>
   </form>
 </details>
-<div class="selfWorkPage" id="waiting"></div>
 <div class="cards" id="cards"></div>
 <div class="finish" id="finish" hidden>
   <button id="done" class="picked">Done</button>
@@ -305,7 +320,7 @@
 
   function asksForOpponents() {
     // Not with "Just my team" chosen. Without a picture there is nowhere to choose, so anyone may be said to be on the other team.
-    return knowsBoth || document.getElementById("lineup").hidden;
+    return knowsBoth || !window.hasLineup();
   }
 
   function drawTeam() {
@@ -470,7 +485,7 @@
   function setBusy(isBusy, says = "") {
     // Nothing can be answered while names are filled in: the cards are drawn again after.
     for (const id of ["fill", "asideStrangers", "saveTeam", "done"]) document.getElementById(id).disabled = isBusy;
-    document.getElementById("cards").inert = isBusy;
+    for (const id of ["cards", "lineup"]) document.getElementById(id).inert = isBusy;
     document.getElementById("fill").textContent = isBusy ? "Working…" : "Fill in the rest";
     document.getElementById("done").textContent = isBusy ? "Working…" : "Done";
     const progress = document.getElementById("progress");
@@ -674,15 +689,16 @@
     const progress = document.getElementById("progress");
     if (!loaded) {
       progress.textContent = "";
+      window.waitForLineup();
       showWorking(waiting, "Finding everyone…", { detail: "This takes a few seconds the first time." });
     } else showWorking(progress, "Finding everyone again…");
-    const answer = await readPeople();
-    waiting.replaceChildren();
+    const [answer, stills] = await Promise.all([readPeople(), window.readLineup()]);
     setBusy(false);
     if (!answer) {
       showFailed(loaded ? progress : waiting, "The people could not be loaded.", [["Try again", loadAll]]);
       return false;
     }
+    waiting.replaceChildren();
     const { state } = answer;
     namesVersion = answer.version;
     takeNames(state);
@@ -692,22 +708,25 @@
     knowsBoth = Boolean(state.knows_both);
     newcomers = state.newcomers || [];
     runTeam = state.run_team || [];
-    drawTeam();
-    document.getElementById("team").open = !state.team && state.named === 0 && !(state.cards || []).some((card) => card.from_other_games);
     if (!state.ready) {
-      document.getElementById("progress").textContent = "This video needs its players tracked again before people can be grouped.";
+      window.showLineup([], state.video);
+      drawTeam();
+      progress.textContent = "This video needs its players tracked again before people can be grouped.";
       return false;
     }
     canFill = state.named >= 2;
     isFilled = state.filled > 0;
     namedBefore = state.named;
     cards = state.cards.map(makeCard);
+    const cardBefore = cardComeBackTo();
+    const isNamingThere = window.showLineup(stills, state.video);  // before the cards: it is what to begin with
+    drawTeam();
+    document.getElementById("team").open = !state.team && state.named === 0 && !(state.cards || []).some((card) => card.from_other_games);
     document.getElementById("cards").replaceChildren(...cards.map((card) => card.element));
     loaded = true;
     showProgress();
-    if (cards.length) (cardComeBackTo() || cards[0]).element.querySelector("input").focus();
-    else document.getElementById("progress").textContent = "Everyone found is named.";
-    window.showLineup(state.video);
+    if (cardBefore || (cards.length && !isNamingThere)) (cardBefore || cards[0]).element.querySelector("input").focus();
+    if (!cards.length) document.getElementById("progress").textContent = "Everyone found is named.";
     return true;
   }
 

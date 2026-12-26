@@ -3,6 +3,7 @@
 (() => {
   const PICTURE_WIDTH = 1920, PICTURE_HEIGHT = 1080;  // boxes are in these pixels, whatever the video's size
   const panel = document.getElementById("lineup"), picture = document.getElementById("lineupPicture");
+  const image = picture.querySelector("img"), waiting = document.getElementById("waiting");
   const sideButtons = [...document.querySelectorAll("#lineupSides button")];
   let stills = [];
   let shown = 0;
@@ -143,11 +144,31 @@
     person.input.select();
   }
 
+  function showPicture(time) {
+    // The boxes wait for the picture they belong to.
+    const source = `/api/people/still?t=${time}`;
+    if (image.getAttribute("src") === source) return;
+    picture.classList.add("isLoading");
+    if (!panel.classList.contains("isFinding")) showWorking(waiting, "Loading the picture…");
+    image.src = source;
+  }
+
+  function endPictureWait(hasLoaded) {
+    picture.classList.remove("isLoading");
+    picture.classList.toggle("hasPicture", hasLoaded);
+    if (panel.classList.contains("isFinding")) return;  // who is in it is still being worked out, and the page says so
+    if (hasLoaded) waiting.replaceChildren();
+    else showFailed(waiting, "The picture could not be loaded.", [["Try again", tryPictureAgain]]);
+  }
+
+  function tryPictureAgain() {
+    image.removeAttribute("src");
+    draw();
+  }
+
   function draw() {
     const { people, t } = stills[shown];
-    const source = `/api/people/still?t=${t}`;
-    const image = picture.querySelector("img");
-    if (image.getAttribute("src") !== source) image.src = source;
+    showPicture(t);
     picture.querySelectorAll(".person").forEach((button) => button.remove());
     picture.append(...people.map(boxFor));
     for (const [id, isOurs] of [["lineupOurs", true], ["lineupTheirs", false]]) {
@@ -271,21 +292,54 @@
     mySide = sideFrom(stills[shown]);
     forgetPicked();
     draw();
-    const first = stills[shown].people.find(needsName);
-    if (first && !hasCardToComeBackTo) pick(first);
+    const first = stills[shown].people.find(needsName), isNaming = Boolean(first) && !hasCardToComeBackTo;
+    if (isNaming) pick(first);
     hasCardToComeBackTo = false;
+    return isNaming;
   }
 
-  window.showLineup = async (video) => {
-    sideKey = `my-team-side:${video}`;
+  window.hasLineup = () => stills.length > 0;
+
+  window.waitForLineup = () => {
+    panel.hidden = false;
+    panel.classList.remove("noPicture");
+    panel.classList.add("isFinding");
+  };
+
+  // Null when they could not be read. The first picture shows as soon as it is known, while the names are still on their way.
+  window.readLineup = async () => {
     const response = await fetch("/api/people/stills").catch(() => null);
     const found = response && response.ok ? await response.json().catch(() => null) : null;
-    stills = found ? found.stills : [];
-    panel.hidden = stills.length === 0;
-    if (!stills.length) return;
-    show(0);
-    drawTeam();  // the list of names goes by who can be named, now that it can be said
+    if (found?.stills.length && panel.classList.contains("isFinding")) showPicture(found.stills[0].t);
+    return found && found.stills;
   };
+
+  // Whether someone in the picture is ready to be named, with their box in focus.
+  window.showLineup = (found, video) => {
+    sideKey = `my-team-side:${video}`;
+    stills = found || [];
+    panel.classList.remove("isFinding");
+    panel.hidden = found !== null && !stills.length;
+    panel.classList.toggle("noPicture", found === null);
+    if (found === null) showFailed(waiting, "The picture of everyone could not be loaded.", [["Try again", () => findAgain(video)]]);
+    if (!stills.length) return false;
+    const isNaming = show(0);
+    if (picture.classList.contains("isLoading")) showWorking(waiting, "Loading the picture…");
+    else if (!picture.classList.contains("hasPicture")) endPictureWait(false);
+    return isNaming;
+  };
+
+  async function findAgain(video) {
+    window.waitForLineup();
+    showWorking(waiting, "Finding everyone…");
+    const found = await window.readLineup();
+    waiting.replaceChildren();
+    window.showLineup(found, video);
+    drawTeam();  // the list of names goes by who can be named, now that it can be said
+  }
+
+  image.addEventListener("load", () => endPictureWait(true));
+  image.addEventListener("error", () => endPictureWait(false));
   document.getElementById("knowsMine").addEventListener("click", () => choose(false));
   document.getElementById("knowsBoth").addEventListener("click", () => choose(true));
   for (const button of sideButtons) button.addEventListener("click", () => putMyTeamOn(button.dataset.side));

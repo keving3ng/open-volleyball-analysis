@@ -4,7 +4,7 @@ import json
 import time
 
 import pytest
-from conftest import STEPS_BEFORE_RALLIES, VIDEO_ID, Match
+from conftest import STEPS_BEFORE_RALLIES, VIDEO_ID, Match, boxes_of
 from playwright.sync_api import Page, Route, expect
 
 SLOW_SECONDS = 1.0
@@ -45,6 +45,71 @@ def test_a_wait_is_shown_and_a_failure_can_be_tried_again(page: Page, match: Mat
     failed.get_by_role("button", name="Try again").click()
     expect(failed).to_have_count(0)
     expect(page.locator(".selfWork", has_text=says)).to_have_count(0)
+
+
+def _person(track: int, left: int, side: str) -> dict[str, object]:
+    return {"track": track, "box": [left, 400, left + 80, 800], "side": side, "name": None}
+
+
+STILLS = {"stills": [{"t": 6.0, "people": [_person(1, 200, "near"), _person(2, 600, "far")]}]}
+CARDS = [{"shirt": None, "name": None, "pictures": [{"track": track, "t": 6.0, "box": [500, 500, 620, 900], "clips": [track], "seconds": 20}]}
+         for track in (1, 2)]
+PEOPLE = {"ready": True, "named": 0, "filled": 0, "names": [], "video": VIDEO_ID, "team": None, "newcomers": [], "cards": CARDS}
+
+
+def _open_naming(page: Page, match: Match, held: str) -> list[Route]:
+    """Name everyone, with what it asks for at `held` left without an answer."""
+    match.forget("guide.json", "roster.json")
+    waiting: list[Route] = []
+    page.route("**/api/people", lambda route: route.fulfill(json=PEOPLE))
+    page.route("**/api/people/stills", lambda route: route.fulfill(json=STILLS))
+    page.route(held, waiting.append)
+    page.goto(f"{match.address}/people?video={VIDEO_ID}&step=names")
+    return waiting
+
+
+def _places(page: Page) -> list[dict[str, float]]:
+    return [boxes_of(page, selector)[0] for selector in ("#lineupPicture", ".lineup .turn", "#lineupOurs > :first-child")]
+
+
+def test_the_picture_of_everyone_shows_first_and_nothing_moves_when_the_names_arrive(page: Page, match: Match) -> None:
+    held = _open_naming(page, match, "**/api/people")
+    expect(page.locator("#lineupPicture")).to_contain_text("Finding everyone")
+    page.wait_for_function("document.querySelector('#lineupPicture.hasPicture')")
+    expect(page.locator(".card")).to_have_count(0)
+    before = [place["y"] for place in _places(page)]
+    held[0].fulfill(json=PEOPLE)
+    expect(page.get_by_label("Name of person 1")).to_be_focused()
+    expect(page.locator(".card")).to_have_count(2)
+    expect(page.locator("#waiting")).to_be_empty()
+    assert [place["y"] for place in _places(page)] == before
+
+
+def test_the_boxes_wait_for_their_picture_which_can_be_tried_again(page: Page, match: Match) -> None:
+    held = _open_naming(page, match, "**/api/people/still?*")
+    picture, box = page.locator("#lineupPicture"), page.locator(".lineup .person").first
+    expect(picture).to_contain_text("Loading the picture")
+    expect(page.get_by_label("Name of person 1")).to_be_focused()
+    expect(box).to_be_hidden()
+    held[0].abort()
+    expect(picture).to_contain_text("The picture could not be loaded")
+    picture.get_by_role("button", name="Try again").click()
+    expect(picture).to_contain_text("Loading the picture")
+    held[1].continue_()
+    expect(page.locator("#waiting")).to_be_empty()
+    expect(box).to_be_visible()
+
+
+def test_the_cards_show_without_the_picture_which_can_be_looked_for_again(page: Page, match: Match) -> None:
+    held = _open_naming(page, match, "**/api/people/stills")
+    page.wait_for_timeout(300)
+    held[0].abort()
+    expect(page.locator("#lineup")).to_contain_text("The picture of everyone could not be loaded")
+    expect(page.locator(".card input").first).to_be_focused()
+    page.locator("#lineup").get_by_role("button", name="Try again").click()
+    expect(page.locator("#lineup")).to_contain_text("Finding everyone")
+    held[1].fulfill(json=STILLS)
+    expect(page.get_by_label("Name of person 1")).to_be_focused()
 
 
 def _open_court_while_looking(page: Page, match: Match, held: list[Route]) -> None:

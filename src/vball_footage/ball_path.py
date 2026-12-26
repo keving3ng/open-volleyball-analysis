@@ -42,6 +42,9 @@ SMOOTH_SECONDS = 0.1
 SEEN_SECONDS = 0.02  # a sighting this near a moment is that moment's own frame
 MEET_SECONDS = 0.3  # the ball seen this soon before and after a moment tells where it was then
 MEET_FROM_SECONDS = 0.2  # of path read either side for that
+UNSEEN_SECONDS = 0.1  # longer than this between sightings, the ball was out of sight
+MEET_PIXELS = 20.0  # the two sides of a hidden stretch must come this near each other to be one flight or one bounce
+STEP_SECONDS = 0.01  # between the places worked out for a ball out of sight
 
 Velocity = tuple[float, float]
 
@@ -245,3 +248,46 @@ def contact_at(ball: Sequence[BallSample], time: float) -> Contact | None:
     (x, y), (other_x, other_y) = _carried_to(time, before), _carried_to(time, after)
     share = gap_before / (gap_before + gap_after)  # the side seen nearer the touch says more
     return Contact(x + (other_x - x) * share, y + (other_y - y) * share, True)
+
+
+def _is_flight(stretch: Sequence[BallSample]) -> bool:
+    """Whether some sightings are enough, and lie well enough on one fall, to say where the ball went on to."""
+    return len(stretch) > MIN_BESIDE and all(
+        math.dist((sample.x, sample.y), _carried_to(sample.time, stretch)) <= WOBBLE_ALLOWED * WOBBLE for sample in stretch)
+
+
+def _hidden_stretch(before: Sequence[BallSample], after: Sequence[BallSample]) -> list[BallSample] | None:
+    """Where the ball went between the last sighting before it was hidden and the first one after. None when unclear."""
+    if not (_is_flight(before) and _is_flight(after)):
+        return None
+    lost, found = before[-1], after[0]
+    times = np.linspace(lost.time, found.time, round((found.time - lost.time) / STEP_SECONDS) + 1)[1:-1]
+    onward = np.array([_carried_to(time, before) for time in times])
+    back = np.array([_carried_to(time, after) for time in times])
+    apart = np.linalg.norm(back - onward, axis=1)
+    meet = int(np.argmin(apart))
+    if apart[meet] > MEET_PIXELS:
+        return None
+    middle = (onward[meet] + back[meet]) / 2
+    share = (times - lost.time) / (times[meet] - lost.time)
+    share_back = (found.time - times) / (found.time - times[meet])
+    onward += np.outer(share, middle - onward[meet])  # eased together, so that the two sides join
+    back += np.outer(share_back, middle - back[meet])
+    places = np.where((np.arange(len(times)) <= meet)[:, None], onward, back)
+    return [lost, *(BallSample(float(time), float(x), float(y), False) for time, (x, y) in zip(times, places, strict=True)), found]
+
+
+def hidden_stretches(seen: Sequence[BallSample]) -> list[list[BallSample]]:
+    """The ball's way through each short stretch it was out of sight for, from the last sighting to the next, where the
+    path either side fits one flight or one bounce off the floor or a player. A stretch that fits neither is left out: a
+    straight line there would show the ball going where no ball can."""
+    stretches = []
+    for index, (lost, found) in enumerate(pairwise(seen), start=1):
+        if not UNSEEN_SECONDS < found.time - lost.time <= MAX_GAP_SECONDS:
+            continue
+        before = [sample for sample in seen[:index] if lost.time - sample.time <= MEET_FROM_SECONDS]
+        after = [sample for sample in seen[index:] if sample.time - found.time <= MEET_FROM_SECONDS]
+        stretch = _hidden_stretch(before, after)
+        if stretch is not None:
+            stretches.append(stretch)
+    return stretches

@@ -1,3 +1,5 @@
+from collections.abc import Callable
+
 import pytest
 
 from vball_footage.ball import BallSample
@@ -6,6 +8,7 @@ from vball_footage.ball_path import (
     bend_times,
     contact_at,
     gentle_bends,
+    hidden_stretches,
     serve_time,
     smoothed,
     without_misreads,
@@ -109,3 +112,44 @@ def test_a_serve_seen_from_the_toss_is_timed_at_the_hit() -> None:
 
 def test_a_serve_first_seen_in_flight_is_timed_at_its_first_sighting() -> None:
     assert serve_time(_serve(toss_seconds=1.0)[30:]) == pytest.approx(3.0)
+
+
+def _bounce(time: float) -> tuple[float, float]:
+    """Falls onto the floor at (590, 612) after 0.6 seconds and comes back up slower."""
+    since = time - 0.6
+    speed = 1100.0 if since < 0 else -700.0
+    return 590 + 150 * since, 612 + speed * since + 1500.0 * since**2 / 2
+
+
+def _seen_but_for(place: Callable[[float], tuple[float, float]], lost: float, found: float) -> list[BallSample]:
+    return [sample for sample in _flight([place(index * FRAME) for index in range(36)]) if not lost < sample.time < found]
+
+
+def test_a_bounce_behind_a_player_goes_down_to_the_floor_and_back_up() -> None:
+    # Bug: Label rallies joined the two sides with a level line, where no ball can fly.
+    [stretch] = hidden_stretches(_seen_but_for(_bounce, 0.45, 0.75))
+    assert max(sample.y for sample in stretch) == pytest.approx(612, abs=10)
+    for sample in stretch:
+        assert (sample.x, sample.y) == pytest.approx(_bounce(sample.time), abs=15)
+
+
+def test_a_flight_behind_a_player_follows_its_arc() -> None:
+    def arc(time: float) -> tuple[float, float]:
+        return 100 + 240 * time, 300 + 1500.0 * (time - 0.6) ** 2 / 2
+
+    [stretch] = hidden_stretches(_seen_but_for(arc, 0.45, 0.75))
+    for sample in stretch:
+        assert (sample.x, sample.y) == pytest.approx(arc(sample.time), abs=2)
+
+
+@pytest.mark.parametrize(("lost", "found", "shift"), [
+    (0.45, 0.75, 200.0),  # comes out where no single bounce could have sent it
+    (0.35, 0.85, 0.0),  # hidden for too long
+    (0.45, 1.12, 0.0),  # seen too little afterwards
+])
+def test_a_hidden_stretch_that_can_not_be_told_is_left_open(lost: float, found: float, shift: float) -> None:
+    def place(time: float) -> tuple[float, float]:
+        x, y = _bounce(time)
+        return x + (shift if time > 0.6 else 0), y
+
+    assert hidden_stretches(_seen_but_for(place, lost, found)) == []

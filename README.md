@@ -301,7 +301,8 @@ around its moment. With a fitted court, the ball's fall between touches tells ho
 Press Enter to take the suggested player, marked ↵, or the key on a player's button: `1` to `6` for the first team listed, `Q` `W` `E` `R` `T` `Y`
 for the second, and on along the same row for substitutes. `O` is the other team, and Delete is for when it wasn't a touch. Drag a ring along the timeline to move its touch. Or step
 the playhead with `,` and `.`, a twentieth of a second at a time, and press `M` to move the outlined touch
-there, or `A` to add a new one. **Keys and colours**, under the players, lists every key and what each colour means. The timeline gives every second the same room, so a long rally
+there, or `A` to add a new one. The pink tail (`B`) is where the ball was just seen; it is dashed where the ball was
+hidden but its flight or bounce could be worked out, and broken where it couldn't. **Keys and colours**, under the players, lists every key and what each colour means. The timeline gives every second the same room, so a long rally
 scrolls; pinch it, or press `-` and `=`, to zoom.
 
 **Fill in sure touches** (`P`) is quicker. The rally plays on through the touches we're sure of, fills in their names with a

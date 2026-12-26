@@ -23,7 +23,13 @@ from vball_footage.ball import (
     last_fast_ball_times,
     read_ball_track,
 )
-from vball_footage.ball_path import bend_times, contact_at, read_ball_path, smoothed
+from vball_footage.ball_path import (
+    bend_times,
+    contact_at,
+    hidden_stretches,
+    read_ball_path,
+    smoothed,
+)
 from vball_footage.ball_spots import SPOTS_FILE_NAME
 from vball_footage.block_jumps import BlockFinder
 from vball_footage.body_outline import Outliner
@@ -581,8 +587,8 @@ def make_handler(session: EditorSession, port: int) -> type[BaseHTTPRequestHandl
             elif self.path.startswith("/api/ball_path"):
                 query = parse_qs(urlsplit(self.path).query)
                 start, end = (_float_or_none(query.get(name, [""])[0]) for name in ("start", "end"))
-                path = _ball_path(files, start, end) if start is not None and end is not None else []
-                self._send_bytes(json.dumps({"path": path}).encode(), "application/json")
+                path, hidden = _ball_path(files, start, end) if start is not None and end is not None else ([], [])
+                self._send_bytes(json.dumps({"path": path, "hidden": hidden}).encode(), "application/json")
             elif self.path == "/api/outcomes":
                 self._send_saved([files.spans_json.parent / OUTCOMES_FILE_NAME], lambda: _outcomes_page(files))
             elif self.path.startswith("/api/court/empty"):
@@ -1682,11 +1688,16 @@ def _ball_place(files: EditorFiles, time: float) -> dict[str, object]:
     return {"ball": list(nearby) if nearby else None, "is_estimate": True}
 
 
-def _ball_path(files: EditorFiles, start: float, end: float) -> list[list[float]]:
-    """The ball's path between two times, as [time, x, y], smoothed between the bends touches are guessed at."""
+def _ball_path(files: EditorFiles, start: float, end: float) -> tuple[list[list[float]], list[list[list[float]]]]:
+    """The ball's path between two times, as [time, x, y], smoothed between the bends touches are guessed at, and its way
+    through the stretches it was hidden for. Those are only for drawing: no touch is guessed from them."""
     seen = [sample for sample in _clean_ball(files) if start <= sample.time <= end]
     path = smoothed(seen, bend_times(seen, SAME_TOUCH_SECONDS))
-    return [[sample.time, round(sample.x, 1), round(sample.y, 1)] for sample in path]
+    return _as_places(path), [_as_places(stretch) for stretch in hidden_stretches(path)]
+
+
+def _as_places(path: list[BallSample]) -> list[list[float]]:
+    return [[round(sample.time, 3), round(sample.x, 1), round(sample.y, 1)] for sample in path]
 
 
 def _court_page(files: EditorFiles, match_start: float, fresh_guess: bool, session: EditorSession) -> dict[str, object]:

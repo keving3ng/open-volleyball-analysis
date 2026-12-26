@@ -723,6 +723,31 @@ def test_the_ball_has_a_tail_that_can_be_hidden(rally: Page) -> None:
     rally.wait_for_function(f"!{has_ink}")
 
 
+def test_only_a_way_that_was_worked_out_is_drawn_where_the_ball_was_hidden(rally: Page) -> None:
+    # Bug: the sightings either side were joined with a level dashed line, though the ball had bounced off the floor.
+    ink_between = """([top, bottom]) => {
+        const canvas = document.getElementById("ballTail");
+        const { scale, left, top: above } = pictureBox();
+        const sharpness = canvas.width / video.clientWidth;
+        const [x, y, width, height] = [left + 620 * scale, above + top * scale, 60 * scale, (bottom - top) * scale]
+            .map((length) => Math.round(length * sharpness));
+        return canvas.getContext("2d").getImageData(x, y, width, height).data.some((value) => value > 0);
+    }"""
+    rally.wait_for_function("ballPath.length > 0")
+    _seek(rally, 16.0)
+    rally.evaluate("""() => {
+        ballPath = [[15.6, 590, 300], [15.63, 600, 330], [15.9, 700, 330], [15.93, 710, 300]];
+        hiddenPaths = [];
+        tailDrawn = "";
+    }""")
+    rally.wait_for_function("tailDrawn !== ''")
+    assert not rally.evaluate(ink_between, [200, 700])
+    rally.evaluate("hiddenPaths = [[[15.63, 600, 330], [15.76, 650, 600], [15.9, 700, 330]]]; tailDrawn = ''")
+    rally.wait_for_function("tailDrawn !== ''")
+    assert rally.evaluate(ink_between, [500, 700])
+    assert not rally.evaluate(ink_between, [200, 340])
+
+
 # ---- Buttons and layout
 
 def test_buttons_line_up_and_other_team_sits_apart(rally: Page) -> None:

@@ -1279,12 +1279,12 @@
 
   // ---- The ball's tail: where it was seen just before now, each sighting a dot.
   const TAIL_SECONDS = 0.8;
-  const TAIL_GAP_SECONDS = 0.4;  // MAX_GAP_SECONDS in ball_path.py: across a longer gap no path is read
-  const UNSEEN_SECONDS = 0.1;  // longer than this between sightings, the line is dashed: the ball was out of sight
+  const UNSEEN_SECONDS = 0.1;  // as in ball_path.py: longer than this between sightings, the ball was out of sight
   const UNSEEN_DASH_PX = [4, 5];
   const TAIL_DOT_PX = 2.5;
   const TAIL_WIDTH_PX = 2;
   let ballPath = [];  // this rally's sightings: [time, x, y]
+  let hiddenPaths = [];  // its way through each stretch it was out of sight, where that could be worked out: drawn dashed
   let ballPathRally = null;
   let showsTail = true;
   let tailDrawn = "";
@@ -1294,16 +1294,17 @@
     if (ballPathRally === rally) return;
     ballPathRally = rally;
     ballPath = [];
+    hiddenPaths = [];
     const response = await fetch(`/api/ball_path?start=${rally.start}&end=${rally.end}`).catch(() => null);
-    const path = response && response.ok ? (await response.json()).path : null;
+    const found = response && response.ok ? await response.json() : null;
     if (ballPathRally !== rally) return;  // on to another rally since
-    if (path) ballPath = path;
+    if (found) [ballPath, hiddenPaths] = [found.path, found.hidden];
     else ballPathRally = null;
     tailDrawn = "";
   }
 
-  function tailAt(time) {
-    return ballPath.filter((seen) => seen[0] <= time && seen[0] >= time - TAIL_SECONDS);
+  function tailAt(time, path = ballPath) {
+    return path.filter((seen) => seen[0] <= time && seen[0] >= time - TAIL_SECONDS);
   }
 
   function drawTail() {
@@ -1327,11 +1328,19 @@
     const place = ([, x, y]) => [left + x * scale, top + y * scale];
     pen.strokeStyle = pen.fillStyle = "#ff5ce1";  // unlike the ball, the floor and the touch's yellow ring
     pen.lineWidth = TAIL_WIDTH_PX;
+    const faded = (seen) => 1 - (0.85 * (time - seen[0])) / TAIL_SECONDS;
+    pen.setLineDash(UNSEEN_DASH_PX);
+    hiddenPaths.map((path) => tailAt(time, path)).filter((path) => path.length > 1).forEach((path) => {
+      pen.globalAlpha = faded(path.at(-1));
+      pen.beginPath();
+      path.forEach((point) => pen.lineTo(...place(point)));
+      pen.stroke();
+    });
+    pen.setLineDash([]);
     tail.forEach((seen, index) => {
-      pen.globalAlpha = 1 - (0.85 * (time - seen[0])) / TAIL_SECONDS;
+      pen.globalAlpha = faded(seen);
       const before = tail[index - 1];
-      if (before && seen[0] - before[0] <= TAIL_GAP_SECONDS) {
-        pen.setLineDash(seen[0] - before[0] > UNSEEN_SECONDS ? UNSEEN_DASH_PX : []);
+      if (before && seen[0] - before[0] <= UNSEEN_SECONDS) {
         pen.beginPath();
         pen.moveTo(...place(before));
         pen.lineTo(...place(seen));

@@ -110,6 +110,14 @@
   .marker.serve.labelled { background: #c792ea; }
   .marker.labelled.theirs { background: #f0a35e; border-color: #f0a35e; }  /* the other team's, the serve too */
   .marker.focus { outline: 3px solid #8ab4f8; outline-offset: 1px; z-index: 1; }
+  .hint { position: absolute; top: 50%; width: 16px; height: 16px; padding: 0; transform: translate(-50%, -50%) rotate(45deg); border: 1px dashed #9aa0a6;
+    border-radius: 2px; background: none; color: #9aa0a6; font-size: 11px; line-height: 1; display: flex; align-items: center; justify-content: center; }
+  .hint span { transform: rotate(-45deg); }
+  .hint.shown { border-color: #8ab4f8; color: #8ab4f8; outline: 2px solid #8ab4f8; outline-offset: 2px; z-index: 1; }
+  .legend i.hint { transform: rotate(45deg) scale(0.7); }
+  #hintRow button { border-style: dashed; color: #bdc1c6; }
+  #hintRow button:disabled { opacity: 0.4; cursor: default; }
+  #touchStep.hinting #toucher button.guess::after { content: none; }
   /* The stretch playing over and over. */
   .loopBand { position: absolute; top: 0; bottom: 0; background: rgba(138,180,248,0.16); border: solid #8ab4f8; border-width: 0 2px;
     box-sizing: border-box; pointer-events: none; }
@@ -175,6 +183,11 @@
         <button id="serveError" title="The serve missed: name who served, leave out the other touches, and give the other side the point">Serve error <kbd>S</kbd></button>
         <button id="touchesDone" title="Go on to who won; touches still unnamed are left out">Done <kbd>D</kbd></button>
       </div>
+      <div class="choices apart" id="hintRow" hidden>
+        <button id="hintLook" class="wide" title="Only a hint: the ball seems to change course here, with no touch found">Missed touch? <kbd>H</kbd></button>
+        <button id="hintAdd" title="Add a touch here, to name" disabled>Add this touch <kbd>↵</kbd></button>
+        <button id="hintNo" title="Nobody touched it here: take the hint away" disabled>No touch <kbd>J</kbd></button>
+      </div>
     </div>
     <div id="resultStep" class="early">
       <h2>How did it end?</h2>
@@ -199,6 +212,7 @@
         <tr><td><i class="marker labelled"></i></td><td>Your team’s, named</td></tr>
         <tr><td><i class="marker labelled theirs"></i></td><td>Other team’s, named</td></tr>
         <tr><td><i class="marker expected"></i></td><td>Filled in by the app</td></tr>
+        <tr><td><i class="hint"><span>?</span></i></td><td>Maybe a missed touch: only a hint</td></tr>
         <tr><td><i class="loopBand"></i></td><td>What loops</td></tr>
         <tr><td><kbd>Enter</kbd></td><td>Take what is marked ↵</td></tr>
         <tr><td><kbd>1 – 6</kbd></td><td>First team listed, and on along the row for substitutes</td></tr>
@@ -209,6 +223,7 @@
         <tr><td><kbd>⌫</kbd></td><td>Delete the touch</td></tr>
         <tr><td><kbd>A</kbd></td><td>Add a touch at the playhead</td></tr>
         <tr><td><kbd>M</kbd></td><td>Move the outlined touch to the playhead</td></tr>
+        <tr><td><kbd>H</kbd></td><td>Look at the next hint of a missed touch; then <kbd>Enter</kbd> adds a touch there and <kbd>J</kbd> takes the hint away</td></tr>
         <tr><td><kbd>,</kbd> <kbd>.</kbd></td><td>Step the playhead</td></tr>
         <tr><td><kbd>⇧ ,</kbd> <kbd>⇧ .</kbd></td><td>Move the outlined touch a little, or drag it</td></tr>
         <tr><td><kbd>←</kbd> <kbd>→</kbd></td><td>Touch before or after</td></tr>
@@ -640,6 +655,7 @@
   let guessesUnderWay = Promise.resolve();
 
   function chooseResult(isFilledIn = false) {
+    forgetHint();
     keepExpected();
     // From the last touch on, the rally plays to its end and then whole, over and over, until it has a result.
     const rally = rallies[current];
@@ -1063,6 +1079,7 @@
   }
 
   function showTouch(index) {
+    hintShown = null;
     focus = Math.max(0, Math.min(items.length - 1, index));
     choosingResult = false;  // back to naming this touch
     drawResult();
@@ -1266,8 +1283,75 @@
     });
     layoutBar();
     const bar = document.getElementById("bar");
-    bar.replaceChildren(document.getElementById("loopBand"), document.getElementById("playhead"), ...markers);
+    bar.replaceChildren(document.getElementById("loopBand"), document.getElementById("playhead"), ...hintMarkers(), ...markers);
     stackMarkers();
+  }
+
+  const HINT_EDGE_SECONDS = 0.1;
+  let hintShown = null;
+
+  function hintsLeft() {
+    const isCovered = (hint) => items.some((item) => item.t > hint.after + HINT_EDGE_SECONDS && item.t < hint.before - HINT_EDGE_SECONDS);
+    return (rallies[current].hints || []).filter((hint) => !isCovered(hint));
+  }
+
+  function hintMarkers() {
+    const rally = rallies[current];
+    const left = hintsLeft();
+    if (!left.includes(hintShown)) hintShown = null;
+    document.getElementById("hintRow").hidden = !left.length;
+    document.getElementById("hintAdd").disabled = !hintShown;
+    document.getElementById("hintNo").disabled = !hintShown;
+    document.getElementById("touchStep").classList.toggle("hinting", Boolean(hintShown));
+    return left.map((hint) => {
+      const marker = document.createElement("button");
+      marker.className = "hint" + (hint === hintShown ? " shown" : "");
+      marker.title = "Missed touch?";
+      marker.style.left = `${((hint.t - rally.start) / (rally.end - rally.start)) * 100}%`;
+      marker.append(Object.assign(document.createElement("span"), { textContent: "?" }));
+      marker.addEventListener("click", (event) => { event.stopPropagation(); showHint(hint); });
+      return marker;
+    });
+  }
+
+  function showHint(hint) {
+    const rally = rallies[current];
+    if (choosingResult) focusOn(focus);
+    isPassing = false;
+    hintShown = hint;
+    drawBar();
+    centreBarOn(hint.t);
+    playPart(Math.max(rally.start, hint.t - BEFORE_SECONDS), Math.min(rally.end, hint.t + AFTER_SECONDS), SLOW_RATE);
+  }
+
+  function showNextHint() {
+    const left = hintsLeft();
+    if (left.length) showHint(left[(left.indexOf(hintShown) + 1) % left.length]);
+  }
+
+  function forgetHint() {
+    if (!hintShown) return;
+    hintShown = null;
+    drawBar();
+  }
+
+  async function addHint() {
+    if (!hintShown) return;
+    await addTouchAt(hintShown.t);
+  }
+
+  async function dismissHint() {
+    const hint = hintShown;
+    const rally = rallies[current];
+    if (!hint) return;
+    rally.hints = rally.hints.filter((each) => each !== hint);
+    focusOn(focus);
+    const body = JSON.stringify({ t: hint.t, dismissed: true });
+    const response = await fetch("/api/touches/hints", { method: "PUT", headers: { "Content-Type": "application/json" }, body }).catch(() => null);
+    if (response && response.ok) return;
+    rally.hints = [...rally.hints, hint].sort((first, second) => first.t - second.t);
+    if (rallies[current] === rally) drawBar();
+    showTitle((response && WHY_NOT_SAVED[response.status]) || EDITOR_GONE);
   }
 
   const MARKER_GAP = 5;  // closer than this, side by side, two markers are hard to tell apart or click
@@ -1828,6 +1912,7 @@
   }
 
   function name(playerId) {
+    hintShown = null;
     aimAtTouchPassed();
     const item = items[focus];
     if (!item) return;
@@ -2000,7 +2085,10 @@
 
   async function addTouch() {
     const time = playheadTime();
-    if (time === null) return;
+    if (time !== null) await addTouchAt(time);
+  }
+
+  async function addTouchAt(time) {
     rememberStep();
     const added = { t: time, player: undefined, choices: [] };
     items.push(added);
@@ -2145,6 +2233,9 @@
   document.getElementById("touchEarlier").addEventListener("click", () => nudgeTouch(-NUDGE_SECONDS));
   document.getElementById("touchLater").addEventListener("click", () => nudgeTouch(NUDGE_SECONDS));
   document.getElementById("addTouch").addEventListener("click", addTouch);
+  document.getElementById("hintLook").addEventListener("click", showNextHint);
+  document.getElementById("hintAdd").addEventListener("click", addHint);
+  document.getElementById("hintNo").addEventListener("click", dismissHint);
   document.getElementById("moveTouch").addEventListener("click", moveTouch);
   video.addEventListener("seeked", showPlayhead);
   document.getElementById("touchesDone").addEventListener("click", () => chooseResult());
@@ -2154,7 +2245,7 @@
   document.getElementById("replayed").addEventListener("click", markReplayed);
   document.getElementById("otherTeam").addEventListener("click", () => name(OTHER_TEAM));
 
-  const CHANGING_KEYS = /^([1-9qwertyuioamdnfsk]|enter|backspace|delete)$/;  // held down, these must not go on to change the next touch
+  const CHANGING_KEYS = /^([1-9qwertyuioamdnfskhj]|enter|backspace|delete)$/;  // held down, these must not go on to change the next touch
 
   document.addEventListener("keydown", (event) => {
     if (dragging || trimDialog.open) return;
@@ -2190,6 +2281,10 @@
     else if (key === "m") moveTouch();
     else if (key === "d") { if (!choosingResult) chooseResult(); }
     else if (key === "s") serveError();
+    else if (key === "h") showNextHint();
+    else if (key === "j") dismissHint();
+    else if (key === "enter" && hintShown) addHint();
+    else if (key === "escape" && hintShown) focusOn(focus);
     else if (key === "enter") enter();
     else if (key === " ") playOrPause();
     else if (key === "g") playWhole();

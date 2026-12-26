@@ -18,6 +18,7 @@ The library finds every `review/` folder under `work/`:
 | `roster.json` | player names by track and shirt group (see `roster.py`); holds real names, never commit or copy out of `work/` |
 | `player_boxes.json` | names box by box, rewritten on every roster save; the labels for scoring a tracker (`players_report.py`). Freeze a dated copy before scoring |
 | `ground_truth_<labeller>_<date>.json` | a frozen copy of hand-corrected `spans.json`, never edited again |
+| `missed_touches.json` | the times of the missed-touch hints a person took away in Label rallies (`missed_touches.py`); holds no touch |
 | `title.txt` | library title, `N · name`; N is the labelling order |
 
 Beside the videos, `player_exports/` in the library folder holds the one-player videos the Players page renders.

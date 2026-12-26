@@ -101,6 +101,7 @@ Each line is the start of the module's own docstring. `tests/test_agent_docs.py`
 - `turn_rules.py`: What the rules of the game add to a guess at who touched the ball: whose turn it is, and that nobody plays it twice in a row.
 - `touch_types.py`: What kind of touch each one was, from the rules: serve, receive, dig, pass, set, attack or block.
 - `touch_checks.py`: Touches whose guess another look at the video disagrees with, for the person labelling to check.
+- `missed_touches.py`: Where a touch was probably missed: between two proposed touches, the ball's flight turns as only a touch could turn it.
 - `block_jumps.py`: Who went up to block each attack, whether or not they touched the ball.
 - `servers.py`: A guess at who serves, for when the server stands outside the picture and no box can be nearest the ball.
 - `serving_side.py`: Which end a rally was served from, read off the ball alone.

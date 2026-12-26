@@ -1,12 +1,14 @@
 """What the Label rallies page shows: each clip's proposed and labelled touches, with likely touchers for each."""
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
+from dataclasses import asdict
 
 from vball_footage.ball import BallSample
 from vball_footage.ball_depth import BallDepth
 from vball_footage.body_poses import BodyPoses, hand_distances
 from vball_footage.camera_file import SolvedCamera
 from vball_footage.court import CourtMap, map_at
+from vball_footage.missed_touches import MissedTouch, is_dismissed, missed_touches
 from vball_footage.net_side import read_margin, side_by_ball
 from vball_footage.rally_outcomes import RallyOutcome, label_for
 from vball_footage.rally_over import chances_over, read_over_numbers
@@ -103,6 +105,7 @@ class TouchGuesser:
                       for time, chance in chances_over(ball, times, end, self._maps, numbers).items()}
         self._told: dict[float, dict[str, object]] = {}  # every rally's guesses are asked for again after each one labelled
         self._depth = BallDepth(ball, maps, moments, everyone, solved) if maps else None
+        self._missed: list[list[MissedTouch]] | None = None
         self._margin = read_margin()
         sides = our_sides_seen(spans, sightings_of(tracks, roster), opponents, maps) if self._margin is not None else []
         self._our_sides = list(zip(spans, sides, strict=False))
@@ -122,6 +125,12 @@ class TouchGuesser:
         last = past[-1].server if past else None
         servers = [last, *likely_servers(past, self._opponents_seen, time, map_at(self._maps, time))]
         return list(dict.fromkeys(player for player in servers if player in self.opponents))[:TOUCHER_CHOICES]
+
+    def missed(self) -> list[list[MissedTouch]]:
+        """Where each clip likely holds a touch nobody proposed, worked out once; see missed_touches.py."""
+        if self._missed is None:
+            self._missed = [missed_touches(self._depth, times) if self._depth is not None else [] for times in self.proposed]
+        return self._missed
 
     def over_at(self, time: float) -> float | None:
         """The chance that the rally was already over by a proposed touch; None for the serve, or when it can't be told."""
@@ -189,8 +198,10 @@ def _name_their_server(serve: dict[str, object], servers: list[str]) -> None:
 
 
 def touches_state(spans: list[tuple[float, float]], guesser: TouchGuesser, roster: Roster, labels: TouchLabels,
-                  outcomes: list[RallyOutcome]) -> dict[str, object]:
-    """`guesser` was made for these same clips."""
+                  outcomes: list[RallyOutcome], dismissed: Sequence[float] = ()) -> dict[str, object]:
+    """`guesser` was made for these same clips. `dismissed` are the times of the missed-touch hints a person said no to.
+    A hint is never among a clip's touches or proposals: it has its own list."""
+    missed = guesser.missed()
     guess = guesser.at
     opponents = guesser.opponents
     past = past_rallies(spans, by_side(labels, opponents), outcomes)
@@ -208,5 +219,6 @@ def touches_state(spans: list[tuple[float, float]], guesser: TouchGuesser, roste
                 touches[0].update(guesser.servers_at(past[:index], serve))
                 _name_their_server(touches[0], guesser.opponents_serving_at(past_to_them[:index], serve))
         rallies.append({"start": span[0], "end": span[1], "touches": labelled, "proposed": proposed, "left": left,
-                        "checked": _is_checked(span, labels)})
+                        "checked": _is_checked(span, labels),
+                        "hints": [asdict(hint) for hint in missed[index] if not is_dismissed(hint.t, dismissed)]})
     return {"rallies": rallies, "players": {player.id: player.name for player in roster.players}, "opponents": sorted(opponents)}

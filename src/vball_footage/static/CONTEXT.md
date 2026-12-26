@@ -29,7 +29,7 @@ A new script has to be added to the route list in `../editor.py`, or the page ge
   overlay, built). Reserved by planned tickets: T (Touch mode), Y (Outcome panel). F is fullscreen and M is mute (V in Label rallies, where M moves a touch). H is Players: next unnamed; J is Court: find lines in this frame, and H, while the court is being fitted, hides the people. No free letters are left: add new
   actions as mode-scoped keys or ask before taking a shifted key.
 - Labelling modes and panels may reuse keys while they are open (the adjust panel reuses Q, W, E, R, S).
-  Players mode uses 1-9 and Shift+1-9 (matched by `event.code`). Touch mode uses D, Backspace, comma, full stop, 1-9 and Shift+S/R/E/A/B/D/F; the Outcome panel uses 1, 2,
+  Players mode uses 1-9 and Shift+1-9 (matched by `event.code`). Touch mode uses D, Backspace, comma, full stop, 1-9 and Shift+S/R/E/A/B/D/F; Label rallies uses H to look at a missed-touch hint, and then Enter to add it and J to take it away; the Outcome panel uses 1, 2,
   K, E, A, O, H; the Split into games mode uses B. Use the keys a ticket names.
 - Dialog and panel markup goes before the `<script>` tag; the key handler ignores keys while a dialog is open.
 - Routes that change state (POST, PUT) require `Content-Type: application/json` and pass the existing

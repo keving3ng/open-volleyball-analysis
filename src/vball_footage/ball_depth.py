@@ -167,7 +167,7 @@ def camera_for(court: CourtMap) -> Camera:
     return Camera(matrix, -np.linalg.solve(matrix[:, :3], matrix[:, 3]))
 
 
-def _place_from(flight: Sequence[BallSample], time: float, view: CourtView) -> tuple[Vector, np.ndarray] | None:
+def place_from(flight: Sequence[BallSample], time: float, view: CourtView) -> tuple[Vector, np.ndarray] | None:
     """Where a falling ball seen along this flight was at `time`, in metres, and how sure that is (a covariance). None when
     no falling ball fits what was seen: the flight held another touch or a misread, or the fit fell back on the camera
     itself, which every sight line passes through."""
@@ -230,7 +230,8 @@ class BallDepth:
                        for court in maps}
         self._corrections = {court: self._correction(court, everyone) for court in maps}
 
-    def _flight(self, start: float, end: float) -> list[BallSample]:
+    def flight(self, start: float, end: float) -> list[BallSample]:
+        """The sightings of the ball between two moments; none when there are too few to fit a fall to."""
         first = bisect_left(self._ball, start, key=lambda sample: sample.time)
         flight = self._ball[first:bisect_right(self._ball, end, key=lambda sample: sample.time)]
         is_enough = len(flight) >= FEWEST_SIGHTINGS and flight[-1].time - flight[0].time >= SHORTEST_FLIGHT
@@ -240,9 +241,9 @@ class BallDepth:
         """The spot on the floor under the ball, from its flights into and out of this touch."""
         before = max((moment for moment in self._moments if moment < time - SAME_MOMENT), default=time - LONGEST_FLIGHT)
         after = min((moment for moment in self._moments if moment > time + SAME_MOMENT), default=time + LONGEST_FLIGHT)
-        flights = [self._flight(max(before, time - LONGEST_FLIGHT) + SKIPPED_SECONDS, time - SKIPPED_SECONDS),
-                   self._flight(time + SKIPPED_SECONDS, min(after, time + LONGEST_FLIGHT) - SKIPPED_SECONDS)]
-        found = [fit for fit in (_place_from(flight, time, view) for flight in flights if flight) if fit is not None]
+        flights = [self.flight(max(before, time - LONGEST_FLIGHT) + SKIPPED_SECONDS, time - SKIPPED_SECONDS),
+                   self.flight(time + SKIPPED_SECONDS, min(after, time + LONGEST_FLIGHT) - SKIPPED_SECONDS)]
+        found = [fit for fit in (place_from(flight, time, view) for flight in flights if flight) if fit is not None]
         if not found:
             return None
         trust = [np.linalg.inv(doubt + np.eye(3) * DRAG_METRES**2) for _, doubt in found]
@@ -282,6 +283,11 @@ class BallDepth:
         """True when this camera position came from the painted lines."""
         court = map_at(self._maps, time)
         return court is not None and self._views[court].is_solved
+
+    def view_at(self, time: float) -> CourtView | None:
+        """The camera position at this moment; None before any court was fitted."""
+        court = map_at(self._maps, time)
+        return self._views[court] if court is not None else None
 
     def past_net(self, time: float) -> float | None:
         """Metres the ball was beyond the net, seen from the near end; less than none when short of it. None when its

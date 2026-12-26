@@ -322,6 +322,15 @@ there, or `A` to add a new one. The pink tail (`B`) is where the ball was just s
 hidden but its flight or bounce could be worked out, and broken where it couldn't. **Keys and colours**, under the players, lists every key and what each colour means. The timeline gives every second the same room, so a long rally
 scrolls; pinch it, or press `-` and `=`, to zoom.
 
+A small dashed grey diamond with a `?` on the timeline is a hint that a touch may have been missed there: the ball seems to
+change course between two touches that were found. It was measured on too few rallies of one game to be more than a
+hint: it is never a touch, never filled in, and never counted anywhere, and a rally is labelled the same if you ignore it.
+Click it, or press `H`, to watch the moment. Then **Add this touch** (`Enter`) adds a touch halfway between the two touches around it, just as `A`
+would, for you to name and move to its moment, and undo takes it back; **No touch** (`J`) takes the hint away for good. Hints
+need the court to be fitted, as that says where the camera stood, so a video without one shows none. They also need numbers
+that aren't part of this project: set `OPEN_VOLLEYBALL_MISSED_TOUCHES` to a JSON file with the fields of `HintNumbers` in
+`missed_touches.py`.
+
 **Fill in sure touches** (`P`) is quicker. The rally plays on through the touches we're sure of, fills in their names with a
 dashed border, and stops at the rest. When a name is wrong, press the right key before the next touch starts. If you go
 back and change or remove an earlier touch, the names filled in after it are worked out again, and it asks where it is no

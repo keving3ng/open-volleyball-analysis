@@ -16,6 +16,7 @@ Open only the rows you are touching. Each file's format is described by its owne
 | `roster.json` | `roster` | `editor`, `cli`, `carry_names`, `earlier_names`, `two_teams`, `people.html` |
 | `touches.json` (a person's labels) | `touches` | `editor`, `guide`, `touch_report`, everything under stats and match view |
 | `rally_outcomes.json` (a person's labels) | `rally_outcomes` | `editor`, `guide`, `match_stats`, `match_view`, `kept_labels` |
+| `missed_touches.json` (hints a person said no to; never a label) | `missed_touches` | `editor`, `touch_guesses`, `rallies.html` |
 | `team.json` | `two_teams` | `editor`, `touch_guesses`, `match_stats` |
 
 ## Changes that reach further than they look

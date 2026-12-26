@@ -99,6 +99,7 @@ from vball_footage.known_looks import (
 )
 from vball_footage.lineup_stills import lineup_stills, still_picture
 from vball_footage.match_view import match_view
+from vball_footage.missed_touches import dismiss, dismissal_from, read_dismissed
 from vball_footage.people import (
     Card,
     Clip,
@@ -636,6 +637,9 @@ def make_handler(session: EditorSession, port: int) -> type[BaseHTTPRequestHandl
             if self.path == "/api/touches" and files is not None:
                 self._put_touches(files)
                 return
+            if self.path == "/api/touches/hints" and files is not None:
+                self._put_hint_answer(files)
+                return
             if self.path == "/api/doubts" and files is not None:
                 self._put_doubt_answer(files)
                 return
@@ -925,6 +929,16 @@ def make_handler(session: EditorSession, port: int) -> type[BaseHTTPRequestHandl
                 return
             path = files.spans_json.parent / TOUCHES_FILE_NAME
             self._save_labels([path], partial(_write_shown_touches, files, touches))
+
+        def _put_hint_answer(self, files: EditorFiles) -> None:
+            """{"t", "dismissed"} says no to the missed-touch hint at this time, or takes that back. Never changes a label."""
+            answer = dismissal_from(self._read_json()) if self._is_json() else None
+            if answer is None:
+                self.send_error(400, "Bad answer")
+                return
+            with _LABELS_LOCK:
+                dismiss(files.spans_json.parent, *answer)
+            self._send_bytes(b'{"saved": true}', "application/json")
 
         def _send_saved(self, paths: list[Path], read: Callable[[], dict[str, object]]) -> None:
             """What these files hold, with its version, for the page to say what it changed when it saves."""
@@ -1649,12 +1663,21 @@ def _checks_beside(review: Path) -> list[dict[str, object]]:
         return []
 
 
+def _hints_dismissed(review: Path) -> list[float]:
+    """The hints said no to, or none when their file is malformed: labelling must still work then."""
+    try:
+        return read_dismissed(review)
+    except ValueError:
+        logging.getLogger(__name__).exception("Labelling as if no missed-touch hint was dismissed")
+        return []
+
+
 def _touches_page(files: EditorFiles) -> dict[str, object]:
     review = files.spans_json.parent
     guesser, sheet = _guesser(files), read_sheet(review)
     spans = guesser.spans  # not read again: clips saved meanwhile would get each other's touches
-    state = touches_state(spans, guesser, read_roster(review / ROSTER_FILE_NAME),
-                          read_touches(review / TOUCHES_FILE_NAME), read_outcomes(review / OUTCOMES_FILE_NAME))
+    state = touches_state(spans, guesser, read_roster(review / ROSTER_FILE_NAME), read_touches(review / TOUCHES_FILE_NAME),
+                          read_outcomes(review / OUTCOMES_FILE_NAME), _hints_dismissed(review))
     return state | {"checks": _checks_beside(review), "knows_both": sheet is not None and sheet.knows_both,
                     "our_sides": our_sides_seen(spans, guesser.sightings, guesser.opponents, read_court_maps(_court_path(files)))}
 

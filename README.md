@@ -49,6 +49,8 @@ To check or fix the clips, open the editor:
 ./clips.sh --editor
 ```
 
+Tell people you're filming, and ask before sharing clips of them.
+
 ### Just my rallies
 
 In the editor, work down the steps as far as **Name everyone**, and name yourself. Then open **Players** from the

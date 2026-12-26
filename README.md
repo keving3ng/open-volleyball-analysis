@@ -192,6 +192,7 @@ net, orange for the other. With **Just my team** chosen, only your side is asked
 side's boxes, with anything typed in them. Name anyone you know there, and say what position they play if you like:
 once only one kind of position is left on a team of six (two outsides, two middles, a setter, an opposite), the rest
 show it in italics until you choose otherwise.
+The picture is there first, and the names to fill in follow it.
 Below it, the page shows one card per person, most seen first, each with pictures from their most different clips.
 Type a name and press Enter, and every clip on the card gets it.
 Empty the box and press Enter to take it off again. **Other team** sets a card aside with every other

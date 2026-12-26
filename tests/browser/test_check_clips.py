@@ -433,3 +433,73 @@ def test_the_player_and_the_list_tell_the_same_time_after_trimming(page: Page, m
     page.locator("#clipList [data-index]").nth(2).click()
     expect(page.locator("#clipList li.selected")).to_contain_text("0:58.0")
     expect(page.locator("#overlayTime")).to_have_text("0:58.0 / 1:06.0")
+
+
+WEAK = {"start": 65.0, "end": 69.0}
+
+
+@pytest.fixture
+def one_weak(page: Page, match: Match) -> Page:
+    """Three clips to check, and a fourth the cutter left out as too weak."""
+    match.forget("roster.json")
+    _nothing_reviewed(match)
+    (match.review / "guide.json").write_text(json.dumps({"finished": ["trim"]}))
+    path = match.review / "spans.json"
+    path.write_text(json.dumps(json.loads(path.read_text()) | {"weak": [WEAK]}))
+    page.goto(f"{match.address}/edit?video={VIDEO_ID}&step=clips")
+    expect(page.locator("#clipList li.weak")).to_have_count(1)
+    return page
+
+
+def test_a_weak_clip_is_not_taken_as_right_with_the_sure_ones_nor_by_playing_it(one_weak: Page, match: Match) -> None:
+    before = _spans(match)
+    with one_weak.expect_response("**/api/spans"):
+        one_weak.get_by_role("button", name="3 sure clips look right").click()
+    one_weak.evaluate("markWatched(3)")
+    assert _spans(match) == before
+    expect(one_weak.locator("#clipListTitle")).to_contain_text("1 to check")
+    expect(one_weak.locator("#nextStep")).to_be_disabled()
+    assert one_weak.evaluate("getComputedStyle(document.querySelector('#clipList li.weak .length'), '::before').content") == '"weak"'
+
+
+@pytest.mark.parametrize("is_reloaded", [False, True])
+def test_a_weak_clip_joins_the_clips_and_the_export_only_once_kept(one_weak: Page, match: Match, is_reloaded: bool) -> None:
+    before = _spans(match)
+    options = "{dead_time: 'remove', padding_seconds: 0, speed: 4, highlight_minutes: 0}"
+    length = one_weak.evaluate(f"estimateSeconds({options})")
+    one_weak.locator("#clipList li.weak").click()
+    with one_weak.expect_response("**/api/spans"):
+        one_weak.keyboard.press("l")
+    assert _spans(match) == [*before, WEAK]
+    assert one_weak.evaluate(f"estimateSeconds({options})") == pytest.approx(length + 4)
+    expect(one_weak.locator("#clipList li.weak")).to_have_count(0)
+    if is_reloaded:
+        one_weak.reload()
+        expect(one_weak.locator("#clipListTitle")).to_contain_text("3 to check")
+        expect(one_weak.locator("#clipList li.weak")).to_have_count(0)
+    with one_weak.expect_response("**/api/spans"):
+        one_weak.keyboard.press("z")
+    assert _spans(match) == before
+    expect(one_weak.locator("#clipList li.weak")).to_have_count(1)
+
+
+def test_a_rejected_weak_clip_does_not_come_back(one_weak: Page, match: Match) -> None:
+    before = _spans(match)
+    one_weak.locator("#clipList li.weak").click()
+    with one_weak.expect_response("**/api/spans"):
+        one_weak.keyboard.press("x")
+    one_weak.reload()
+    expect(one_weak.locator("#clipListTitle")).to_contain_text("Clips (3)")
+    assert _spans(match) == before
+
+
+def test_trimming_a_weak_clip_and_widening_again_leaves_it_weak(one_weak: Page, match: Match) -> None:
+    before = _spans(match)
+    for end, weak in ((67, [65, 67]), (64, None), (70, [65, 69])):
+        with one_weak.expect_response("**/api/spans"):
+            one_weak.evaluate(f"trim.end = {end}; saveTrim()")
+        one_weak.reload()
+        expect(one_weak.locator("#clipListTitle")).to_contain_text("to check")
+        shown = one_weak.evaluate("autoSpans.filter(isWeak).map((span) => [span.start, span.end])")
+        assert shown == ([weak] if weak else [])
+        assert _spans(match) == before

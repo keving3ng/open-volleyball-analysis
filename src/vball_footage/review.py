@@ -1,6 +1,7 @@
 """Review outputs: a CSV of play spans and a trimmed video of only those spans."""
 
 import json
+import math
 import subprocess
 from pathlib import Path
 
@@ -38,11 +39,25 @@ def _filter_graph(spans: list[Span]) -> str:
     return ";".join(parts)
 
 
+def _saved_weak(spans_json: Path) -> list[dict[str, float]]:
+    return json.loads(spans_json.read_text()).get("weak", []) if spans_json.exists() else []
+
+
+def weak_clips_left(saved: dict[str, list[dict[str, float]]], trim: tuple[float, float] | None) -> list[Span]:
+    """The weak clips nobody has kept or rejected yet, cut to the trim: one that was is among the clips or the rejected
+    ones, perhaps with its edges moved."""
+    answered = [*saved.get("spans", []), *saved.get("rejected", [])]
+    low, high = trim or (0.0, math.inf)
+    inside = [Span(max(low, float(clip["start"])), min(high, float(clip["end"]))) for clip in saved.get("weak", [])]
+    return [span for span in inside if span.start < span.end
+            and not any(float(clip["start"]) < span.end and span.start < float(clip["end"]) for clip in answered)]
+
+
 def write_spans_json(spans: list[Span], total_seconds: float, out_path: Path,
                      rejected: list[Span] | None = None, reviewed: list[Span] | None = None,
-                     assumed: list[Span] | None = None) -> None:
-    """Write clips, clips marked "not a clip", clips a person has reviewed, clips they took as right without looking, and
-    the source duration."""
+                     assumed: list[Span] | None = None, weak: list[Span] | None = None) -> None:
+    """Write clips, clips marked "not a clip", clips a person has reviewed, clips they took as right without looking,
+    clips the cutter left out as too weak, and the source duration. Without `weak`, those already in the file stay."""
     payload = {
         "duration": total_seconds,
         "spans": [{"start": span.start, "end": span.end} for span in spans],
@@ -51,6 +66,9 @@ def write_spans_json(spans: list[Span], total_seconds: float, out_path: Path,
     }
     if assumed:
         payload["assumed"] = [{"start": span.start, "end": span.end} for span in assumed]
+    kept_weak = _saved_weak(out_path) if weak is None else [{"start": span.start, "end": span.end} for span in weak]
+    if kept_weak:
+        payload["weak"] = kept_weak
     write_whole(out_path, json.dumps(payload, indent=2) + "\n")
 
 

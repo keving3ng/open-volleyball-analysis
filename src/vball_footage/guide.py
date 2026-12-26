@@ -17,7 +17,7 @@ from vball_footage.dead_time import Span
 from vball_footage.player_suggest import on_court_tracks
 from vball_footage.rally_checks import doubts_left
 from vball_footage.rally_outcomes import OUTCOMES_FILE_NAME, label_for, read_outcomes
-from vball_footage.review import TRIM_FILE_NAME
+from vball_footage.review import TRIM_FILE_NAME, read_trim, weak_clips_left
 from vball_footage.roster import (
     ROSTER_FILE_NAME,
     TRACKS_FILE_NAME,
@@ -80,14 +80,16 @@ def unsure_clips(ball_track: Path | None, spans: list[dict[str, float]],
     return [span for span, fast in zip(unreviewed, seconds, strict=True) if fast < CHECK_FAST_BALL_SECONDS]
 
 
-def clips_to_check(review: Path, ball_track: Path | None, saved: dict[str, list[dict[str, float]]]) -> list[dict[str, float]]:
-    """Saved clips a person still has to look at: every one not settled yet. Once people are named the clips are settled,
-    as they were in videos finished when only the unsure ones were asked about, so then it is only those."""
+def clips_to_check(review: Path, ball_track: Path | None, saved: dict[str, list[dict[str, float]]]) -> list[dict[str, float | bool]]:
+    """Clips a person still has to look at: the weak ones, marked so, and every saved one not settled yet. Once people
+    are named the clips are settled, as they were in videos finished when only the unsure ones were asked about, so then
+    of the saved ones it is only those."""
     spans, settled = saved.get("spans", []), settled_clips(saved)
+    weak = [{"start": span.start, "end": span.end, "weak": True} for span in weak_clips_left(saved, read_trim(review / TRIM_FILE_NAME))]
     if read_roster(review / ROSTER_FILE_NAME).players:
-        return unsure_clips(ball_track, spans, settled)
+        return [*unsure_clips(ball_track, spans, settled), *weak]
     done = {(float(span["start"]), float(span["end"])) for span in settled}
-    return [span for span in spans if (float(span["start"]), float(span["end"])) not in done]
+    return [*(span for span in spans if (float(span["start"]), float(span["end"])) not in done), *weak]
 
 
 def _has_colours(detections: Path) -> bool:

@@ -108,7 +108,8 @@ isn't finished it says what is left.
 ### Fixing clips by hand
 
 Open the editor again (`--edit-only`). A video already edited down to its rallies is cut at its own edits. **Check clips** goes through every clip in order: **Looks right** (`L`) marks one
-reviewed and moves to the next one left, as does **Next to check** (`U`). Orange ones are those the cutter is least sure of. For a rally
+reviewed and moves to the next one left, as does **Next to check** (`U`). Orange ones are those the cutter is least sure of. Striped ones marked **weak** were too
+short and too close to the next clip to count as rallies: one stays out of every other step and of the export until you press **Looks right**. For a rally
 the cutter missed, put the playhead at its start and press **Add rally** (`N`), then set the end
 with `O`. When a clip is really two rallies, go to where the first one ends and press **Split here** (`S`), then drag the ends in between
 apart. If it was labelled already, touches stay with the part they are in, and the result with the part that has the last named touch.
@@ -387,7 +388,7 @@ earns its place, score every factor with and without it:
 open-volleyball-score work/benchmark.json --ablate
 ```
 
-One factor, `rally_spacing`, drops short clips squeezed in right before another and looks harder in long gaps. It needs
+One factor, `rally_spacing`, marks short clips squeezed in right before another as weak and looks harder in long gaps. It needs
 numbers fitted to videos you have checked: set `OPEN_VOLLEYBALL_RALLY_SPACING` to a JSON file with the fields of
 `SpacingNumbers` in `src/vball_footage/rally_spacing.py`. Without it, it does nothing.
 

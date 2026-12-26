@@ -43,7 +43,7 @@ from vball_footage.intake import resolve_source
 from vball_footage.library import FolderLibrary
 from vball_footage.pipeline import (
     Step,
-    cut_rallies,
+    cut_with_weak,
     enabled_factors,
     read_factor_overrides,
     run_steps,
@@ -158,15 +158,17 @@ def _track_ball_step(video: Path, window: tuple[float, float], work_dir: Path, w
 
 def _cut_step(video: Path, window: tuple[float, float], work_dir: Path, cutter: str, settings: RallySettings) -> None:
     review_dir = _review_dir(work_dir)
+    weak: list[Span] = []
     if cutter == "ball":
         factors = enabled_factors(read_factor_overrides(review_dir))
         spans = edited_clips(review_dir / PROXY_FILE_NAME, window)
         if spans is None:
-            spans = cut_rallies(read_ball_track(review_dir / BALL_TRACK_FILE_NAME), window, settings, factors)
+            cut = cut_with_weak(read_ball_track(review_dir / BALL_TRACK_FILE_NAME), window, settings, factors)
+            spans, weak = cut.clips, cut.weak
     else:
         spans = _motion_spans(video, window)
     write_spans_csv(spans, review_dir / "spans.csv")
-    write_spans_json(spans, video_duration(video), review_dir / "spans.json")
+    write_spans_json(spans, video_duration(video), review_dir / "spans.json", weak=weak)
     print(f"{len(spans)} play spans written to {review_dir}", flush=True)
 
 

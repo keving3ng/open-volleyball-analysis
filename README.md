@@ -306,13 +306,18 @@ where the first one ends (`,` and `.` step a little) and press `S` to split it t
 time in between. Touches stay with the rally they are in, and the result with the one that has the last named touch. When it isn't a
 rally at all, press `X` again there (**Not a clip**): it leaves the list, and `⌘Z` or **Undo** returns it with its labels.
 
+A touch without a name loops until you give it one. Naming, adding or moving a touch lets the rally play on from it; the next
+one without a name then loops, and `L` loops any touch.
+
 Once every touch is named (or you press `D` for Done), the rally plays on a loop. Press a number for how it ended: kill, ace,
 block, serve error, attack error, other error or not sure. When the touches and the next serve agree on who won, that is all;
 otherwise press `N` or `F` for the side of the net, as the camera sees it, that won. `R` is a point stopped and replayed. After the first label it guesses the winner from where the next serve was
 tossed, since the team that wins a point serves the next one, and Enter takes the guess. The next rally then starts;
 touches still unnamed are dropped. Cmd+Z (or Ctrl+Z) takes back the last change to a touch, a result, or where a rally
 starts, ends or splits, even in a rally already finished, and with Shift puts it back.
-A finished rally opens on its touches, so number keys name players there; press `D` to change its ending.
+A finished rally opens on its touches, so number keys name players there; click another ending to change it, or press `D` for its keys.
+How it ended and who won can also be clicked before the touches are done (`N` and `F` work too). The touches stay to be named,
+and naming the last one, or `D`, then finishes the rally.
 
 Winners are saved to `review/rally_outcomes.json`, matched to clips by their start. Touches go to `review/touches.json`,
 with the rallies gone through to the end, so the proposals can be scored (found, missed, wrong) and tuned on them.

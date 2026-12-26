@@ -38,7 +38,7 @@
   .ballMark.atLeft span { left: 0; transform: none; }
   .ballMark.atRight span { left: auto; right: 0; transform: none; }
   .side { display: flex; flex-direction: column; gap: 14px; min-height: 0; overflow-y: auto; }
-  .waiting, #toucher.empty { opacity: 0.4; pointer-events: none; }
+  #toucher:is(.waiting, .empty) { opacity: 0.4; pointer-events: none; }
   .side details summary { cursor: pointer; color: #aaa; }
   .legend { border-collapse: collapse; margin-top: 6px; color: #bdc1c6; font-size: 13px; }
   .legend td { padding: 3px 10px 3px 0; vertical-align: top; }
@@ -82,13 +82,14 @@
   button:hover { border-color: #8ab4f8; }
   button.guess { border-color: #ffdc3c; box-shadow: inset 0 0 0 1px #ffdc3c; }
   /* What Enter takes, marked where the eye already is. A touch that has its name keeps it, so nothing is marked then. */
-  #toucher:not(.named, .waiting) button.guess::after, #resultStep:not(.waiting) button.guess::after,
-  #resultStep.kept:not(.waiting) :is(#howChoices button, #replayed).picked::after { content: "↵"; background: #ffdc3c;
+  #toucher:not(.named, .waiting) button.guess::after, #resultStep button.guess::after,
+  #resultStep.kept :is(#howChoices button, #replayed).picked::after { content: "↵"; background: #ffdc3c;
     color: #15171a; border-radius: 3px; padding: 0 5px; font-size: 12px; font-weight: 700; }
-  #toucher:not(.named, .waiting) button.guess kbd, #resultStep:not(.waiting) button.guess kbd { margin-left: auto; }
+  #toucher:not(.named, .waiting) button.guess kbd, #resultStep button.guess kbd { margin-left: auto; }
   button.nearby { border-color: #8a7a2a; }
   button.picked { background: #4caf50; border-color: #4caf50; color: #000; }
   .note { color: #aaa; margin: 0; }
+  #resultStep.early :is(#howChoices, #replayed) kbd { visibility: hidden; }  /* those keys name players until the touches are done */
   #winnerStep { margin-top: 6px; }
   /* The bar is as long as its zoom needs and scrolls inside its view; the padding keeps the end markers whole. */
   .barView { flex: none; overflow-x: auto; overflow-y: hidden; padding: 0 14px; background: #22252a; border-radius: 6px;
@@ -172,7 +173,7 @@
         <button id="touchesDone" title="Go on to who won; touches still unnamed are left out">Done <kbd>D</kbd></button>
       </div>
     </div>
-    <div id="resultStep" class="waiting">
+    <div id="resultStep" class="early">
       <h2>How did it end?</h2>
       <div class="choices" id="howChoices"></div>
       <div class="choices" style="margin-top: 6px">
@@ -319,6 +320,7 @@
   let isWinnerByHand = false;  // picked just now, not only read from what was saved
   let pickedHow = null;  // picked, while it still needs a winner
   let isWinnerAsked = false;  // a result was undone here: ask who won, as what we worked out may be why
+  let isEndedEarly = false;  // its result was saved here before its touches were done, so they are all that is left
   let finishing = false;  // a rally is being saved: a second key press must not finish the next one too
   const OTHER_TEAM = "other_team";  // stored as the toucher when someone on the other team touched it
 
@@ -381,7 +383,7 @@
   // ---- For newer_version.js, which opens this page again after an update.
   window.playsByItself = true;  // touches and rallies loop until answered
   window.hasWorkInHand = () => dragging || finishing || trimDialog.open || resultProblem !== "" || (cameFromCheck() && rallies.length > 0)  // whether that was fixed would be forgotten
-    || (choosingResult && pickedHow !== null) || (choosingResult && (pickedWinner || "") !== (rallies[current].winner || ""));
+    || pickedHow !== null || (rallies.length > 0 && (pickedWinner || "") !== (rallies[current].winner || ""));
   window.placeNow = () => (rallies.length ? { rally: current + 1, touch: null, at: items[focus] ? items[focus].t : 0, result: choosingResult ? 1 : null,
     asked: new URLSearchParams(window.location.search).get("rally") } : {});
 
@@ -562,7 +564,7 @@
 
   function drawResult() {
     const rally = rallies[current];
-    document.getElementById("resultStep").classList.toggle("waiting", !choosingResult);
+    document.getElementById("resultStep").classList.toggle("early", !choosingResult);
     document.getElementById("toucher").classList.toggle("waiting", choosingResult);
     document.getElementById("touchesDone").style.visibility = choosingResult ? "hidden" : "";  // its place is kept
     drawServeError();
@@ -625,11 +627,16 @@
     pickedHow = null;
     isWinnerByHand = false;
     isWinnerAsked = false;
+    isEndedEarly = false;
+  }
+
+  function hasTouchesLeft() {
+    return items.length ? items.some((item) => item.player === undefined) : !rallies[current].checked;
   }
 
   let guessesUnderWay = Promise.resolve();
 
-  function chooseResult() {
+  function chooseResult(isFilledIn = false) {
     keepExpected();
     // From the last touch on, the rally plays to its end and then whole, over and over, until it has a result.
     const rally = rallies[current];
@@ -639,7 +646,6 @@
     resultProblem = "";
     rally.howGuess = null;  // made before the last touches were named
     rally.winnerByHow = null;
-    pickedHow = null;
     showBallMark(false);
     showTitle(unnamed
       ? `${unnamed} unnamed ${unnamed === 1 ? "touch" : "touches"} will be left out`
@@ -648,20 +654,61 @@
     slideTo("resultStep");
     loopRallyFrom(item && !rally.checked ? item.t : rally.start);
     guessesUnderWay = refreshGuesses().then(() => { if (choosingResult && rallies[current] === rally) drawResult(); });
+    if (!isFilledIn) takeEarlyResult(rally);  // names filled in as it played can still be put right first
+  }
+
+  async function takeEarlyResult(rally) {
+    if (pickedHow) { pickHow(pickedHow); return; }
+    if (!isEndedEarly) return;
+    await guessesUnderWay;
+    if (choosingResult && !finishing && rallies[current] === rally && isEndedEarly && isSettled()) finishRally(rally.winner, rally.how);
+  }
+
+  async function saveEarlyResult(winner, how) {
+    // The touches stay as they are, and the rally counts as done once they are too.
+    const rally = rallies[current];
+    const { winner: winnerBefore, how: howBefore } = rally;
+    const step = labelsNow();
+    rememberStep(step);
+    pickedWinner = winner;
+    pickedHow = null;
+    isEndedEarly = true;
+    resultProblem = "";
+    Object.assign(rally, { winner, how });
+    slidTo = "resultStep";  // so the panel goes back to the touches, which are what is left
+    drawResult();
+    drawStrip();
+    if (await saveResults()) {
+      if (cameFromCheck()) showWhetherFixed();
+      return;
+    }
+    if (undoSteps.includes(step)) undoSteps.splice(undoSteps.indexOf(step), 1);
+    Object.assign(rally, { winner: winnerBefore, how: howBefore });
+    if (rallies[current] === rally) isEndedEarly = false;
+    slidTo = "touchStep";  // why it failed stays in view
+    drawResult();
+    drawStrip();
+  }
+
+  function openResult() {
+    if (!choosingResult && !hasTouchesLeft()) chooseResult();
   }
 
   function pickWinner(side) {
-    if (!choosingResult || finishing) return;
+    if (finishing) return;
+    openResult();
     pickedWinner = side;
     isWinnerByHand = true;
     resultProblem = "";
-    if (pickedHow) { finishRally(side, pickedHow); return; }
+    if (pickedHow) { (choosingResult ? finishRally : saveEarlyResult)(side, pickedHow); return; }
     drawResult();
   }
 
   async function pickHow(how) {
     // The end of it when we know who won, or it was said first; otherwise who won is asked next.
-    if (!choosingResult || finishing || how === replayed) return;  // nobody won a replayed point: see markReplayed
+    if (finishing || how === replayed) return;  // nobody won a replayed point: see markReplayed
+    openResult();
+    if (!choosingResult) { pickHowEarly(how); return; }
     const rally = rallies[current];
     if (!rally.winnerByHow) await guessesUnderWay;  // a quick press: they are made from the touch named just before
     if (!choosingResult || finishing || rallies[current] !== rally) return;
@@ -672,6 +719,15 @@
     resultProblem = "";
     drawResult();
     slideTo("winnerStep");
+  }
+
+  function pickHowEarly(how) {
+    // The touches still to come may tell who won, so that isn't worked out yet.
+    if (pickedWinner && pickedWinner !== noPoint) { saveEarlyResult(pickedWinner, how); return; }
+    pickedHow = how;
+    pickedWinner = null;
+    resultProblem = "";
+    drawResult();
   }
 
   const SLIDE_MS = 400;
@@ -866,14 +922,16 @@
     items.splice(1);
     focusOn(0);
     save();
+    forgetPicked();
     chooseResult();
     await pickHow("serve_error");
   }
 
   function markReplayed() {
-    if (!choosingResult || finishing) return;
+    if (finishing) return;
+    openResult();
     resultProblem = "";
-    finishRally(noPoint, replayed);
+    (choosingResult ? finishRally : saveEarlyResult)(noPoint, replayed);
   }
 
   function showRally(index) {
@@ -898,12 +956,22 @@
   }
 
   function focusOn(index) {
+    showTouch(index);
+    playTouch();
+  }
+
+  function showMarked(index) {
+    // The keys stay about this touch while the rally plays on from it.
+    showTouch(index);
+    playOnFrom(items[focus].t);
+  }
+
+  function showTouch(index) {
     focus = Math.max(0, Math.min(items.length - 1, index));
     choosingResult = false;  // back to naming this touch
     drawResult();
     drawTouch();
     drawBar();
-    playTouch();
   }
 
   const EDITOR_GONE = "Not saved: is the editor still running?";
@@ -1298,7 +1366,7 @@
     video.play();
   }
 
-  function playTouch() {
+  function playTouch(isLoopAsked = false) {
     const item = items[focus];
     const rally = rallies[current];
     if (!item) { playPart(rally.start, rally.end, 1); return; }
@@ -1308,6 +1376,18 @@
     const after = focus === 0 ? SERVE_AFTER_SECONDS : AFTER_SECONDS;
     playPart(Math.max(rally.start, item.t - BEFORE_SECONDS), Math.min(rally.end, item.t + after), touchNamed ? 1 : SLOW_RATE, item.t);
     startPassing();
+    if (touchNamed && !isLoopAsked) stopLooping();
+  }
+
+  function stopLooping() {
+    // A marked touch has its answer: the rally plays on to its end instead.
+    loopFrom = null;
+    stopAt = rallies[current].end;
+    showLoop();
+  }
+
+  function playOnFrom(time) {
+    playPart(time, rallies[current].end, 1);
   }
 
   // ---- Filling in: the rally plays on through the touches we're sure of, naming them as they go by, and stops at the rest.
@@ -1480,7 +1560,7 @@
     if (isPassing) { isPassing = false; showLoop(); return; }  // loop this one, for a closer look
     if (loopFrom !== null) stopPlaying();
     else if (choosingResult) loopRallyFrom(rallies[current].start);
-    else playTouch();
+    else playTouch(true);
   }
 
   document.getElementById("loopToggle").addEventListener("click", toggleLoop);
@@ -1503,7 +1583,7 @@
     video.currentTime = items[index].t;
   }
 
-  // ---- Dragging a touch along the timeline: the picture follows, and letting go loops the touch where it now is.
+  // ---- Dragging a touch along the timeline: the picture follows, and letting go plays on from there.
   const DRAG_PX = 4;  // less movement than this is a click
   let dragging = false;
   let justDragged = false;  // the click that ends a drag must not also pick or seek
@@ -1584,7 +1664,7 @@
   }
   async function putDown(item, index) {
     item.over = undefined;  // a person put it here, so it is a touch
-    focusOn(index);
+    showMarked(index);
     await save();
     if (index > 0) await guessToucher(item);  // who serves is guessed from who is missing, not from the exact moment
   }
@@ -1622,10 +1702,10 @@
     const next = later >= 0 ? later : items.findIndex(isOpen);
     if (next >= 0 && items[next].t > items[focus].t) { playOnTo(passed ?? items[focus].t, next, passed !== null); return; }
     if (next >= 0) { focusOn(next); return; }
-    if (rallies[current].winner) { focusOn(focus); return; }  // correcting a finished rally: its ending waits for D
+    if (rallies[current].winner && rallies[current].checked) { showMarked(focus); return; }  // correcting a finished rally: its ending waits for D
     drawTouch();
     drawBar();
-    chooseResult();
+    chooseResult(passed !== null);
   }
 
   function name(playerId) {
@@ -1804,12 +1884,8 @@
     const added = { t: time, player: undefined, choices: [] };
     items.push(added);
     items.sort((first, second) => first.t - second.t);
-    focus = items.indexOf(added);  // not by its time: a block can share its spike's moment
-    choosingResult = false;
-    drawResult();
-    drawTouch();
-    drawBar();
-    if (isPassing) playTouch();  // it needs a name, so the rally stops playing on
+    isPassing = false;
+    showMarked(items.indexOf(added));  // not by its time: a block can share its spike's moment
     await save();
     await guessToucher(added);
   }
@@ -1949,7 +2025,7 @@
   document.getElementById("addTouch").addEventListener("click", addTouch);
   document.getElementById("moveTouch").addEventListener("click", moveTouch);
   video.addEventListener("seeked", showPlayhead);
-  document.getElementById("touchesDone").addEventListener("click", chooseResult);
+  document.getElementById("touchesDone").addEventListener("click", () => chooseResult());
   document.getElementById("serveError").addEventListener("click", serveError);
   document.getElementById("near").addEventListener("click", () => pickWinner("near"));
   document.getElementById("far").addEventListener("click", () => pickWinner("far"));

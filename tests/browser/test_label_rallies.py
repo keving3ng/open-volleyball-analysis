@@ -604,6 +604,32 @@ def test_l_stops_and_starts_the_loop_of_a_touch_and_of_the_rally(rally: Page) ->
     assert rally.evaluate("[loopFrom, stopAt]") == list(LONG)
 
 
+PLAYS_ON = "loopFrom === null && !isPassing && !video.paused && stopAt === rallies[current].end"
+
+
+@pytest.mark.parametrize("key", ["a", "m"])
+def test_a_touch_marked_at_the_playhead_plays_on_and_is_the_one_named_next(rally: Page, key: str) -> None:
+    _seek(rally, 10.5)
+    rally.keyboard.press(key)
+    rally.wait_for_function(PLAYS_ON)
+    rally.wait_for_function("video.currentTime > 12.5")  # past the touch at 12, which has no name yet
+    marked = rally.evaluate("focus")
+    assert _times(rally)[marked] == pytest.approx(10.5, abs=FRAME)
+    rally.keyboard.press("1")
+    assert _named(rally)[marked] == "p1"
+    rally.wait_for_function("isOpen(items[focus]) && loopFrom !== null")
+
+
+def test_a_named_touch_plays_on_until_l_loops_it(rally: Page) -> None:
+    rally.evaluate("() => { for (const item of items) item.player = 'p1'; rallies[0].checked = true; rallies[0].winner = 'near'; rallies[0].how = 'kill'; focusOn(1); }")
+    rally.wait_for_function(PLAYS_ON)
+    rally.keyboard.press("2")
+    rally.wait_for_function(PLAYS_ON)
+    assert rally.evaluate("[focus, video.currentTime >= items[1].t - 0.1]") == [1, True]
+    rally.keyboard.press("l")
+    assert _is_looping(rally)
+
+
 # ---- The timeline
 
 def test_a_long_rally_scrolls_and_a_short_one_fills_the_timeline(rally: Page) -> None:
@@ -863,3 +889,66 @@ def test_one_undo_brings_back_the_touches_a_serve_error_left_out(rally: Page, mo
     rally.keyboard.press("ControlOrMeta+z")
     rally.wait_for_function("!choosingResult && savesLeft === 0")
     assert _named(rally) == before
+
+
+def test_an_ending_clicked_before_the_touches_are_done_keeps_them(rally: Page, match: Match) -> None:
+    times = _times(rally)
+    rally.click("#howChoices button[data-how=kill]")
+    expect(rally.locator("#winnerTitle")).to_have_text("Kill: who won the point?")
+    rally.keyboard.press("1")  # still names the server
+    assert _named(rally) == ["p1"] + ["unnamed"] * (len(times) - 1)
+    rally.click("#far")
+    rally.wait_for_function("rallies[0].winner === 'far' && savesLeft === 0")
+    saved = json.loads((match.review / "rally_outcomes.json").read_text())
+    assert [(each["winner"], each["how"]) for each in saved["rallies"]] == [("far", "kill")]
+    assert rally.evaluate("[current, choosingResult, rallies[0].checked]") == [0, False, False]
+    assert _times(rally) == times
+    rally.wait_for_function("document.querySelector('.side').scrollTop === 0")  # back to the touches
+    for _ in times[1:]:
+        rally.keyboard.press("2")
+    rally.wait_for_function("current === 1 && !finishing")
+    assert rally.evaluate("[rallies[0].winner, rallies[0].how, rallies[0].checked, rallies[0].touches.length]") == ["far", "kill", True, len(times)]
+
+
+@pytest.mark.parametrize("picks", [["#near", "#howChoices button[data-how=block]"], ["#howChoices button[data-how=block]", "#near"], ["#replayed"]])
+def test_done_takes_the_ending_clicked_before_it(rally: Page, picks: list[str]) -> None:
+    for pick in picks:
+        rally.click(pick)
+    rally.wait_for_function("rallies[0].winner && savesLeft === 0")
+    assert rally.evaluate("current") == 0
+    rally.keyboard.press("d")
+    rally.wait_for_function("current === 1 && !finishing && rallies[0].checked")
+    assert rally.evaluate("[rallies[0].winner, rallies[0].how]") == (["none", "replayed"] if picks == ["#replayed"] else ["near", "block"])
+
+
+def test_how_it_ended_alone_is_kept_until_the_touches_are_done(rally: Page) -> None:
+    rally.click("#howChoices button[data-how=ace]")
+    rally.keyboard.press("ArrowRight")
+    rally.keyboard.press("d")
+    expect(rally.locator("#winnerTitle")).to_have_text("Ace: who won the point?")
+    rally.keyboard.press("n")
+    rally.wait_for_function("current === 1 && rallies[0].how === 'ace' && rallies[0].winner === 'near'")
+
+
+def test_the_ending_of_a_finished_rally_changes_with_one_click(rally: Page) -> None:
+    for key in ("d", "n", "1"):
+        rally.keyboard.press(key)
+    rally.wait_for_function("current === 1 && !finishing")
+    _show(rally, 0)
+    rally.click("#howChoices button[data-how=block]")
+    rally.wait_for_function("rallies[0].how === 'block' && rallies[0].winner === 'near' && !finishing")
+
+
+def test_an_early_ending_can_be_undone_and_a_failed_save_is_taken_back(rally: Page) -> None:
+    rally.route("**/api/outcomes", lambda route: route.abort() if route.request.method == "PUT" else route.continue_())
+    rally.click("#howChoices button[data-how=kill]")
+    rally.click("#near")
+    expect(rally.locator("#guessNote")).to_contain_text("Not saved")
+    expect(rally.locator("#guessNote")).to_be_in_viewport()
+    rally.wait_for_function("!rallies[0].winner && !undoSteps.length")
+    rally.unroute("**/api/outcomes")
+    rally.click("#howChoices button[data-how=kill]")
+    rally.wait_for_function("rallies[0].winner === 'near' && savesLeft === 0")
+    rally.keyboard.press("ControlOrMeta+z")
+    rally.wait_for_function("!rallies[0].winner && !choosingResult && savesLeft === 0")
+    expect(rally.locator("#resultStep button.picked")).to_have_count(0)

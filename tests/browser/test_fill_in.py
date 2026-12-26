@@ -111,13 +111,13 @@ def test_l_loops_a_touch_that_would_have_gone_by(rally: Page) -> None:
     assert _named(rally) == ["p1?", ""]
 
 
-def test_a_touch_added_while_playing_on_loops_until_it_is_named(rally: Page) -> None:
+def test_a_touch_added_while_playing_on_waits_for_its_name_without_looping(rally: Page) -> None:
     _guess(rally, [SURE, SURE])
     _fill(rally)
     rally.wait_for_function("lastPassed === items[0]", timeout=WAIT_MS)
     rally.keyboard.press("a")
     rally.wait_for_function("savesLeft === 0 && !isPassing && focus === 1 && items.length === 3")
-    expect(rally.locator("#loopToggle")).to_contain_text("Looping touch 2")
+    expect(rally.locator("#loopToggle")).to_contain_text("Loop touch 2")
     rally.keyboard.press("2")
     rally.wait_for_function("choosingResult", timeout=WAIT_MS)
     assert _named(rally) == ["p1", "p2", "p1"]  # the last guess was p2, who has just touched it

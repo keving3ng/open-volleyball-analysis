@@ -6,6 +6,7 @@ import pytest
 
 from vball_footage.ball import BallSample, RallySettings
 from vball_footage.dead_time import Span
+from vball_footage.pipeline import FACTORS, cut_with_weak
 from vball_footage.rally_spacing import (
     SPACING_SETTING,
     SURE,
@@ -88,6 +89,23 @@ def test_without_numbers_clips_are_left_as_they_are(monkeypatch: pytest.MonkeyPa
     monkeypatch.delenv(SPACING_SETTING, raising=False)
     clips = [Span(0.0, 12.0), Span(12.5, 18.5), Span(18.6, 30.0)]
     assert spaced_like_rallies(_flight(30.0, []), clips) == clips
+
+
+SQUEEZED = [(5.0, 9.0, 200.0), (30.0, 1.5, 200.0), (38.5, 9.0, 200.0)]
+
+
+@pytest.mark.usefixtures("with_numbers")
+def test_a_clip_squeezed_out_is_kept_as_weak() -> None:
+    cut = cut_with_weak(_flight(60.0, SQUEEZED), (0.0, 60.0), RallySettings(), FACTORS)
+    assert len(cut.clips) == 2
+    assert len(cut.weak) == 1
+    assert cut.clips[0].end <= cut.weak[0].start < 30.0 < cut.weak[0].end <= cut.clips[1].start
+
+
+def test_without_numbers_no_clip_is_weak(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv(SPACING_SETTING, raising=False)
+    cut = cut_with_weak(_flight(60.0, SQUEEZED), (0.0, 60.0), RallySettings(), FACTORS)
+    assert (len(cut.clips), cut.weak) == (3, [])
 
 
 def test_a_file_with_a_number_missing_says_so(with_numbers: Path) -> None:

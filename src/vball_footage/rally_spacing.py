@@ -3,6 +3,7 @@
 After a rally the ball goes back to the server, so the next one starts some seconds later. A short clip squeezed in
 right before another is usually that ball being passed back, and a long gap often hides a serve that missed. So weaker
 candidates are looked at too, and the set of clips is kept whose own evidence and gaps are together the likeliest.
+A short missed serve can look just like a ball passed back, so pipeline.py keeps the clips dropped here as weak ones.
 
 How much each thing counts has to be fitted to checked videos, and those numbers aren't part of this project. Set
 OPEN_VOLLEYBALL_RALLY_SPACING to a JSON file with the fields of SpacingNumbers; without it clips are left as they are.

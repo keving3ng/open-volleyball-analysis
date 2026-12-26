@@ -53,7 +53,7 @@ def _add_low_serves(samples: list[BallSample], spans: list[Span]) -> list[Span]:
 
 FACTORS: list[Factor] = [
     Factor("low_serves", "also keep short rallies whose serve never flew high", default_on=True, adjust_spans=_add_low_serves),
-    Factor("rally_spacing", "drop short clips squeezed in before the next, and look harder in long gaps", default_on=True, adjust_spans=spaced_like_rallies),
+    Factor("rally_spacing", "mark short clips squeezed in before the next as weak, and look harder in long gaps", default_on=True, adjust_spans=spaced_like_rallies),
 ]
 
 
@@ -89,23 +89,55 @@ def read_factor_overrides(review_dir: Path) -> dict[str, bool]:
     return factors
 
 
+@dataclass(frozen=True)
+class Cut:
+    clips: list[Span]
+    weak: list[Span]
+
+
+def _left_out(before: list[Span], after: list[Span]) -> list[Span]:
+    """The clips an adjuster dropped, not the ones it only joined or shortened."""
+    return [span for span in merge_overlapping(before)
+            if not any(span.start <= kept.start and kept.end <= span.end for kept in after)]
+
+
+def _inside(spans: list[Span], window: tuple[float, float]) -> list[Span]:
+    low, high = window
+    clipped = [Span(max(low, span.start), min(high, span.end)) for span in spans if span.end > low and span.start < high]
+    return merge_overlapping(clipped)
+
+
+def _beside(span: Span, clips: list[Span]) -> Span:
+    """The part of the span that no clip covers, up to the next clip."""
+    return Span(max([span.start, *(clip.end for clip in clips if clip.start <= span.start)]),
+                min([span.end, *(clip.start for clip in clips if clip.start > span.start)]))
+
+
 def cut_rallies(samples: list[BallSample], window: tuple[float, float], settings: RallySettings,
                 factors: list[Factor]) -> list[Span]:
+    return cut_with_weak(samples, window, settings, factors).clips
+
+
+def cut_with_weak(samples: list[BallSample], window: tuple[float, float], settings: RallySettings,
+                  factors: list[Factor]) -> Cut:
     """The rally cutter: sample filters, the rally rule, clip adjusters, then clip to the window and merge."""
     if not samples:
-        return []
+        return Cut([], [])
     fps = track_fps(samples)
     filtered = samples
     for factor in factors:
         if factor.filter_samples is not None:
             filtered = factor.filter_samples(filtered)
     spans = rally_spans(filtered, fps, settings)
+    weak: list[Span] = []
     for factor in factors:
         if factor.adjust_spans is not None:
-            spans = factor.adjust_spans(filtered, spans)
-    low, high = window
-    clipped = [Span(max(low, span.start), min(high, span.end)) for span in spans if span.end > low and span.start < high]
-    return merge_overlapping(clipped)
+            adjusted = factor.adjust_spans(filtered, spans)
+            weak += _left_out(spans, adjusted)
+            spans = adjusted
+    clips = _inside(spans, window)
+    beside = [_beside(span, clips) for span in _inside(weak, window)]
+    return Cut(clips, [span for span in beside if span.start < span.end])
 
 
 @dataclass(frozen=True)

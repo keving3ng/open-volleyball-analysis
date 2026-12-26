@@ -551,13 +551,15 @@
   async function sortUnseen() {
     const asked = ++sortsAsked;
     const found = await readPeople();
-    if (!found || asked !== sortsAsked) return;
+    if (!found || asked !== sortsAsked || knowsBoth) return;
     markSeen();
     const atBack = new Set(found.state.at_back);
     const isAtBack = (card) => tracksOf(card).filter((track) => atBack.has(track)).length * 2 > tracksOf(card).length;
-    const start = 1 + cards.findLastIndex((card) => card.isSeen || card.answer || card.element.contains(document.activeElement) || isNameUnsaved(card));
+    const start = 1 + cards.findLastIndex((card) => card.isSeen || card.element.contains(document.activeElement) || isNameUnsaved(card));
     const unseen = cards.slice(start);
-    const sorted = [...unseen.filter((card) => !isAtBack(card)), ...unseen.filter(isAtBack)];
+    const open = unseen.filter((card) => !card.answer);
+    const queue = [...open.filter((card) => !isAtBack(card)), ...open.filter(isAtBack)];
+    const sorted = unseen.map((card) => (card.answer ? card : queue.shift()));
     cards.splice(start, sorted.length, ...sorted);
     document.getElementById("cards").append(...sorted.map((card) => card.element));
   }

@@ -97,13 +97,17 @@ def test_naming_a_card_sends_the_unseen_cards_of_the_other_team_to_the_end(page:
     page.goto(f"{match.address}/people?video={VIDEO_ID}&step=names")
     page.wait_for_function("loaded && cards.length === 40")
     order = "cards.map((card) => tracksOf(card)[0])"
+    late = "Bo Chen"
+    page.evaluate(f"saveAnswer(cards[34], {{ name: '{late}' }})")
+    page.wait_for_function("cards[34].answer")
     first = page.locator("#cards .card input").first
     first.fill("Ana Lima")
     first.press("Enter")
-    page.wait_for_function(f"{order}.join() !== '{','.join(map(str, tracks))}'")
-    seen = page.evaluate("cards.filter((card) => card.isSeen || card.answer).length")
-    rest = tracks[seen:]
+    page.wait_for_function(f"cards.findIndex((card) => card.answer) === 0 && {order}[39] % 2 === 1")
+    seen = page.evaluate("cards.filter((card) => card.isSeen).length")
+    rest = [track for track in tracks[seen:] if track != 35]
     expected = tracks[:seen] + [t for t in rest if t not in at_back] + [t for t in rest if t in at_back]
+    expected.insert(34, 35)
     assert 1 < seen < 30
     assert page.evaluate(order) == expected
     assert page.evaluate("[...document.querySelectorAll('#cards .card')].map((e) => cards.findIndex((c) => c.element === e))") == list(range(40))
